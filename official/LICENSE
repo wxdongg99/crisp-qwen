@@ -1,0 +1,4 @@
+The Qwen-Image-2.1 model and official code are released by the Qwen team.
+See https://github.com/QwenLM/Qwen-Image-2.1 and the model card for the
+full Qwen research license. This repository contains only a small,
+attributed adaptation of the official inference example.

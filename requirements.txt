@@ -1,0 +1,6 @@
+torch>=2.4.0
+transformers>=5.17
+diffusers @ git+https://github.com/huggingface/diffusers
+accelerate
+pillow
+modelscope
