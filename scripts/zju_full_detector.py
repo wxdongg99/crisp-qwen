@@ -18,6 +18,61 @@ from zju_full_bank import read, require, SCALES
 from zju_maskbank import digest
 
 
+def deterministic():
+    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+    torch.use_deterministic_algorithms(True)
+    torch.utils.deterministic.fill_uninitialized_memory = False
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
+class _Resize(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x, kernel):
+        ctx.save_for_backward(kernel)
+        return torch.nn.functional.interpolate(x, scale_factor=2, mode="bilinear", align_corners=True)
+
+    @staticmethod
+    def backward(ctx, grad):
+        # If Y = W X W^T then dX = W^T dY W. This avoids unordered CUDA
+        # scatter-adds and preserves the stock align_corners=True geometry.
+        (w,) = ctx.saved_tensors
+        return w.T @ (grad @ w), None
+
+
+class AlignedUpsample(torch.nn.Module):
+    """CRISP 2x square bilinear interpolation with a deterministic separable backward."""
+
+    def __init__(self, side):
+        super().__init__()
+        # Apply the 1D interpolator to a basis to obtain its exact coordinate weights.
+        w = torch.nn.functional.interpolate(
+            torch.eye(side).unsqueeze(0), size=2 * side, mode="linear", align_corners=True
+        )[0].T.contiguous()
+        self.register_buffer("kernel", w, persistent=False)
+
+    def forward(self, x):
+        n = self.kernel.size(1)
+        if x.shape[-2:] != (n, n) or x.dtype != self.kernel.dtype:
+            raise ValueError("Expected square FP32 activations from the 256px CRISP decoder")
+        return _Resize.apply(x, self.kernel)
+
+
+def prepare_decoder(net):
+    for side, name in zip((8, 16, 32, 64, 128), ("up_b", "up1", "up2", "up3", "up4")):
+        layers = getattr(net.decoder_segment, name)
+        original = layers[0]
+        require(
+            isinstance(original, torch.nn.Upsample)
+            and original.mode == "bilinear"
+            and original.align_corners
+            and original.scale_factor == 2.0,
+            name,
+        )
+        layers[0] = AlignedUpsample(side).to(next(net.parameters()).device)
+
+
 def make_schedule(n, epochs, seed):
     """A full permutation of positive IDs for each epoch, matched across guidance scales."""
     if n % 4:
@@ -148,11 +203,10 @@ def train(root, pilot, scale, seed):
     y = torch.from_numpy(mask).cuda()
     del data, mask
     parity = check_loss("cuda")
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
     torch.manual_seed(seed)
     net = DiscriminativeSubNetwork(in_channels=3, out_channels=2, base_channels=64).cuda()
     net.apply(init)
+    prepare_decoder(net)
     first = hash_bytes(next(net.parameters()).detach().cpu().numpy())
     baseline = read(pilot / f"probe/results/lora/{seed}/result.json")
     require(
@@ -167,6 +221,8 @@ def train(root, pilot, scale, seed):
         seed=seed,
         init=first,
         full_init=initial.hexdigest(),
+        deterministic=torch.are_deterministic_algorithms_enabled(),
+        resize_backward="separable_fp32",
         schedule_sha=hash_bytes(order),
         pair_sha=hash_bytes(bases),
         test_sha=hashes,
@@ -273,6 +329,7 @@ def main():
     p.add_argument("--pilot", type=Path, required=True)
     p.add_argument("--worker", type=int, choices=[0, 1], required=True)
     args = p.parse_args()
+    deterministic()
     if torch.cuda.device_count() != 1:
         raise RuntimeError("Expose one GPU per worker")
     plan = read(args.root / "protocol.json")

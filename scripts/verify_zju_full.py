@@ -16,7 +16,7 @@ from score_zju_edits import diagnostics, pixels
 from verify_zju_pilot import pixel_ap
 from zju_localization_probe import test_data, DiscriminativeSubNetwork
 from zju_full_bank import read, require, SCALES
-from zju_full_detector import make_schedule, hash_bytes
+from zju_full_detector import make_schedule, hash_bytes, deterministic
 from zju_maskbank import digest
 from zju_pairs import CLASSES
 
@@ -128,13 +128,13 @@ def localization(root, pilot, replay):
     if replay:
         from zju_localization_probe import tensor
 
-        torch.backends.cudnn.deterministic = True
-        torch.backends.cudnn.benchmark = False
+        deterministic()
         test = tensor(images)
     for s in SCALES:
         for seed in plan["seeds"]:
             d = root / "localization" / f"cfg-{s}" / str(seed)
             stats = read(d / "result.json")
+            require(stats["deterministic"] and stats["resize_backward"] == "separable_fp32", d)
             require(
                 (stats["scale"], stats["seed"], stats["steps"], stats["epoch"]) == (s, seed, 10000, 20), d
             )

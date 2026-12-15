@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 from zju_full_bank import partition, validate_record
-from zju_full_detector import make_schedule, gpu_focal
+from zju_full_detector import make_schedule, gpu_focal, AlignedUpsample
 
 
 class FullProtocolTests(unittest.TestCase):
@@ -59,3 +59,18 @@ class FullProtocolTests(unittest.TestCase):
         torch.testing.assert_close(out, ref)
         a, b = [torch.autograd.grad(loss, scores)[0] for loss in [out, ref]]
         torch.testing.assert_close(a, b)
+
+
+class UpsampleTest(unittest.TestCase):
+    def test_resize_agrees_with_pytorch(self):
+        torch.manual_seed(101)
+        for side in (8, 16, 32, 64, 128):
+            x = torch.randn(2, 4, side, side, requires_grad=True)
+            ref = torch.nn.Upsample(scale_factor=2, mode="bilinear", align_corners=True)(x)
+            module = AlignedUpsample(side)
+            value = module(x)
+            self.assertTrue(torch.equal(value, ref))
+            self.assertEqual(len(module.state_dict()), 0)
+            grad = torch.randn_like(value)
+            a, b = [torch.autograd.grad(t, x, grad)[0] for t in [ref, value]]
+            torch.testing.assert_close(a, b, rtol=2e-6, atol=2e-6)
