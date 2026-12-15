@@ -27,6 +27,10 @@ def parse_args():
     p.add_argument("--width", type=int, default=None)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16", "float32"])
+    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu",
+                   choices=["cuda", "cpu"])
+    p.add_argument("--output-resolution", type=int, default=1024,
+                   help="Qwen-Image-2.1 image-editing output resolution.")
     p.add_argument("--cpu-offload", action="store_true")
     return p.parse_args()
 
@@ -36,7 +40,9 @@ def main():
     dtype = {"bfloat16": torch.bfloat16, "float16": torch.float16,
              "float32": torch.float32}[args.dtype]
     pipe = QwenImage21Pipeline.from_pretrained(args.model, torch_dtype=dtype)
-    if args.cpu_offload:
+    if args.device == "cpu":
+        pipe.to("cpu")
+    elif args.cpu_offload:
         pipe.enable_model_cpu_offload()
     else:
         pipe.to("cuda")
@@ -46,7 +52,8 @@ def main():
         "prompt": args.prompt,
         "image": image,
         "num_inference_steps": args.steps,
-        "generator": torch.Generator("cuda").manual_seed(args.seed),
+        "generator": torch.Generator(args.device).manual_seed(args.seed),
+        "output_resolution": args.output_resolution,
     }
     if args.negative_prompt:
         kwargs["negative_prompt"] = args.negative_prompt

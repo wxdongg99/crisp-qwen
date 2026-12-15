@@ -49,3 +49,20 @@ model internals. See `docs/ZJU_EXPERIMENT.md`.
 - Keep official model behavior unchanged.
 - Keep all ZJU-specific preprocessing outside the official pipeline.
 - Do not commit weights, generated images, or machine-specific paths.
+
+## CPU 256 smoke test
+
+Verified with `new_crisp_qwen` on one ZJU `256x256` fabric image:
+
+```bash
+CUDA_VISIBLE_DEVICES="" python scripts/qwen_img2img.py \
+  --model models/Qwen-Image-2.1 \
+  --image /path/to/zju_256.jpg \
+  --prompt "Keep the fabric texture and add a subtle localized fabric defect." \
+  --steps 40 --device cpu --output-resolution 256 --dtype bfloat16 \
+  --output outputs/zju_cpu_256_40step.png
+```
+
+`output_resolution=256` controls the Qwen editing output; the input image
+was `256x256`. The 40-step CPU run completed and saved a `256x256` RGBA
+result.

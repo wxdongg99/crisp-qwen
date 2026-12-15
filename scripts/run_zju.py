@@ -24,6 +24,8 @@ def parse_args():
     p.add_argument("--steps", type=int, default=40)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16", "float32"])
+    p.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
+    p.add_argument("--output-resolution", type=int, default=1024)
     return p.parse_args()
 
 
@@ -31,7 +33,7 @@ def main():
     args = parse_args()
     dtype = {"bfloat16": torch.bfloat16, "float16": torch.float16,
              "float32": torch.float32}[args.dtype]
-    pipe = QwenImage21Pipeline.from_pretrained(args.model, torch_dtype=dtype).to("cuda")
+    pipe = QwenImage21Pipeline.from_pretrained(args.model, torch_dtype=dtype).to(args.device)
     image = load_image(args.image).convert("RGBA")
     # Mask is intentionally an external preprocessing artifact. The official
     # pipeline receives the edited image; any mask compositing belongs here.
