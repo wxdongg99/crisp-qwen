@@ -52,6 +52,9 @@ It includes resumable LoRA training and the matched real localization probe.
 The [Muon comparison](docs/ZJU_MUON.md) reuses these inputs and replays
 validation with both fixed noise and additional paired noise draws.
 
+The [ZJU 500-mask guide](docs/ZJU_MASK500.md) covers generated-mask
+inference, matched CFG sweeps and the offline visual gallery.
+
 ## Scope
 
 - Keep official model behavior unchanged.

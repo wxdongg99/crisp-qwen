@@ -55,8 +55,8 @@ def main():
         "generator": torch.Generator(args.device).manual_seed(args.seed),
         "output_resolution": args.output_resolution,
     }
-    if args.negative_prompt:
-        kwargs["negative_prompt"] = args.negative_prompt
+    if args.negative_prompt is not None or (args.true_cfg_scale or 1.0) > 1.0:
+        kwargs["negative_prompt"] = args.negative_prompt or ""
     if args.true_cfg_scale is not None:
         kwargs["true_cfg_scale"] = args.true_cfg_scale
     if args.height is not None:

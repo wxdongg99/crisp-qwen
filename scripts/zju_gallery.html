@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZJU 织物缺陷 · Qwen 图像对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#162e41;font:15px/1.6 system-ui,"Noto Sans CJK SC",sans-serif}main{max-width:1480px;margin:18px auto;background:#fff;border-radius:18px;padding:23px clamp(12px,3vw,36px)}h1,h2{margin:0;line-height:1.25}h1{font-size:clamp(23px,2.4vw,32px)}h2{font-size:20px;margin-top:20px}p{margin:9px 0}.top,.bar,#tabs,#options{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.top{justify-content:space-between;margin-bottom:13px}.bar{margin:9px 0}button,select,a{font:inherit;line-height:1.3;color:#193d51;background:#fff;border:1px solid #cad6dd;padding:7px 12px;border-radius:8px;cursor:pointer;text-decoration:none}button:hover,a:hover{background:#edf7f6}button[aria-pressed=true]{background:#143751;color:white;border-color:#143751}#options button[aria-pressed=true],button.primary{background:#086859;border-color:#086859;color:white}button:focus-visible,a:focus-visible{outline:3px solid #e3a041}
+#info{font-weight:580;color:#075b51;background:#eaf6f2;border-radius:7px;padding:8px 12px;margin:12px 0}small,.muted{color:#526a79}small{display:block;font-size:13px;font-variant-numeric:tabular-nums}#grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:13px 10px}figure{margin:0;min-width:0}canvas{display:block;width:100%;aspect-ratio:1;border-radius:5px;background:#eee;cursor:zoom-in}figure canvas:hover{outline:2px solid #258574}figcaption{font-size:15px;font-weight:660;padding-top:3px}figure.ref{color:#195577}figure.mu{color:#066853}
+#hold{touch-action:none;user-select:none}#hold:active{background:#ead39c}details{margin-top:14px;border-top:1px solid #d6e1e6;padding-top:12px}summary{cursor:pointer;font-weight:650}table{border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums;width:100%;white-space:nowrap}thead{background:#16344b;color:white}td,th{padding:7px 12px}td:first-child,th:first-child{text-align:left}tbody tr:nth-of-type(2n){background:#edf4f7}.scroll{overflow:auto;margin-top:9px}dialog{border:0;border-radius:14px;padding:18px;color:#14354a;max-width:min(95vw,720px);max-height:96vh}dialog::backdrop{background:#091d2dcc}#big{cursor:default;width:min(80vw,66vh,620px);margin:10px auto}input[type=range]{width:100%;accent-color:#067769}#zoomlabel{color:#536979;font-size:13px}
+@media(max-width:1050px){main{margin:0;border-radius:0}figcaption{font-size:13px}small{font-size:12px}}
+@media(max-width:900px){
+#grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#grid figure:nth-child(5n+1){order:1}#grid figure:nth-child(5n+2){order:2}
+#grid figure:nth-child(5n+3){order:3}#grid figure:nth-child(5n+4){order:4}#grid figure:nth-child(5n){order:5}
+}
+@media(max-width:650px){#grid{grid-template-columns:repeat(2,minmax(0,1fr))}button,a{font-size:14px;padding:7px 9px}figcaption{font-size:14px}small{font-size:12px}}
+</style>
+<main>
+<div class="top"><div><h1>织物缺陷生成对照</h1><span class="muted" id="subtitle"></span></div><div id="modes" class="bar"><button id="cfg">8k · CFG 对照</button><button id="early">2k · CFG 对照</button><button id="models">版本对照 · CFG 2</button><button id="timing">2k 与 8k · CFG 3 和 1</button></div></div>
+<div class="bar"><div id="tabs"></div><div id="options"></div><button id="prev" aria-label="上一个样本">←</button><button id="next" aria-label="下一个样本">→</button>
+<button id="strong">清晰示例</button><button id="faint">较弱示例</button></div>
+<div class="bar">
+<button id="reset">原始尺寸</button><button id="two">局部 2×</button><button id="four">局部 4×</button>
+<button id="diff">看变化 ×6</button><button id="outline">标注边界</button><button id="hold">按住看底图</button>
+<span id="zoomlabel">点击任意图，拖动滑块比对原图。放大后移动鼠标可同步查看局部。</span>
+</div>
+<div id="info">加载中</div>
+<section id="grid"></section>
+<p class="muted">区内和远处数值为灰度变化量，范围 0–255。原始模式显示未经融合或调色的模型输出。变化图将灰度绝对差放大 6 倍，仅用于辨认位置。</p>
+<details><summary>查看全部样本统计和生成条件</summary>
+<div class="scroll"><table><thead><tr><th>版本</th><th>CFG</th><th>张数</th><th>区内变化</th><th>远处变化</th><th>改动 AP</th><th>远处误差 &gt; 10</th></tr></thead><tbody id="stats"></tbody></table></div>
+<p>本地生成掩膜库按布种各取编号 0–499。按面积排序并平衡底图，提前固定预览样本，包含细小区域和较大区域。每种布只使用本布种的四张正常底图。引导图用实心洋红覆盖白色标注区。CFG 1 使用单支，较高 CFG 以同一引导图和空文本作为负向条件。所有 Qwen 版本用相同的正向提示词、40 步和逐样本固定种子。</p>
+<p>远处变化只统计标注扩大 8 像素以外的区域。改动 AP 以相对底图的绝对灰度变化估计编辑区域，再与标注比较，按图求平均。它不衡量缺陷真实感，也不是下游定位 AP-P。</p>
+<p id="moreInfo">版本对照中的 Qwen 使用 CFG 2。LDM 参考图来自相同底图与相同标注的 Stage-A Normal 20k，DDIM 200 步，CFG 3。两种架构的随机过程不同。</p>
+</details>
+</main>
+<dialog id="modal">
+<div class="top"><b id="details"></b><button id="close">关闭</button></div>
+<canvas id="big" width="512" height="512"></canvas>
+<label>左侧为正常底图，右侧为所选原图<input id="split" type="range" min="0" max="512" value="256"></label>
+<div class="bar"><button id="left">全看底图</button><button id="right">全看所选图</button><a id="save" download>保存原始 PNG</a></div>
+</dialog>
+<script>
+const evidence=/*EVIDENCE*/null;
+const el=k=>document.getElementById(k),rows=evidence.cases;
+const labels={adam:'AdamW 8k',muon:'Muon 8k',adam_2k:'AdamW 2k',muon_2k:'Muon 2k',adam_lfp:'AdamW LFP 8k',muon_lfp:'Muon LFP 8k',ldm:'LDM Normal 20k'};
+const titles={base:'正常底图',mask:'二值掩膜',guide:'Qwen 输入'};
+const fabrics=Array.from(new Set(rows.map(r=>r.label)));
+const scales=[1,1.5,2,3], cfgRow=m=>scales.map(s=>m+'-'+s);
+const [sample,view]=location.hash.slice(1).split('/');
+let current=rows.findIndex(r=>r.key===sample);
+if(current<0)current=rows.findIndex(r=>r.label==='pattern16'&&r.number===273);
+if(current<0)current=Math.min(4,rows.length-1);
+let mode=evidence.early?'early':'cfg',zoom=1,change=false,edge=false,baseHeld=false,x=128,y=128,version=0,items=[],bitmaps={},selected='',maskEdge;
+el('subtitle').textContent='Qwen-Image-2.1　·　ZJU 500 掩膜库　·　'+rows.length+' 组同图对照　·　256 × 256';
+el('models').hidden=el('moreInfo').hidden=!evidence.more;
+el('early').hidden=el('timing').hidden=!evidence.early;
+const tabs=['cfg','models','early','timing'];
+if(tabs.includes(view)&&!el(view).hidden)mode=view;
+function pressed(id,on){el(id).setAttribute('aria-pressed',String(on))}
+function addBtn(root,text,active,fn){const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-pressed',String(active));b.onclick=fn;el(root).append(b)}
+function caption(id){
+ if(titles[id])return titles[id];
+ const [m,s]=id.split('-');return labels[m]+' · CFG '+s
+}
+function sourceCanvas(){const c=document.createElement('canvas');c.width=c.height=256;return c}
+async function decode(src){const img=new Image();img.src=src;await img.decode();const c=sourceCanvas();c.getContext('2d').drawImage(img,0,0);return c}
+function inspect(id){
+ selected=id;el('details').textContent=rows[current].key+'　·　'+caption(id);
+ el('save').href=rows[current].sources[id];el('save').download=rows[current].key+'_'+id+'.png';
+ el('split').value=0;compare();el('modal').showModal()
+}
+function compare(){
+ const c=el('big').getContext('2d'),cut=+el('split').value;
+ c.clearRect(0,0,512,512);c.imageSmoothingEnabled=false;
+ c.drawImage(bitmaps[selected],0,0,512,512);
+ if(cut>0){c.save();c.beginPath();c.rect(0,0,cut,512);c.clip();c.drawImage(bitmaps.base,0,0,512,512);c.restore()}
+ if(cut>0&&cut<512){c.fillStyle='#f9dc80';c.fillRect(cut-1,0,2,512)}
+}
+function draw(){
+ for(const tab of tabs)pressed(tab,mode===tab);
+ pressed('diff',change);pressed('outline',edge);
+ for(const [k,n] of [['reset',1],['two',2],['four',4]])pressed(k,zoom===n);
+ const size=256/zoom;
+ const sx=Math.round(Math.min(Math.max(x-size/2,0),256-size)),sy=Math.round(Math.min(Math.max(y-size/2,0),256-size));
+ for(const {id,c,delta} of items){
+  const g=c.getContext('2d');g.imageSmoothingEnabled=false;g.clearRect(0,0,256,256);
+  const input=baseHeld?bitmaps.base:change&&delta?delta:bitmaps[id];
+  g.drawImage(input,sx,sy,size,size,0,0,256,256);
+  if(edge&&!baseHeld&&id!=='mask')g.drawImage(maskEdge,sx,sy,size,size,0,0,256,256)
+ }
+}
+function grid(){
+ if(!bitmaps.base)return;
+ const r=rows[current],can=sourceCanvas(),ctx=can.getContext('2d');
+ const read=c=>c.getContext('2d').getImageData(0,0,256,256).data;
+ const b=read(bitmaps.base),m=read(bitmaps.mask);
+ const outline=ctx.createImageData(256,256),ids=[];
+ for(let i=0;i<65536;i++)if(m[i*4]){
+    ids.push(i);
+    if(i%256===0||i%256===255||![i-1,i+1,i-256,i+256].every(j=>m[4*j]))outline.data.set([255,198,44,220],4*i)
+ }
+ maskEdge=sourceCanvas();maskEdge.getContext('2d').putImageData(outline,0,0);
+ const center=ids[Math.floor(ids.length/2)];x=center%256;y=Math.floor(center/256);
+ const order=mode==='cfg'?['base',...cfgRow('adam'),'guide',...cfgRow('muon')]:
+ mode==='early'?['base',...cfgRow('adam_2k'),'guide',...cfgRow('muon_2k')]:
+ mode==='timing'?['base','adam_2k-3','adam-3','muon_2k-3','muon-3','guide','adam_2k-1','adam-1','muon_2k-1','muon-1']:
+ ['base','guide','adam_2k-2','adam-2','adam_lfp-2','mask','ldm-3','muon_2k-2','muon-2','muon_lfp-2'];
+ items=[];el('grid').replaceChildren();
+ for(const id of order){
+   const holder=document.createElement('figure'),c=sourceCanvas(),t=document.createElement('figcaption'),desc=document.createElement('small');
+   t.textContent=caption(id);c.setAttribute('aria-label',caption(id)+' 对比和下载');c.tabIndex=0;c.setAttribute('role','button');
+   let delta=null;
+   if(titles[id])desc.textContent=id==='base'?r.base:id==='mask'?r.number+'.jpg':'洋红色为指定区域';
+   else{
+     const v=r.metrics[id];desc.textContent='区内 '+v.inside.toFixed(2)+'　远处 '+v.far.toFixed(2);
+     const pixels=read(bitmaps[id]),d=ctx.createImageData(256,256);
+     for(let j=0;j<d.data.length;j+=4){
+       const a=2*Math.abs(pixels[j]+pixels[j+1]+pixels[j+2]-b[j]-b[j+1]-b[j+2]);
+       d.data[j]=d.data[j+1]=d.data[j+2]=a;d.data[j+3]=255
+     }
+     delta=sourceCanvas();delta.getContext('2d').putImageData(d,0,0)
+   }
+   items.push({id,c,delta});holder.className=id.startsWith('muon')?'mu':'ref';
+   c.onclick=()=>inspect(id);c.onkeydown=e=>{if(e.key==='Enter')inspect(id)};
+   c.onpointermove=e=>{if(zoom>1&&e.pointerType==='mouse'){
+    const q=c.getBoundingClientRect();x=256*(e.clientX-q.left)/q.width;y=256*(e.clientY-q.top)/q.height;draw()
+   }};
+   holder.append(c,t,desc);el('grid').append(holder)
+ }
+ draw()
+}
+async function show(i){
+ const id=++version;current=(i+rows.length)%rows.length;const r=rows[current],same=rows.filter(x=>x.label===r.label);
+ el('tabs').replaceChildren();el('options').replaceChildren();
+ for(const label of fabrics)addBtn('tabs','布 '+label.slice(7),label===r.label,()=>{
+   let matches=rows.filter(z=>z.label===label);show(rows.indexOf(matches[Math.min(matches.length-1,same.indexOf(r))]))
+ });
+ same.forEach(v=>addBtn('options','#'+v.number,v===r,()=>show(rows.indexOf(v))));
+ el('info').textContent=r.label+'　/　'+r.number+'.jpg　　缺陷占比 '+(100*r.area/65536).toFixed(2)+'%　·　底图 '+r.base+'　·　种子 '+r.seed;
+ const list=await Promise.all(Object.entries(r.sources).map(async ([k,v])=>[k,await decode(v)]));
+ if(version!==id)return;
+ bitmaps=Object.fromEntries(list);grid()
+}
+for(const [id,key] of [['strong','pattern16_273'],['faint','pattern18_380']]){
+ const index=rows.findIndex(r=>r.key===key);
+ el(id).hidden=index<0;
+ el(id).onclick=()=>{zoom=1;change=false;edge=false;show(index)}
+}
+el('prev').onclick=()=>show(current-1);el('next').onclick=()=>show(current+1);
+for(const v of tabs)el(v).onclick=()=>{mode=v;grid()};
+el('diff').onclick=()=>{change=!change;draw()};el('outline').onclick=()=>{edge=!edge;draw()};
+for(const [key,z] of [['reset',1],['two',2],['four',4]])el(key).onclick=()=>{zoom=z;if(z===1){change=false;edge=false}draw()};
+el('hold').onpointerdown=e=>{el('hold').setPointerCapture(e.pointerId);baseHeld=true;draw()};
+el('hold').onlostpointercapture=()=>{baseHeld=false;draw()};
+el('split').oninput=compare;el('left').onclick=()=>{el('split').value=512;compare()};el('right').onclick=()=>{el('split').value=0;compare()};el('close').onclick=()=>el('modal').close();
+window.onkeydown=e=>{if(!el('modal').open&&['ArrowLeft','ArrowRight'].includes(e.key))show(current+(e.key==='ArrowLeft'?-1:1))};
+for(const row of evidence.summary){
+ const tr=document.createElement('tr');
+ for(const v of [labels[row.method],row.cfg,row.n,row.inside.toFixed(2),row.far.toFixed(2),(row.edit_ap*100).toFixed(2)+'%',row.drift]){
+ const td=document.createElement('td');td.textContent=v;tr.append(td)
+ }el('stats').append(tr)
+}
+show(current).catch(e=>el('info').textContent='未能显示图像 · '+e.message)
+</script>
+</html>
