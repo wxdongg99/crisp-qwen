@@ -77,9 +77,22 @@ def audit_snapshot(folder, config, step):
         assert param.count_nonzero()
         exported = layers["transformer." + key.replace(".default.weight", ".weight")]
         assert torch.equal(exported, param.bfloat16())
+    groups = state["optimizer"]["param_groups"]
+    assert (
+        len(groups) == 1 and groups[0]["lr"] == config["lr"] and groups[0]["weight_decay"] == config["wd"]
+    )
+    if config["optimizer"] == "Muon":
+        assert all(groups[0][key] == value for key, value in config["muon"].items())
+    else:
+        assert config["optimizer"] == "AdamW"
     for entry in state["optimizer"]["state"].values():
         assert int(entry["step"]) == step
-        assert torch.isfinite(entry["exp_avg"]).all() and torch.isfinite(entry["exp_avg_sq"]).all()
+        if config["optimizer"] == "Muon":
+            momentum = entry["momentum_buffer"]
+            assert momentum.dtype == torch.float32 and torch.isfinite(momentum).all()
+            assert momentum.shape in ((4096, 8), (8, 4096))
+        else:
+            assert torch.isfinite(entry["exp_avg"]).all() and torch.isfinite(entry["exp_avg_sq"]).all()
     return v["metrics"]
 
 

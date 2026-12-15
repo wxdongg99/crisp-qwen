@@ -134,7 +134,12 @@ def run(a):
     net, params = model_with_lora(a.model)
     trainable = list(params.values())
     initial = hashlib.sha256(b"".join(p.detach().cpu().numpy().tobytes() for p in trainable)).hexdigest()
-    opt = torch.optim.AdamW(trainable, lr=a.lr, weight_decay=1e-4, fused=True)
+    if a.optimizer == "muon":
+        from zju_muon import LoRAMuon
+
+        opt = LoRAMuon(trainable, lr=a.lr, weight_decay=1e-4)
+    else:
+        opt = torch.optim.AdamW(trainable, lr=a.lr, weight_decay=1e-4, fused=True)
     flow = FlowStep(net, bank, a.objective)
     config = dict(
         steps=a.steps,
@@ -142,7 +147,7 @@ def run(a):
         seed=a.seed,
         rank=8,
         alpha=8,
-        optimizer="AdamW",
+        optimizer="Muon" if a.optimizer == "muon" else "AdamW",
         wd=0.0001,
         objective=a.objective,
         smoke=a.smoke,
@@ -156,6 +161,8 @@ def run(a):
         torch_version=str(torch.__version__),
         eager=a.eager,
     )
+    if a.optimizer == "muon":
+        config["muon"] = {k: opt.defaults[k] for k in ("momentum", "nesterov", "ns_steps", "adjust_lr_fn")}
     if a.resume:
         history = restore(out, config, params, opt)
     else:
@@ -230,6 +237,7 @@ if __name__ == "__main__":
     p.add_argument("--model", default="models/Qwen-Image-2.1")
     p.add_argument("--objective", choices=["global", "lfp"], required=True)
     p.add_argument("--steps", type=int, default=8000)
+    p.add_argument("--optimizer", choices=("adamw", "muon"), default="adamw")
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--seed", type=int, default=23)
     p.add_argument("--eager", action="store_true")

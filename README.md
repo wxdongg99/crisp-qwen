@@ -49,6 +49,9 @@ The [8k LFP experiment](docs/ZJU_LFP.md) uses synchronized augmentation
 and shared frozen features to compare regional and whole-image flow matching.
 It includes resumable LoRA training and the matched real localization probe.
 
+The [Muon comparison](docs/ZJU_MUON.md) reuses these inputs and replays
+validation with both fixed noise and additional paired noise draws.
+
 ## Scope
 
 - Keep official model behavior unchanged.

@@ -1,0 +1,10 @@
+{
+  "question": "Does Muon lower validation flow loss on the fixed 8k ZJU experiment?",
+  "primary": "Validation global MSE at step 8000 within global training. Separately compare the LFP objective within LFP training. Lower is better.",
+  "secondary": "Per-objective curves at 0,120,1000,...,8000. Foreground and background MSE on the same LFP support. Report minima as descriptive only. Same-step 2000 is a fixed early reference.",
+  "controls": "Reuse the previous two AdamW traces. Same model, single initialization, order, augmented cache, clipping, noise, scheduler indices, 12 unaugmented validation cases and 4 fixed noise draws. Same devices per objective.",
+  "optimizer": "Muon for all 256 FP32 LoRA matrices. Momentum 0.95, Nesterov, 5 Newton-Schulz steps in BF16. match_rms_adamw, base learning rate 1e-4 constant, weight decay 1e-4. No LR tuning.",
+  "replay": "On steps 2000 and 8000 for both methods and both objectives, verify prior predictions on 48 fixed draws then average four additional independent noise sets per image at the original four sigma levels. New seeds start at 900000. Same 12 images, no downstream evaluation.",
+  "training_diagnostic": "Also evaluate 24 unaugmented training examples using the original 4 fixed noise levels at 2000 and 8000. Compare training-versus-validation changes, and LoRA update magnitudes.",
+  "source": "https://github.com/pytorch/pytorch/blob/v2.10.0/torch/optim/_muon.py"
+}
