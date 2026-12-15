@@ -40,9 +40,10 @@ Useful flags: `--steps`, `--true-cfg-scale`, `--seed`, `--dtype`, `--cpu-offload
 
 ## ZJU layout
 
-`scripts/run_zju.py` is the thin adapter for ZJU images/masks. The first
-version only calls the official pipeline; it does not reimplement Qwen
-model internals. See `docs/ZJU_EXPERIMENT.md`.
+The [ZJU pilot guide](docs/ZJU_PILOT.md) covers the six-shot split, training,
+matched controls, results, and verification. `scripts/run_zju.py` uses an
+opaque magenta guide when given a mask. Use `--label pattern18` for the
+training prompt and either `--adapter` or `--tokens` for a trained edit.
 
 ## Scope
 
@@ -69,14 +70,11 @@ result.
 
 ## Repository status
 
-See `docs/REPO_LAYOUT.md` for the standalone-repository recommendation and
-the distinction between the current official **inference** implementation
-and a future Qwen-specific fine-tuning implementation.
-
-The official diffusers Qwen-Image-2.1 img2img LoRA training code is vendored
-verbatim under `third_party/diffusers/`. There is not yet a ZJU-specific
-dataset exporter or launch wrapper around it. The local `scripts/` code uses
-the official `QwenImage21Pipeline` img2img path directly.
+See [repository layout](docs/REPO_LAYOUT.md) for the standalone project
+and upstream attribution. The official diffusers img2img training code is
+vendored verbatim in `third_party/diffusers/`. Local scripts supply image
+pairs, route the frozen encoder, train a token bank and score real-image
+localization. Experiment outputs stay in the ignored `outputs/` tree.
 
 ## Environments
 
@@ -84,5 +82,4 @@ the official `QwenImage21Pipeline` img2img path directly.
 - `new_crisp_qwen_img2img`: official img2img LoRA training environment
   (Python 3.11, diffusers 0.44.0.dev0). See `docs/TRAINING_ENV.md`.
 
-The official img2img LoRA trainer has been imported successfully in the
-training environment.
+Use the training environment for the pilot, including cached generation.

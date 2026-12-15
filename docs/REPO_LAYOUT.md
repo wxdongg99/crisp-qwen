@@ -56,33 +56,10 @@ third_party/diffusers/examples/dreambooth/
 
 Upstream commit is recorded in `third_party/diffusers/UPSTREAM.md`.
 
-There is **no ZJU-specific Qwen training wrapper/config yet**. The official
-img2img script requires a paired dataset with a condition-image column
-(`--dataset_name --cond_image_column`) and a target-image column; it does
-not yet read the CRISP/ZJU normal+mask layout directly.
-
-The present local scripts implement official img2img inference only:
-
-```text
-scripts/qwen_img2img.py   single-image official pipeline call
-scripts/run_zju.py        thin ZJU image/mask wrapper
-```
-
-The CRISP Stage-0/Stage-A and dual-LoRA code cannot be reused directly for
-Qwen-Image-2.1 because the architectures differ.
-
-## If fine-tuning is needed
-
-Use the vendored official `train_dreambooth_lora_qwenimage21_img2img.py`
-rather than reimplementing it. It:
-
-1. Loads the official diffusers Qwen-Image-2.1 components.
-2. Freezes the base model and injects PEFT LoRA into the transformer.
-3. Trains on paired condition-image / target-image / instruction samples.
-4. Uses the official Qwen-Image 2.1 flow-matching training objective.
-5. Saves a LoRA adapter that can be loaded by the official pipeline.
-
-The README notes that 256px is the smallest size that lines up for this
-img2img trainer; 1024 is the practical training resolution. The remaining
-work is a ZJU dataset exporter (normal image, defect target, mask-derived
-prompt) plus a thin launch config. No such ZJU wrapper is written yet.
+[The ZJU pilot](ZJU_PILOT.md) uses `scripts/zju_pairs.py` for paired
+Parquet export. `scripts/train_zju_lora.py` invokes the official img2img
+trainer with a separate device for the frozen text encoder. A second
+experiment in `scripts/train_zju_tokens.py` learns four input token vectors
+with the base model frozen. `scripts/qwen_pilot.py` compares raw generations.
+CRISP supplies a separately loaded LDM control and the detector implementation
+in its own environment. No CRISP model code or weights live here.

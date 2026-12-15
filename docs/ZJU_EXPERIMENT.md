@@ -5,7 +5,13 @@
 Use Qwen-Image-2.1 image editing as an external generative baseline/teacher on
 ZJU fabric anomaly images.
 
-## First experiment
+## Completed diagnostic study
+
+See the [pilot protocol and results](ZJU_PILOT.md). It uses disjoint
+image splits, a final-epoch localization probe with three detector seeds
+and raw PNG diagnostics. The five-seed study below remains future work.
+
+## Original plan
 
 For each `pattern16..19`:
 
@@ -17,7 +23,7 @@ For each `pattern16..19`:
 5. Save generated image and metadata (pattern, source image, prompt, seed,
    steps, model id).
 
-## Evaluation
+## Proposed full evaluation
 
 Keep the generated dataset layout compatible with the existing CRISP
 evaluators:

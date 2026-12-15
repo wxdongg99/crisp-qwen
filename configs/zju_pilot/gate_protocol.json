@@ -1,0 +1,7 @@
+{
+  "scope": "exploratory after viewing raw edit failures; not a preregistered held-out improvement",
+  "parent": "protocol.json",
+  "variant": "gate",
+  "rule": "if at least half of the unedited base pixels have mean RGB intensity below 12/255, use the matched LDM candidate; otherwise use Qwen LoRA. No output score or label is used for routing.",
+  "budget": "same 240 updates and three seeds"
+}

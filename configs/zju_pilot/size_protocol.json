@@ -1,0 +1,7 @@
+{
+  "scope": "exploratory after viewing edit diagnostics by area; uses the existing CRISP 20% cutoff",
+  "parent": "protocol.json",
+  "variant": "size_gate",
+  "rule": "Select LDM for support masks occupying more than 20% of the image, Qwen LoRA otherwise. Use every mask and both renders. No routing at detector evaluation.",
+  "budget": "240 updates x 3 detector seeds"
+}

@@ -47,6 +47,5 @@ python third_party/diffusers/examples/dreambooth/\
 train_dreambooth_lora_qwenimage21_img2img.py --help
 ```
 
-Note: this environment prepares the official trainer; a ZJU paired
-condition-image/target-image dataset exporter and launch wrapper are still
-separate work.
+[ZJU pilot instructions](ZJU_PILOT.md) cover the paired exporter, LoRA and
+token training, inference, and the separate environment for CRISP evaluation.

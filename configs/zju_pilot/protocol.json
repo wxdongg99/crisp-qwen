@@ -1,0 +1,14 @@
+{
+  "scope": "diagnostic local CRISP localization transfer; no test-epoch selection",
+  "generator_training": "001..006 only (6 per pattern), 24 in total",
+  "training_positive_sources": ["real", "ldm", "qwen", "lora", "tokens", "mix"],
+  "condition_selection": "24 support GT masks with 24 separate same-pattern normals from official normal.train",
+  "variants": "two render seeds per mask; real repeats; mix balances one LDM and one LoRA positive per mask and 12 pairs per render seed",
+  "sampler": "fixed order per seed, each batch includes 4 positive images and their four clean bases, network sees single images",
+  "detector": "crisp-cvpr DiscriminativeSubNetwork 3->2 base_channels 64, FocalLoss, gray fabrics loaded as RGB [0,1]",
+  "epochs": 20, "updates_per_epoch": 12, "steps": 240, "batch_size": 8, "optimizer": "Adam", "lr": 0.0001,
+  "lr_milestones": [16,18], "gamma": 0.2, "seeds":[0,7,42], "precision": "fp32",
+  "test": "36 abnormal 010..018 plus 36 disjoint official normal.test, fixed epoch 20",
+  "primary": "pixel average precision, pooled over test pixels; report all seeds and sample SD",
+  "secondary": "pixel AUROC, F1-max on 0.05 grid, PRO to FPR 0.3, image AUROC"
+}

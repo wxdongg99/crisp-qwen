@@ -1,0 +1,7 @@
+{
+  "scope": "exploratory after looking at background drift and detector results",
+  "parent": "protocol.json",
+  "variants": ["local_ldm", "local_lora"],
+  "rule": "Support renders only. Keep generated RGB inside the mask. At outside distance d in pixels use weight (1+cos(pi*min(d/8,1)))/2. Restore the unedited normal exactly at d>=8. No tuning or rejection, and no test-time processing.",
+  "budget": "240 updates x 3 detector seeds each"
+}
