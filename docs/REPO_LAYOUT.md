@@ -42,8 +42,26 @@ models/            ignored; local symlink to ModelScope weights
 
 ## Current training status
 
-There is **no Qwen-Image-2.1 training code yet** in this branch. The present
-scripts implement official img2img inference only:
+The official diffusers Qwen-Image-2.1 LORA training code is now vendored
+verbatim under:
+
+```text
+third_party/diffusers/examples/dreambooth/
+  train_dreambooth_lora_qwenimage21_img2img.py
+  train_dreambooth_lora_qwenimage21.py
+  README_qwenimage21.md
+  test_dreambooth_lora_qwenimage21_img2img.py
+  requirements_flux.txt
+```
+
+Upstream commit is recorded in `third_party/diffusers/UPSTREAM.md`.
+
+There is **no ZJU-specific Qwen training wrapper/config yet**. The official
+img2img script requires a paired dataset with a condition-image column
+(`--dataset_name --cond_image_column`) and a target-image column; it does
+not yet read the CRISP/ZJU normal+mask layout directly.
+
+The present local scripts implement official img2img inference only:
 
 ```text
 scripts/qwen_img2img.py   single-image official pipeline call
@@ -55,19 +73,16 @@ Qwen-Image-2.1 because the architectures differ.
 
 ## If fine-tuning is needed
 
-The clean first version is transformer-LoRA flow-matching fine-tuning:
+Use the vendored official `train_dreambooth_lora_qwenimage21_img2img.py`
+rather than reimplementing it. It:
 
-1. Load the official diffusers Qwen-Image-2.1 components.
-2. Freeze VAE, text encoder, and image processor.
-3. Add LoRA to transformer attention projections only.
-4. For each ZJU normal image + mask:
-   - encode the condition image and prompt;
-   - encode the target/defect image with the VAE;
-   - sample noise and a flow-matching timestep;
-   - run the transformer and compute the flow-matching velocity loss;
-   - update only LoRA parameters.
-5. Save a LoRA adapter and evaluate through the official pipeline.
+1. Loads the official diffusers Qwen-Image-2.1 components.
+2. Freezes the base model and injects PEFT LoRA into the transformer.
+3. Trains on paired condition-image / target-image / instruction samples.
+4. Uses the official Qwen-Image 2.1 flow-matching training objective.
+5. Saves a LoRA adapter that can be loaded by the official pipeline.
 
-This is a separate implementation and is not yet written. First decide whether
-the baseline can use official img2img inference without any training; that
-path already works on CPU at 256x256.
+The README notes that 256px is the smallest size that lines up for this
+img2img trainer; 1024 is the practical training resolution. The remaining
+work is a ZJU dataset exporter (normal image, defect target, mask-derived
+prompt) plus a thin launch config. No such ZJU wrapper is written yet.

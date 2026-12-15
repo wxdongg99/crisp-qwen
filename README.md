@@ -73,5 +73,7 @@ See `docs/REPO_LAYOUT.md` for the standalone-repository recommendation and
 the distinction between the current official **inference** implementation
 and a future Qwen-specific fine-tuning implementation.
 
-Currently there is no Qwen training code in this branch. The code present
-here uses the official `QwenImage21Pipeline` img2img path directly.
+The official diffusers Qwen-Image-2.1 img2img LoRA training code is vendored
+verbatim under `third_party/diffusers/`. There is not yet a ZJU-specific
+dataset exporter or launch wrapper around it. The local `scripts/` code uses
+the official `QwenImage21Pipeline` img2img path directly.
