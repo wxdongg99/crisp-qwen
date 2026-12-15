@@ -77,3 +77,12 @@ The official diffusers Qwen-Image-2.1 img2img LoRA training code is vendored
 verbatim under `third_party/diffusers/`. There is not yet a ZJU-specific
 dataset exporter or launch wrapper around it. The local `scripts/` code uses
 the official `QwenImage21Pipeline` img2img path directly.
+
+## Environments
+
+- `new_crisp_qwen`: inference-only environment (Python 3.10, diffusers 0.41).
+- `new_crisp_qwen_img2img`: official img2img LoRA training environment
+  (Python 3.11, diffusers 0.44.0.dev0). See `docs/TRAINING_ENV.md`.
+
+The official img2img LoRA trainer has been imported successfully in the
+training environment.

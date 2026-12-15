@@ -34,15 +34,11 @@ for diffusers `0.44.0.dev0` and imports APIs added after the pip release
 `0.41.0`. It also requires Python `>=3.11` (diffusers main packaging
 requirement).
 
-The current `new_crisp_qwen` environment is Python 3.10 with diffusers
+The inference environment `new_crisp_qwen` is Python 3.10 with diffusers
 0.41.0. It is sufficient for the official img2img inference smoke tests,
-but it cannot run the official LoRA trainer as-is. For LoRA training, create
-a Python 3.11+ environment with:
+but it cannot run the official LoRA trainer.
 
-```bash
-pip install peft datasets ftfy tensorboard
-pip install "git+https://github.com/huggingface/diffusers"
-```
-
-or an editable source install of diffusers `main`. The vendored trainer is
-kept unmodified so this version requirement stays explicit.
+The dedicated training environment is `new_crisp_qwen_img2img`
+(Python 3.11, diffusers 0.44.0.dev0, peft 0.22.0). See
+`docs/TRAINING_ENV.md`. The vendored trainer is kept unmodified so the
+version boundary stays explicit.
