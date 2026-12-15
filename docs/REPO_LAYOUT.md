@@ -11,12 +11,16 @@ history or CRISP-specific Stage-0/Stage-A assumptions.
 Preferred long-term form: a standalone repository, for example
 `qwen-image-2.1-zju`.
 
-The current `qwen-image-2.1` branch in the CRISP repository is an **orphan
-branch**: it has its own root commit and does not share a commit history with
-`crisp-cvpr`. It is suitable as a temporary staging branch until a standalone
-repository is created.
+The project now lives in its own repository:
 
-Do not merge this branch into `crisp-cvpr`.
+```text
+https://github.com/wxdongg99/crisp-qwen
+```
+
+It was migrated from an orphan branch, so it has its own root commit and
+does not share commit history with CRISP's `crisp-cvpr` branch. The old
+`qwen-image-2.1` branch in the CRISP repository is no longer the source of
+truth.
 
 ## Layout
 
