@@ -66,3 +66,12 @@ CUDA_VISIBLE_DEVICES="" python scripts/qwen_img2img.py \
 `output_resolution=256` controls the Qwen editing output; the input image
 was `256x256`. The 40-step CPU run completed and saved a `256x256` RGBA
 result.
+
+## Repository status
+
+See `docs/REPO_LAYOUT.md` for the standalone-repository recommendation and
+the distinction between the current official **inference** implementation
+and a future Qwen-specific fine-tuning implementation.
+
+Currently there is no Qwen training code in this branch. The code present
+here uses the official `QwenImage21Pipeline` img2img path directly.
