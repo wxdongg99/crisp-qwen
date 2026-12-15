@@ -74,3 +74,30 @@ class UpsampleTest(unittest.TestCase):
             grad = torch.randn_like(value)
             a, b = [torch.autograd.grad(t, x, grad)[0] for t in [ref, value]]
             torch.testing.assert_close(a, b, rtol=2e-6, atol=2e-6)
+
+
+class LearningRateTest(unittest.TestCase):
+    def test_epoch_boundary_and_resume(self):
+        from zju_full_detector import check_schedule, finish_epoch
+
+        par = torch.nn.Parameter(torch.ones(()))
+        plan = dict(lr=1e-4, lr_milestones=[16, 18], gamma=0.2)
+        opt = torch.optim.Adam([par], lr=plan["lr"])
+        sch = torch.optim.lr_scheduler.MultiStepLR(opt, plan["lr_milestones"], gamma=plan["gamma"])
+        rates = []
+        for epoch in range(20):
+            check_schedule(plan, opt, sch, epoch)
+            rates.append(opt.param_groups[0]["lr"])
+            par.grad = torch.ones_like(par)
+            opt.step()
+            with self.assertRaises(ValueError):
+                check_schedule(plan, opt, sch, epoch + 1)
+            finish_epoch(plan, opt, sch, epoch + 1)
+            if epoch == 16:
+                a, b = opt.state_dict(), sch.state_dict()
+                opt = torch.optim.Adam([par], lr=plan["lr"])
+                sch = torch.optim.lr_scheduler.MultiStepLR(opt, plan["lr_milestones"], gamma=plan["gamma"])
+                opt.load_state_dict(a)
+                sch.load_state_dict(b)
+        self.assertEqual(sch.last_epoch, 20)
+        np.testing.assert_allclose(rates, [1e-4] * 16 + [2e-5] * 2 + [4e-6] * 2, rtol=1e-12)

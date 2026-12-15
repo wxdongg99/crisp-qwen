@@ -156,6 +156,12 @@ def localization(root, pilot, replay):
             ck = torch.load(d / "last.pt", map_location="cpu", weights_only=True)
             require(all(stats[k] == v for k, v in ck["signature"].items()), d)
             require(ck["epoch"] == 20 and len(ck["loss"]) == 10000 and np.isfinite(ck["loss"]).all(), d)
+            require(
+                ck["scheduler"]["last_epoch"] == 20 and stats["learning_rates"] == ck["learning_rates"], d
+            )
+            np.testing.assert_allclose(
+                ck["learning_rates"], [1e-4] * 16 + [2e-5] * 2 + [4e-6] * 2, rtol=1e-12
+            )
             state = ck["optimizer"]["state"]
             require(len(state) > 0 and all(int(v["step"]) == 10000 for v in state.values()), d)
             final = torch.load(d / "final.pt", map_location="cpu", weights_only=True)

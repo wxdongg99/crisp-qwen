@@ -165,6 +165,21 @@ def atomic_save(obj, path):
     tmp.replace(path)
 
 
+def check_schedule(plan, opt, sch, completed):
+    drops = sum(completed >= m for m in plan["lr_milestones"])
+    expected = plan["lr"] * plan["gamma"] ** drops
+    require(
+        sch.last_epoch == completed
+        and all(math.isclose(group["lr"], expected, rel_tol=1e-12) for group in opt.param_groups),
+        f"Learning rate schedule mismatch after epoch {completed}",
+    )
+
+
+def finish_epoch(plan, opt, sch, completed):
+    sch.step()
+    check_schedule(plan, opt, sch, completed)
+
+
 def train(root, pilot, scale, seed):
     from zju_localization_probe import DiscriminativeSubNetwork, init, test_data, evaluate
 
@@ -234,6 +249,7 @@ def train(root, pilot, scale, seed):
     sch = torch.optim.lr_scheduler.MultiStepLR(opt, plan["lr_milestones"], gamma=plan["gamma"])
     last = dest / "last.pt"
     losses = []
+    rates = []
     completed = 0
     if last.exists():
         state = torch.load(last, map_location="cpu", weights_only=True)
@@ -241,7 +257,8 @@ def train(root, pilot, scale, seed):
         net.load_state_dict(state["model"], strict=True)
         opt.load_state_dict(state["optimizer"])
         sch.load_state_dict(state["scheduler"])
-        losses, completed = state["loss"], state["epoch"]
+        losses, completed, rates = state["loss"], state["epoch"], state["learning_rates"]
+        require(len(rates) == completed, last)
         require(
             len(losses) == 500 * completed
             and all(int(v["step"]) == 500 * completed for v in opt.state.values()),
@@ -252,6 +269,8 @@ def train(root, pilot, scale, seed):
         del state
     print("start", scale, seed, "epoch", completed, signature["full_init"][:10], parity, flush=True)
     for epoch in range(completed, plan["epochs"]):
+        check_schedule(plan, opt, sch, epoch)
+        rates.append(opt.param_groups[0]["lr"])
         t = time.monotonic()
         net.train()
         epoch_losses = []
@@ -264,12 +283,14 @@ def train(root, pilot, scale, seed):
         values = torch.stack(epoch_losses).cpu().tolist()
         require(len(values) == 500 and np.isfinite(values).all(), "Nonfinite training loss")
         losses.extend(values)
+        finish_epoch(plan, opt, sch, epoch + 1)
         atomic_save(
             dict(
                 signature=signature,
                 model=net.state_dict(),
                 optimizer=opt.state_dict(),
                 scheduler=sch.state_dict(),
+                learning_rates=rates,
                 loss=losses,
                 epoch=epoch + 1,
                 cpu_rng=torch.get_rng_state(),
@@ -287,6 +308,10 @@ def train(root, pilot, scale, seed):
             len(losses),
             "loss",
             round(float(np.mean(values)), 6),
+            "lr",
+            rates[-1],
+            "next_lr",
+            opt.param_groups[0]["lr"],
             "seconds",
             round(time.monotonic() - t, 2),
             "peak_MiB",
@@ -299,6 +324,7 @@ def train(root, pilot, scale, seed):
         and all(int(v["step"]) == 10000 for v in opt.state.values()),
         "Incomplete optimizer",
     )
+    check_schedule(plan, opt, sch, plan["epochs"])
     atomic_save(net.state_dict(), dest / "final.pt")
     metrics = evaluate(net, test, gt, classes, dest)
     require(
@@ -309,6 +335,7 @@ def train(root, pilot, scale, seed):
         **signature,
         steps=len(losses),
         epoch=plan["epochs"],
+        learning_rates=rates,
         metrics=metrics,
         parity=parity,
         checkpoint_sha=digest(dest / "final.pt"),
