@@ -55,6 +55,9 @@ validation with both fixed noise and additional paired noise draws.
 The [ZJU 500-mask guide](docs/ZJU_MASK500.md) covers generated-mask
 inference, matched CFG sweeps and the offline visual gallery.
 
+The [full CFG 3/4/5 study](docs/ZJU_CFG345.md) uses 2,000 generated
+images per scale and verifies matched, final-epoch real localization scores.
+
 ## Scope
 
 - Keep official model behavior unchanged.

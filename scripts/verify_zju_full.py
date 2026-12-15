@@ -1,0 +1,239 @@
+"""Verify a full CFG study and separate edit diagnostics from real localization AP."""
+
+import argparse
+import csv
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from statistics import mean, stdev
+import json
+
+import numpy as np
+import torch
+from sklearn.metrics import roc_auc_score
+from PIL import Image
+
+from score_zju_edits import diagnostics, pixels
+from verify_zju_pilot import pixel_ap
+from zju_localization_probe import test_data, DiscriminativeSubNetwork
+from zju_full_bank import read, require, SCALES
+from zju_full_detector import make_schedule, hash_bytes
+from zju_maskbank import digest
+from zju_pairs import CLASSES
+
+
+def write_csv(path, records):
+    temp = path.with_suffix(".new")
+    with temp.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(records[0]))
+        w.writeheader()
+        w.writerows(records)
+    temp.replace(path)
+
+
+def verify_manifest(root):
+    manifest = root / "sets/manifest.json"
+    summary = read(root / "sets/verified.json")
+    require(
+        digest(manifest) == summary["manifest_sha"]
+        and digest(root / "protocol.json") == summary["protocol_sha"],
+        manifest,
+    )
+    rows = read(manifest)
+    require(len(rows) == 2000 and len({r["key"] for r in rows}) == 2000, "Incorrect bank size")
+    return rows
+
+
+def edit_for_key(job):
+    root, m = job
+    outputs = []
+    for s in SCALES:
+        d = root / "sets" / f"cfg-{s}" / "fabric" / m["label"]
+        name = str(m["number"]) + ".png"
+        image = d / "image" / name
+        require(digest(image) == m["renders"][str(s)]["file_sha"], image)
+        x, alpha = pixels(image)
+        ref, _ = pixels(d / "ori" / name)
+        mask = np.asarray(Image.open(d / "mask" / name)) > 0
+        require(
+            hash_bytes(ref.astype("uint8")) == m["base_sha"] and hash_bytes(mask) == m["mask_sha"], m["key"]
+        )
+        scores = diagnostics(x, alpha, ref, mask)
+        require(all(np.isfinite(v) for v in scores.values()), m["key"])
+        outputs.append(
+            dict(
+                cfg=s,
+                key=m["key"],
+                label=m["label"],
+                base=m["base"],
+                number=m["number"],
+                seed=m["seed"],
+                **scores,
+            )
+        )
+    return outputs
+
+
+def edit_scores(root, workers):
+    rows = verify_manifest(root)
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        records = [
+            rec for batch in pool.map(edit_for_key, ((root, r) for r in rows), chunksize=8) for rec in batch
+        ]
+    summary = []
+    for label in ["all", *CLASSES]:
+        for scale in SCALES:
+            part = [r for r in records if r["cfg"] == scale and (r["label"] == label or label == "all")]
+            require(len(part) == (2000 if label == "all" else 500), label)
+            row = dict(label=label, cfg=scale, n=len(part))
+            for field in ["inside", "outside", "far", "gain", "edit_ap", "pink_fraction", "tint", "area"]:
+                row[field] = mean(r[field] for r in part)
+            row["far_above_10"] = sum(r["far"] > 10 for r in part)
+            row["any_magenta"] = sum(r["pink_fraction"] > 0 for r in part)
+            row["alpha_min"] = min(r["alpha_min"] for r in part)
+            summary.append(row)
+            if label == "all":
+                print(row, flush=True)
+    write_csv(root / "edits.csv", records)
+    write_csv(root / "edits_summary.csv", summary)
+
+
+def localization(root, pilot, replay):
+    rows = verify_manifest(root)
+    plan = read(root / "protocol.json")
+    meta = read(root / "sets/verified.json")
+    images, gt, labels = test_data(pilot)
+    test_hashes = [hash_bytes(x) for x in images]
+    gt_hashes = {hash_bytes(m) for m in gt if m.any()}
+    require(
+        len(set(test_hashes)) == 72 and gt.shape == (72, 256, 256) and int(gt.any((1, 2)).sum()) == 36,
+        "Test denominator",
+    )
+    for r in rows:
+        require(r["mask_sha"] not in gt_hashes and r["base_sha"] not in test_hashes, r["key"])
+        require(not any(v["rgb_sha"] in test_hashes for v in r["renders"].values()), r["key"])
+    areas = gt.mean((1, 2))
+    small = areas <= 0.2
+    large = (areas > 0.2) | (areas == 0)
+    require(small.sum() == 67 and large.sum() == 41, "Area grouping")
+    denom = {
+        label: dict(
+            anomalous=int(((labels == label) & (areas > 0)).sum()),
+            normal=int(((labels == label) & (areas == 0)).sum()),
+            pixels=int(gt[labels == label].sum()),
+        )
+        for label in CLASSES
+    }
+    init = {}
+    records = []
+    if replay:
+        from zju_localization_probe import tensor
+
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+        test = tensor(images)
+    for s in SCALES:
+        for seed in plan["seeds"]:
+            d = root / "localization" / f"cfg-{s}" / str(seed)
+            stats = read(d / "result.json")
+            require(
+                (stats["scale"], stats["seed"], stats["steps"], stats["epoch"]) == (s, seed, 10000, 20), d
+            )
+            require(stats["test_sha"] == test_hashes and stats["gt_sha"] == hash_bytes(gt), d)
+            require(
+                stats["manifest_sha"] == meta["manifest_sha"]
+                and stats["protocol_sha"] == meta["protocol_sha"],
+                d,
+            )
+            require(stats["schedule_sha"] == hash_bytes(make_schedule(2000, 20, seed)), d)
+            common = (stats["full_init"], stats["pair_sha"], stats["schedule_sha"])
+            require(init.setdefault(seed, common) == common, "Initialization or exposure mismatch")
+            for name, k in [
+                ("scores.npy", "prediction_sha"),
+                ("final.pt", "checkpoint_sha"),
+                ("last.pt", "state_sha"),
+            ]:
+                require(digest(d / name) == stats[k], d / name)
+            ck = torch.load(d / "last.pt", map_location="cpu", weights_only=True)
+            require(all(stats[k] == v for k, v in ck["signature"].items()), d)
+            require(ck["epoch"] == 20 and len(ck["loss"]) == 10000 and np.isfinite(ck["loss"]).all(), d)
+            state = ck["optimizer"]["state"]
+            require(len(state) > 0 and all(int(v["step"]) == 10000 for v in state.values()), d)
+            final = torch.load(d / "final.pt", map_location="cpu", weights_only=True)
+            require(
+                final.keys() == ck["model"].keys()
+                and all(torch.equal(v, ck["model"][k]) for k, v in final.items()),
+                d,
+            )
+            del ck, state
+            scores = np.load(d / "scores.npy", allow_pickle=False)
+            require(scores.shape == gt.shape and np.isfinite(scores).all(), d)
+            if replay:
+                net = DiscriminativeSubNetwork(in_channels=3, out_channels=2, base_channels=64)
+                net.load_state_dict(final, strict=True)
+                net.eval().cuda()
+                with torch.no_grad():
+                    repeated = torch.cat([net(x).softmax(1)[:, 1] for x in test.split(4)]).cpu().numpy()
+                err = float(np.abs(scores - repeated).max())
+                require(err < 1e-5, f"{d} replay mismatch {err}")
+                del net, repeated
+            else:
+                err = None
+            metrics = stats["metrics"]
+            ap = pixel_ap(gt, scores)
+            require(
+                abs(ap - metrics["ap_p"]) < 1e-10
+                and abs(roc_auc_score(gt.ravel(), scores.ravel()) - metrics["auroc_p"]) < 1e-10,
+                d,
+            )
+            by_label = {label: pixel_ap(gt[labels == label], scores[labels == label]) for label in CLASSES}
+            require(all(abs(by_label[k] - metrics["class_ap"][k]) < 1e-10 for k in CLASSES), d)
+            records.append(
+                dict(
+                    cfg=s,
+                    seed=seed,
+                    **{k: metrics[k] for k in ("ap_p", "auroc_p", "f1_p", "pro", "auroc_i")},
+                    small_ap=pixel_ap(gt[small], scores[small]),
+                    large_ap=pixel_ap(gt[large], scores[large]),
+                    **by_label,
+                    recomputed_ap=ap,
+                    max_replay_error=err,
+                )
+            )
+            print("verified", s, seed, "AP", round(ap * 100, 3), "max score difference", err, flush=True)
+    summary = []
+    for s in SCALES:
+        subset = [r for r in records if r["cfg"] == s]
+        for field in ["ap_p", "auroc_p", "f1_p", "pro", "auroc_i", "small_ap", "large_ap", *CLASSES]:
+            v = [r[field] for r in subset]
+            summary.append(dict(cfg=s, metric=field, mean=mean(v), sample_sd=stdev(v), n=len(v)))
+    write_csv(root / "localization.csv", records)
+    write_csv(root / "localization_summary.csv", summary)
+    result = dict(
+        runs=len(records),
+        test=len(images),
+        test_pixels=gt.size,
+        positive_pixels=int(gt.sum()),
+        per_fabric=denom,
+        primary="ap_p",
+        test_intersections=0,
+        max_ap_delta=max(abs(r["ap_p"] - r["recomputed_ap"]) for r in records),
+        max_prediction_delta=max(r["max_replay_error"] for r in records) if replay else None,
+    )
+    (root / "verified.json").write_text(json.dumps(result, indent=2))
+    print(result)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("action", choices=["edits", "localization"])
+    ap.add_argument("--root", type=Path, required=True)
+    ap.add_argument("--pilot", type=Path)
+    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--replay", action="store_true")
+    a = ap.parse_args()
+    if a.action == "edits":
+        edit_scores(a.root, a.workers)
+    else:
+        if not a.pilot:
+            ap.error("Specify --pilot to reconstruct the real test set")
+        localization(a.root, a.pilot, a.replay)

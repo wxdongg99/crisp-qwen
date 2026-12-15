@@ -1,0 +1,21 @@
+{
+  "scope": "Full fixed-bank CFG comparison. Each setting uses all four fabrics x 500 local generated-mask IDs. No filtering, masks can repeat.",
+  "generator": "Qwen-Image-2.1, BF16, global AdamW rank 8 step 2000, 256 px, 40 steps, negative prompt empty, identical guide and seed across CFG",
+  "scales": [3, 4, 5],
+  "ids_per_pattern": 500,
+  "patterns": ["pattern16","pattern17","pattern18","pattern19"],
+  "sampler": "Fixed per-seed shuffle covering all 2000 positives exactly once each epoch. Each minibatch has four positives and the four matched normal bases. Normal images may repeat.",
+  "detector": "CRISP DiscriminativeSubNetwork 3->2 with base_channels=64, RGB in [0,1]. No extra augmentations. FocalLoss gamma=2, smooth=1e-5, FP32.",
+  "seeds": [0,7,42],
+  "epochs": 20,
+  "updates_per_epoch": 500,
+  "batch_size": 8,
+  "optimizer": "Adam",
+  "lr": 0.0001,
+  "lr_milestones": [16,18],
+  "gamma": 0.2,
+  "test": "Fixed pilot evaluation order: 36 real anomalous images 010..018 and 36 disjoint normal/test images, nine of each per pattern. No evaluation during training.",
+  "primary": "Final epoch pixel average precision pooled across all 72 test images. Report every detector seed, arithmetic mean and sample SD.",
+  "secondary": "Final pixel AUROC, F1-max (0.05 threshold grid), PRO up to FPR=0.3, image AUROC, per-pattern and 20% area-stratified AP. All 36 normals in each area group.",
+  "limits": "One generator checkpoint, one generation seed per mask. Detector seed variability only. Previous pilot evaluation images are reused. The 48-positive pilot has a different training budget."
+}
