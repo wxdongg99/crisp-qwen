@@ -28,6 +28,14 @@ def condition(data, row):
     return Image.open(data / "pairs" / row["key"] / name).convert("RGBA")
 
 
+def modes_for(tokens, only_lora):
+    if tokens and only_lora:
+        raise ValueError("--only-lora requires --adapter")
+    if tokens:
+        return ("tokens",)
+    return ("lora",) if only_lora else ("qwen", "lora")
+
+
 def check_launch(args):
     """Keep resumed images tied to the same condition set and adapter."""
     if args.steps <= 0 or len(set(args.seeds)) != len(args.seeds):
@@ -41,6 +49,8 @@ def check_launch(args):
         steps=args.steps,
         seeds=args.seeds,
     )
+    if args.only_lora:
+        identity["only_lora"] = True
     launch = args.dest / "launch.json"
     if args.dest.exists():
         if not args.resume:
@@ -64,7 +74,9 @@ def main():
     p.add_argument("--steps", type=int, default=40)
     p.add_argument("--seeds", nargs="+", type=int, default=[42, 43])
     p.add_argument("--resume", action="store_true")
+    p.add_argument("--only-lora", action="store_true", help="Generate only the adapted arm")
     a = p.parse_args()
+    modes = modes_for(a.tokens, a.only_lora)
     check_launch(a)
     done = {}
     ledger = a.dest / "records.jsonl"
@@ -79,12 +91,7 @@ def main():
         print("Verified previous outputs", len(done), flush=True)
     rows = json.loads((a.data / "manifest.json").read_text())
     rows = [row for split in ("val", "holdout", "support") for row in rows if row["split"] == split]
-    valid = {
-        (mode, s, row["key"])
-        for row in rows
-        for s in a.seeds
-        for mode in (("tokens",) if a.tokens else ("qwen", "lora"))
-    }
+    valid = {(mode, s, row["key"]) for row in rows for s in a.seeds for mode in modes}
     if not rows or not set(done).issubset(valid):
         raise ValueError("Unexpected generation keys")
     device = "cuda:0"
@@ -115,7 +122,6 @@ def main():
     pipe.vae.to(device).eval()
     print("Execution", pipe._execution_device, flush=True)
     assert pipe._execution_device.type == "cuda"
-    modes = ("tokens",) if a.tokens else ("qwen", "lora")
     for mode in modes:
         if mode == "lora":
             pipe.load_lora_weights(str(a.adapter))

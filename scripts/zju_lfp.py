@@ -1,0 +1,186 @@
+"""Prepare synchronized fabric views with the original CRISP Stage-A LFP projection."""
+
+import argparse
+import hashlib
+import inspect
+import json
+from pathlib import Path
+import random
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image
+import torch
+from torch.nn import functional as F
+
+from zju_pairs import CLASSES, prompt_for
+
+
+def digest(p):
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for block in iter(lambda: f.read(8 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def make_order(n, views, steps, seed):
+    """Every 24 updates use each source once, every cycle visits each view once."""
+    rng = random.Random(seed)
+    order = []
+    while len(order) < steps:
+        schedules = [rng.sample(range(views), views) for _ in range(n)]
+        for j in range(views):
+            order.extend(i * views + schedules[i][j] for i in rng.sample(range(n), n))
+    return order[:steps]
+
+
+def augment(rgb, mask, i, seed):
+    """First four views are the identity and flips. Further crops retain the whole GT."""
+    rng = random.Random(seed * 10000 + i)
+    axes = tuple(k for k in (0, 1) if (i >> k) & 1)
+    x = np.flip(rgb, axes).copy()
+    m = np.flip(mask, axes).copy()
+    spec = dict(flip=list(axes), view=i)
+    if i >= 4:
+        ys, xs = np.where(m)
+        side = max(rng.randint(206, 254), int(ys.max() - ys.min()) + 1, int(xs.max() - xs.min()) + 1)
+
+        def start(coords):
+            return rng.randint(max(0, int(coords.max()) + 1 - side), min(256 - side, int(coords.min())))
+
+        x0, y0 = start(xs), start(ys)
+        crop = (x0, y0, x0 + side, y0 + side)
+        rs = getattr(Image, "Resampling", Image)
+        x = np.asarray(Image.fromarray(x).crop(crop).resize((256, 256), rs.BICUBIC))
+        m = np.asarray(Image.fromarray(m.astype("uint8")).crop(crop).resize((256, 256), rs.NEAREST)) > 0
+        gain = rng.uniform(0.92, 1.08)
+        offset = rng.uniform(-4.0, 4.0)
+        x = np.clip(np.rint(x.astype("float32") * gain + offset), 0, 255).astype("uint8")
+        spec.update(crop=crop, gain=gain, offset=offset)
+    if not m.any() or m.all():
+        raise ValueError("Invalid augmented region")
+    return x, m, spec
+
+
+def reduce_mask(support):
+    if support.shape[1:] != (1, 32, 32):
+        raise ValueError("Expected original 32x32 LFP support")
+    return F.avg_pool2d(support.float(), 2).flatten(1)
+
+
+def region_losses(squared, mask):
+    """Per-image global, foreground and background MSE on [B, tokens, channels]."""
+    errors = squared.mean(-1)
+    whole = errors.mean(1)
+
+    def weighted(w):
+        area = w.sum(1)
+        return torch.where(area > 0, (errors * w).sum(1) / area.clamp_min(1e-8), whole)
+
+    return whole, weighted(mask), weighted(1 - mask)
+
+
+def examples(data, views, seed):
+    manifest = json.loads((data / "manifest.json").read_text())
+    if len({r["rgb_sha256"] for r in manifest}) != 72 or len(manifest) != 72:
+        raise ValueError("Expected 72 distinct raw targets")
+    for split, idxs in [("train", range(1, 7)), ("val", range(7, 10))]:
+        rows = sorted((r for r in manifest if r["split"] == split), key=lambda r: r["key"])
+        if [r["key"] for r in rows] != [f"{k}_{i:03}" for k in CLASSES for i in idxs]:
+            raise ValueError(f"Unexpected {split} IDs")
+        for j, r in enumerate(rows):
+            p = data / "pairs" / r["key"]
+            rgb = np.asarray(Image.open(p / "target.png").convert("RGB"))
+            m = np.asarray(Image.open(p / "mask.png").convert("L")) > 0
+            for image, key in [(rgb, "rgb_sha256"), (m, "mask_sha256")]:
+                if hashlib.sha256(image.tobytes()).hexdigest() != r[key]:
+                    raise ValueError(f"Changed input {p}")
+            if r["caption"] != prompt_for(r["label"]):
+                raise ValueError("Unexpected prompt")
+            for i in range(views if split == "train" else 1):
+                x, mask, view = augment(rgb, m, i, seed * 100 + j)
+                yield x, mask, dict(key=r["key"], caption=r["caption"], split=split, **view)
+
+
+@torch.no_grad()
+def build(args):
+    from ldm.models.diffusion.ddpm import LatentDiffusion
+    from ldm.models.diffusion.lfp import tbf_resize_mask
+    from ldm.util import instantiate_from_config
+    from omegaconf import OmegaConf
+
+    args.out.mkdir(parents=True, exist_ok=False)
+    cfg = OmegaConf.load(args.config).model.params
+    state = torch.load(args.checkpoint, map_location="cpu", mmap=True, weights_only=False)
+    vae = instantiate_from_config(cfg.first_stage_config)
+    prefix = "first_stage_model."
+    vae.load_state_dict(
+        {k[len(prefix) :]: v for k, v in state["state_dict"].items() if k.startswith(prefix)}, strict=True
+    )
+    vae.eval().requires_grad_(False).cuda()
+    projector = SimpleNamespace(first_stage_model=vae, scale_factor=cfg.scale_factor, force_lfp_mask=False)
+    xs, masks, meta = zip(*examples(args.data, args.views, args.seed))
+    raw = torch.from_numpy(np.stack(masks))[:, None].float()
+    blocks = []
+    for part in raw.split(8):
+        blocks.append(
+            LatentDiffusion._resize_mask_to_latent(
+                projector, part.cuda(), target_size=32, downsample_method="tbf"
+            ).cpu()
+        )
+    full = torch.cat(blocks)
+    soft = reduce_mask(full)
+    if not torch.equal(soft.mean(1), full.flatten(1).mean(1)) or not ((full == 0) | (full == 1)).all():
+        raise ValueError("Invalid LFP support")
+    for row, p, s in zip(meta, raw, soft):
+        row.update(
+            raw=int(p.sum()),
+            bilinear=bool(p.mean() > 0.2),
+            coverage=float(s.mean()),
+            active=int((s > 0).sum()),
+        )
+    arrays = args.out / "views.npz"
+    np.savez(
+        arrays,
+        target=np.stack(xs),
+        mask=raw[:, 0].bool().numpy(),
+        lfp32=full[:, 0].bool().numpy(),
+        coverage=soft.numpy(),
+    )
+    manifest = dict(
+        views=args.views,
+        seed=args.seed,
+        ckpt_step=state["global_step"],
+        source_sha256=digest(args.data / "manifest.json"),
+        config_sha256=digest(args.config),
+        scale=float(cfg.scale_factor),
+        arrays_sha256=digest(arrays),
+        ldm_sources={
+            f.__name__: digest(Path(inspect.getfile(f))) for f in [tbf_resize_mask, LatentDiffusion]
+        },
+        rows=meta,
+    )
+    (args.out / "views.json").write_text(json.dumps(manifest, indent=2))
+    for split in ("train", "val"):
+        rows = [r for r in meta if r["split"] == split]
+        print(
+            split,
+            len(rows),
+            "bilinear",
+            sum(r["bilinear"] for r in rows),
+            "empty",
+            sum(r["active"] == 0 for r in rows),
+            "LFP fraction",
+            np.percentile([r["coverage"] for r in rows], [0, 25, 50, 75, 95, 100]),
+            flush=True,
+        )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("data", "out", "checkpoint", "config"):
+        p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--views", type=int, default=24)
+    p.add_argument("--seed", type=int, default=23)
+    build(p.parse_args())

@@ -1,0 +1,10 @@
+{
+ "data": "Pilot 24 support only, 4 exact views and 20 additional synchronized flips, full-mask-retaining crops, gain and offset per support target. Magenta added AFTER transformations. Unmodified 12 validation images. 36 held-out pairs for post-training edits only.",
+ "arms": ["lfp", "global"],
+ "projection": "Original CRISP LDM first-stage VAE, tbf on 32x32 with >20% fallback; average coverage of each 2x2 group to Qwen 16x16. No guide or inference changes.",
+ "loss": "lfp = 0.5 * normalized foreground + 0.5 * normalized background. global = mean of all latent velocity squared errors. Both report all three diagnostics.",
+ "training": "Fresh shared rank-8 alpha-8 LoRA; batch 1, AdamW 1e-4 constant, seed 23. Same cache, initialization, view order and per-step noise/t index. Exactly 8000 optimizer steps.",
+ "validation": "Base, 120, then each 1000. 12 unaugmented 007-009 cases, four fixed timesteps and noise draws per case. Exclude holdout from model selection.",
+ "final": "Compare step 8000, no best-step selection. Regenerate same support and transfer conditions, seeds 42 and 43 and 40 steps. Frozen detector protocol of original pilot, three seeds 0 7 42. Primary pixel AP on 36+36 real images; edit AP is a separate diagnostic.",
+ "limitations": "Pilot reuses previous test set. Paired 8k arms isolate regional weighting vs global. 120 vs 8k on augmented data probes duration. No 8k unaugmented arm."
+}

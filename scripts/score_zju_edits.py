@@ -48,10 +48,12 @@ def diagnostics(image, alpha, src, mask, target=None):
     return result
 
 
-def score(root, include_ti=True):
+def score(root, include_ti=True, only_lora=False):
     modes = {"ldm": "ldm_control", "recon": "ldm_control", "qwen": "qwen_control", "lora": "qwen_control"}
     if include_ti:
         modes["tokens"] = "ti_control"
+    if only_lora:
+        modes = {"lora": "qwen_control"}
     records = []
     for key, folder in modes.items():
         index = {}
@@ -108,9 +110,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("root", type=Path)
     ap.add_argument("--no-ti", action="store_true")
+    ap.add_argument("--only-lora", action="store_true")
     args = ap.parse_args()
-    rows = score(args.root, not args.no_ti)
-    base = "early" if args.no_ti else "edits"
+    rows = score(args.root, not args.no_ti, args.only_lora)
+    base = "lora_edits" if args.only_lora else ("early" if args.no_ti else "edits")
     fields = list(dict.fromkeys(k for row in rows for k in row))
     with (args.root / (base + ".csv")).open("w") as f:
         writer = csv.DictWriter(f, fieldnames=fields)

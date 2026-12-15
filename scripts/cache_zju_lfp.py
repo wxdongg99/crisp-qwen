@@ -1,0 +1,97 @@
+"""Cache the exact Qwen inputs for the two matched 8k arms."""
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+import torch
+from diffusers import QwenImage21Pipeline
+from safetensors.torch import save_file
+
+from zju_lfp import digest
+from zju_pairs import mark
+
+
+@torch.no_grad()
+def build(args):
+    torch.manual_seed(23)
+    src = args.inputs
+    config = json.loads((src / "views.json").read_text())
+    rows = config["rows"]
+    if digest(src / "views.npz") != config["arrays_sha256"]:
+        raise ValueError("Views changed")
+    if args.output.exists():
+        raise FileExistsError(args.output)
+    p = QwenImage21Pipeline.from_pretrained(args.model, transformer=None, torch_dtype=torch.bfloat16)
+    p.text_encoder.to("cuda:1").eval()
+    p.vae.to("cuda:0").eval()
+    mean = torch.tensor(p.vae.config.latents_mean, device="cuda:0").view(1, 64, 1, 1, 1)
+    inv = 1 / torch.tensor(p.vae.config.latents_std, device="cuda:0").view(1, 64, 1, 1, 1)
+    data = np.load(src / "views.npz")
+    x, mask = data["target"], data["mask"]
+    coverage = torch.from_numpy(data["coverage"])
+    inputs = torch.from_numpy(mask).view(-1, 16, 16, 16, 16).sum((2, 4)).flatten(1)
+    if not ((inputs * (coverage > 0)).sum(1) > 0).all():
+        raise ValueError("LFP has lost a defect")
+    prompts = []
+    pad = None
+    targets = []
+    refs = []
+
+    def encode(ims, sample):
+        arr = torch.from_numpy(np.stack([np.asarray(im) for im in ims]))
+        tensor = (
+            (arr.float() / 127.5 - 1)
+            .permute(0, 3, 1, 2)
+            .unsqueeze(2)
+            .contiguous()
+            .to("cuda:0", torch.bfloat16)
+        )
+        d = p.vae.encode(tensor).latent_dist
+        z = d.sample() if sample else d.mode()
+        return p._pack_latents(((z - mean) * inv).bfloat16(), len(ims), 64, 16, 16).cpu()
+
+    for j in range(0, len(rows), 4):
+        imgs = [Image.fromarray(im) for im in x[j : j + 4]]
+        guides = [mark(img, m).convert("RGBA") for img, m in zip(imgs, mask[j : j + 4])]
+        targets.append(encode([im.convert("RGBA") for im in imgs], True))
+        refs.append(encode(guides, False))
+        for r, guide in zip(rows[j : j + 4], guides):
+            e, a, b = p.encode_prompt(r["caption"], image=[guide], device="cuda:1")
+            if a is not None or int(b.sum()) != 64:
+                raise ValueError("Unexpected prompt padding or condition size")
+            if pad is None:
+                pad = b.cpu()
+            if not torch.equal(b.cpu(), pad):
+                raise ValueError("This experiment requires identical image slot layouts")
+            prompts.append(e.cpu())
+        if j % 48 == 0:
+            print("encoded", j + 4, "/", len(rows), flush=True)
+    bank = dict(
+        target=torch.cat(targets),
+        condition=torch.cat(refs),
+        prompt=torch.cat(prompts),
+        mask=coverage,
+        img_mask=torch.cat([pad, pad.new_ones((1, 64))], 1),
+    )
+    for k, v in bank.items():
+        print(k, v.shape, v.dtype, flush=True)
+        assert v.isfinite().all()
+    tmp = args.output.with_suffix(".partial")
+    save_file(
+        {k: v.contiguous() for k, v in bank.items()},
+        str(tmp),
+        metadata={"views_sha": digest(src / "views.json"), "model": str(args.model)},
+    )
+    tmp.rename(args.output)
+    print("cache", digest(args.output))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--inputs", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    build(p.parse_args())

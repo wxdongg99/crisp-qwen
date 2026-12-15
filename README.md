@@ -45,6 +45,10 @@ matched controls, results, and verification. `scripts/run_zju.py` uses an
 opaque magenta guide when given a mask. Use `--label pattern18` for the
 training prompt and either `--adapter` or `--tokens` for a trained edit.
 
+The [8k LFP experiment](docs/ZJU_LFP.md) uses synchronized augmentation
+and shared frozen features to compare regional and whole-image flow matching.
+It includes resumable LoRA training and the matched real localization probe.
+
 ## Scope
 
 - Keep official model behavior unchanged.

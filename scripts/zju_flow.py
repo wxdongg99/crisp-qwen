@@ -1,0 +1,145 @@
+"""Fixed 256px image-editing layout for Qwen 2.1. Check it against upstream before capture."""
+
+import torch
+from diffusers import QwenImage21Transformer2DModel
+from diffusers.models.transformers.transformer_qwenimage21 import _qwenimage21_prefix_segments
+from peft import LoraConfig
+from zju_lfp import region_losses
+
+
+def model_with_lora(path):
+    net = QwenImage21Transformer2DModel.from_pretrained(
+        path, subfolder="transformer", torch_dtype=torch.bfloat16
+    )
+    net.requires_grad_(False).cuda()
+    net.add_adapter(
+        LoraConfig(
+            r=8,
+            lora_alpha=8,
+            lora_dropout=0.0,
+            init_lora_weights="gaussian",
+            target_modules=["to_q", "to_k", "to_v", "to_out.0"],
+        )
+    )
+    params = {k: p for k, p in net.named_parameters() if p.requires_grad}
+    if len(params) != 256 or sum(p.numel() for p in params.values()) != 8388608:
+        raise ValueError("Unexpected LoRA targets")
+    for name, p in params.items():
+        assert "lora_" in name
+        p.data = p.data.float()
+    return net.train(), params
+
+
+class FlowStep:
+    """The token layout is constant because the 24 prompts have identical image slots."""
+
+    shapes = [(1, 16, 16), (1, 16, 16)]
+
+    def __init__(self, model, bank, objective):
+        self.model = model
+        self.lfp = objective == "lfp"
+        self.img_mask = bank["img_mask"].cuda()
+        assert model.config.causal_condition and self.img_mask.sum() == 128
+        # Same operations as QwenImage21Transformer2DModel.forward, with indices
+        # and positions created once outside CUDA graph capture.
+        mask = self.img_mask[0]
+        self.expand = torch.arange(len(mask), device="cuda").repeat_interleave(torch.where(mask, 4, 1))
+        layout = mask[self.expand]
+        self.positions = layout.nonzero(as_tuple=True)[0]
+        self.rotary = model.pos_embed(self.shapes, layout, device=layout.device)
+        ids, self.is_target = model.build_token_metadata(layout, self.shapes)
+        self.segments = _qwenimage21_prefix_segments(ids, int((~self.is_target).sum()))
+        self.fixed = [
+            torch.empty_like(bank[k][:1], device="cuda") for k in ("condition", "target", "prompt", "mask")
+        ]
+        self.fixed.extend(
+            [
+                torch.empty_like(self.fixed[1]),
+                torch.empty(1, device="cuda"),
+                torch.empty(1, device="cuda", dtype=torch.bfloat16),
+            ]
+        )
+        self.graph = None
+
+    def static_forward(self, images, prompt, t):
+        net = self.model
+        x = net.img_in(images)
+        text = net.txt_in(prompt)
+        joint = torch.cat((text, text.new_zeros(1, 64, text.shape[2])), dim=1).index_select(1, self.expand)
+        joint.index_copy_(1, self.positions, x)
+        t = t.to(x.dtype)
+        temb = net.time_text_embed(torch.cat([t, t.new_zeros(1)]), x)
+        mod = net.modulation(temb)
+        for block in net.transformer_blocks:
+            joint = block(
+                hidden_states=joint,
+                modulation=mod,
+                rotary_emb=self.rotary,
+                target_token_mask=self.is_target,
+                segments=self.segments,
+            )
+        return net.proj_out(net.norm_out(joint, temb, self.is_target))
+
+    def compute(self, data, reference=False):
+        condition, x, prompt, mask, noise, t, sigma = data
+        noisy = (1 - sigma) * x + sigma * noise
+        images = torch.cat([condition, noisy], dim=1)
+        with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+            if reference:
+                v = self.model(
+                    hidden_states=images,
+                    encoder_hidden_states=prompt,
+                    timestep=t,
+                    img_shapes=[self.shapes],
+                    img_mask=self.img_mask,
+                    return_dict=False,
+                )[0]
+            else:
+                v = self.static_forward(images, prompt, t)
+        sq = (v[:, -256:].float() - (noise - x).float()).square()
+        g, fg, bg = region_losses(sq, mask)
+        objective = (fg + bg) * 0.5 if self.lfp else g
+        return torch.stack((objective, g, fg, bg)).flatten()
+
+    def backward(self, reference=False):
+        self.model.zero_grad(set_to_none=True)
+        stats = self.compute(self.fixed, reference)
+        stats[0].backward()
+        return stats.detach()
+
+    def copy(self, data):
+        for x, y in zip(self.fixed, data):
+            x.copy_(y)
+
+    def prepare(self, data, params, eager=False):
+        self.copy(data)
+        baseline = self.backward(reference=True)
+        gradients = [p.grad.detach().clone() for p in params]
+        again = self.backward(reference=True)
+        ref_diff = torch.stack([(p.grad - g).abs().max() for p, g in zip(params, gradients)]).max()
+        print("ref reproducibility", ref_diff.item(), (baseline - again).abs().max().item(), flush=True)
+        print("upstream", baseline.tolist(), "MiB", torch.cuda.max_memory_allocated() / 2**20, flush=True)
+        if eager:
+            return
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            for _ in range(3):
+                self.backward()
+        torch.cuda.current_stream().wait_stream(stream)
+        self.graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(self.graph, stream=stream):
+            self.stats = self.backward()
+        self.graph.replay()
+        torch.testing.assert_close(self.stats, baseline, atol=1e-6, rtol=1e-5)
+        diff = torch.stack([(p.grad - g).abs().max() for p, g in zip(params, gradients)]).max()
+        if not torch.isfinite(diff) or diff > 1e-5:
+            raise ValueError(f"Gradient parity failed: {diff.item()}")
+        print("graph validated loss", self.stats.tolist(), "max grad error", diff.item(), flush=True)
+
+    def __call__(self, data):
+        self.copy(data)
+        if self.graph is None:
+            return self.backward(reference=True)
+        self.graph.replay()
+        return self.stats.clone()
