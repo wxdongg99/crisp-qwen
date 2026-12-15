@@ -1,0 +1,150 @@
+"""Build opaque-guide editing pairs and disjoint fabric transfer probes."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+GUIDE = (255, 0, 255)
+CLASSES = [f"pattern{i}" for i in range(16, 20)]
+
+
+def fingerprint(im):
+    return hashlib.sha256(im.convert("RGB").tobytes()).hexdigest()
+
+
+def prompt_for(label):
+    return (
+        f"Edit this grayscale textile inspection photograph ({label}). Replace the solid magenta "
+        "guide with a subtle realistic weaving defect following the marked shape. Remove all "
+        "magenta. Keep the surrounding gray fabric, weave texture, lighting and framing unchanged."
+    )
+
+
+def mark(image, mask):
+    """Never expose ground-truth pixels inside the mask through the condition."""
+    rgb = np.array(image.convert("RGB"))
+    if mask.dtype != np.bool_ or mask.shape != rgb.shape[:2] or not mask.any() or mask.all():
+        raise ValueError("Use a matching boolean region with foreground and background")
+    rgb[mask] = GUIDE
+    return Image.fromarray(rgb)
+
+
+def interpolate(image, mask):
+    """A target-blind fill from visible neighbors, also used as a null baseline."""
+    src = np.asarray(image.convert("RGB"), dtype=np.float32).copy()
+    src[mask] = 0
+    if mask.all() or not mask.any():
+        raise ValueError("Need both foreground and background")
+    values = np.zeros_like(src)
+    weights = np.zeros(mask.shape, dtype=np.float32)
+    for axis in [0, 1]:
+        for pixels, row, out, weight in zip(
+            src.swapaxes(0, axis),
+            mask.swapaxes(0, axis),
+            values.swapaxes(0, axis),
+            weights.swapaxes(0, axis),
+        ):
+            known, missing = np.where(~row)[0], np.where(row)[0]
+            if not len(known) or not len(missing):
+                continue
+            distance = np.abs(missing[:, None] - known[None, :]).min(1)
+            w = 1.0 / distance.astype(np.float32) ** 2
+            for channel in range(3):
+                out[missing, channel] += np.interp(missing, known, pixels[known, channel]) * w
+            weight[missing] += w
+    no_neighbors = mask & (weights == 0)
+    src[no_neighbors] = src[~mask].mean(0)
+    ok = mask & (weights > 0)
+    src[ok] = values[ok] / weights[ok, None]
+    return Image.fromarray(src.round().clip(0, 255).astype("uint8"))
+
+
+def export(small, raw, dest):
+    from datasets import Dataset, Features, Image as ImageFeature, Value, load_dataset
+
+    dest.mkdir(parents=True, exist_ok=False)
+    (dest / "pairs").mkdir()
+    cols = {"image": [], "condition": [], "caption": []}
+    seen = {}
+    records = []
+    for label in CLASSES:
+        files = sorted((small / "fabric/test" / label).glob("*.jpg"), key=lambda p: int(p.stem))
+        if len(files) != 18 or [int(p.stem) for p in files] != list(range(1, 19)):
+            raise ValueError(f"Expected the 18 indexed ZJU samples of {label}")
+        ids = json.loads((raw / f"ImageSets/Patterns/{label}.json").read_text())["normal"]["train"]
+        excluded = {x.stem for x in (small / "fabric/train/good/all").iterdir()}
+        ids = sorted(
+            set(ids) - excluded, key=lambda x: hashlib.sha256(f"23/{label}/{x}".encode()).hexdigest()
+        )
+        for i, f in enumerate(files):
+            split = "train" if i < 6 else "val" if i < 9 else "holdout"
+            key = f"{label}_{f.stem}"
+            tgt = Image.open(f).convert("RGB")
+            maskfile = small / "fabric/ground_truth" / label / (f.stem + ".png")
+            mask = np.asarray(Image.open(maskfile).convert("L")) > 0
+            if tgt.size != (256, 256) or mask.shape != (256, 256) or not mask.any() or mask.all():
+                raise ValueError(f"Invalid pair {key}")
+            digest = fingerprint(tgt)
+            if digest in seen:
+                raise ValueError(f"Duplicate pixels: {key} and {seen[digest]}")
+            seen[digest] = key
+            row = dict(
+                key=key,
+                label=label,
+                split=split,
+                filename=f.name,
+                area=int(mask.sum()),
+                rgb_sha256=digest,
+                mask_sha256=hashlib.sha256(mask.tobytes()).hexdigest(),
+                caption=prompt_for(label),
+            )
+            folder = dest / "pairs" / key
+            folder.mkdir()
+            tgt.save(folder / "target.png")
+            Image.fromarray(mask.astype("uint8") * 255).save(folder / "mask.png")
+            guide = mark(tgt, mask)
+            guide.save(folder / "guide.png")
+            if split == "train":
+                cols["image"].append(tgt.convert("RGBA"))
+                cols["condition"].append(guide.convert("RGBA"))
+                cols["caption"].append(row["caption"])
+            else:
+                proxy = interpolate(tgt, mask)
+                assert mark(proxy, mask).tobytes() == guide.tobytes()
+                proxy.save(folder / "proxy.png")
+                identifier = ids[i - 6]
+                base = (
+                    Image.open(raw / f"Images/{identifier}.jpg")
+                    .convert("RGB")
+                    .resize((256, 256), Image.Resampling.BICUBIC)
+                )
+                row.update(base_id=identifier, base_sha256=fingerprint(base))
+                if row["base_sha256"] in seen:
+                    raise ValueError(f"Duplicate base {identifier}")
+                seen[row["base_sha256"]] = key
+                base.save(folder / "base.png")
+                mark(base, mask).save(folder / "base_guide.png")
+            records.append(row)
+    (dest / "train").mkdir()
+    features = Features({"image": ImageFeature(), "condition": ImageFeature(), "caption": Value("string")})
+    Dataset.from_dict(cols, features=features).to_parquet(str(dest / "train/train.parquet"))
+    real = load_dataset(str(dest / "train"), split="train")
+    assert len(real) == 24
+    for j, r in enumerate(real):
+        assert fingerprint(r["image"]) == fingerprint(cols["image"][j])
+        assert fingerprint(r["condition"]) == fingerprint(cols["condition"][j])
+    (dest / "manifest.json").write_text(json.dumps(records, indent=2) + "\n")
+    print({s: sum(r["split"] == s for r in records) for s in ("train", "val", "holdout")})
+    print("Verified paired edit images, 24/24 parquet rows and 48 disjoint same-pattern bases")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    for arg in ("small", "raw", "dest"):
+        ap.add_argument("--" + arg, type=Path, required=True)
+    args = ap.parse_args()
+    export(args.small, args.raw, args.dest)

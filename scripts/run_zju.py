@@ -1,54 +1,82 @@
 #!/usr/bin/env python3
-"""Thin ZJU adapter around the official Qwen-Image-2.1 img2img call.
-
-This intentionally does not own the model implementation. It loads one ZJU
-base image plus its mask, builds a prompt, and calls the same
-QwenImage21Pipeline used by scripts/qwen_img2img.py.
-"""
+"""Edit one image with Qwen-Image-2.1 using an optional opaque region guide."""
 import argparse
 from pathlib import Path
 
-import torch
-from diffusers import QwenImage21Pipeline
-from diffusers.utils import load_image
+import numpy as np
 from PIL import Image
+
+from zju_pairs import CLASSES, mark, prompt_for
+
+
+def prepare_condition(image, mask=None):
+    if mask is None:
+        return image.convert("RGBA")
+    if mask.size != image.size:
+        raise ValueError("The guide mask and image must have the same size")
+    values = np.asarray(mask.convert("L"))
+    # Binary files can use 0/1 or 0/255. Ignore JPEG ringing in nonbinary masks.
+    region = values > 0 if values.max() <= 1 else values >= 128
+    return mark(image, region).convert("RGBA")
 
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
     p.add_argument("--image", required=True)
-    p.add_argument("--mask", default=None)
-    p.add_argument("--prompt", required=True)
-    p.add_argument("--output", default="outputs/zju_edit.png")
+    p.add_argument("--mask", help="Opaque magenta region, white denotes the edit area")
+    p.add_argument("--prompt", help="With a mask, describe what should replace the magenta area")
+    p.add_argument("--label", choices=CLASSES, help="Use the pilot instruction with --mask")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--adapter", type=Path, help="Saved LoRA directory")
+    source.add_argument("--tokens", type=Path, help="Token bank from train_zju_tokens.py")
+    p.add_argument("--output", type=Path, default="outputs/zju_edit.png")
     p.add_argument("--steps", type=int, default=40)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16", "float32"])
     p.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
+    p.add_argument("--cpu-offload", action="store_true")
     p.add_argument("--output-resolution", type=int, default=1024)
-    return p.parse_args()
+    a = p.parse_args()
+    if not a.prompt and not (a.label and a.mask):
+        p.error("Provide --prompt or both --label and --mask")
+    if a.tokens and (not a.label or not a.mask or a.prompt):
+        p.error("Use the trained instructions with --label, --mask and no custom --prompt for tokens")
+    if a.cpu_offload and a.device != "cuda":
+        p.error("--cpu-offload requires --device cuda")
+    return a
 
 
 def main():
     args = parse_args()
-    dtype = {"bfloat16": torch.bfloat16, "float16": torch.float16,
-             "float32": torch.float32}[args.dtype]
-    pipe = QwenImage21Pipeline.from_pretrained(args.model, torch_dtype=dtype).to(args.device)
-    image = load_image(args.image).convert("RGBA")
-    # Mask is intentionally an external preprocessing artifact. The official
-    # pipeline receives the edited image; any mask compositing belongs here.
-    if args.mask:
-        Image.open(args.mask).convert("L")  # validate mask is readable
+    import torch
+    from diffusers import QwenImage21Pipeline
+    from diffusers.utils import load_image
+
+    image = prepare_condition(load_image(args.image), Image.open(args.mask) if args.mask else None)
+    prompt = args.prompt or prompt_for(args.label)
+    pipe = QwenImage21Pipeline.from_pretrained(args.model, torch_dtype=getattr(torch, args.dtype))
+    if args.adapter:
+        pipe.load_lora_weights(str(args.adapter))
+    if args.tokens:
+        from train_zju_tokens import FabricTokens
+
+        tokens = FabricTokens(pipe, args.tokens)
+        tokens.label = args.label
+    if args.cpu_offload:
+        pipe.enable_model_cpu_offload()
+    else:
+        pipe.to(args.device)
     out = pipe(
-        prompt=args.prompt,
+        prompt=prompt,
         image=image,
         num_inference_steps=args.steps,
-        generator=torch.Generator("cuda").manual_seed(args.seed),
+        output_resolution=args.output_resolution,
+        generator=torch.Generator(args.device).manual_seed(args.seed),
     ).images[0]
-    path = Path(args.output)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    out.save(path)
-    print(f"saved {path}")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    out.save(args.output)
+    print(f"saved {args.output} {out.size}")
 
 
 if __name__ == "__main__":
