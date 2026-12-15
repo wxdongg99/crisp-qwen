@@ -58,6 +58,9 @@ inference, matched CFG sweeps and the offline visual gallery.
 The [full CFG 3/4/5 study](docs/ZJU_CFG345.md) uses 2,000 generated
 images per scale and verifies matched, final-epoch real localization scores.
 
+The [ZJU four-class evaluation](docs/ZJU_CLASSIFICATION.md) measures transfer to real
+fabric patterns with five classifier seeds and a normal-base control.
+
 ## Scope
 
 - Keep official model behavior unchanged.
