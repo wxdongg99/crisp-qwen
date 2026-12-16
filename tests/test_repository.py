@@ -12,8 +12,10 @@ from zju_common import ROOT, default_path
 
 class RepositoryTests(unittest.TestCase):
     def test_diffusers_boundary_and_runtime_checks(self):
-        for folder in ("scripts", "analysis/vae", "tests"):
+        for folder in ("scripts", "analysis", "tests"):
             for path in (ROOT / folder).rglob("*.py"):
+                if "archive" in path.relative_to(ROOT).parts:
+                    continue
                 with self.subTest(file=path.relative_to(ROOT)):
                     tree = ast.parse(
                         path.read_text(encoding="utf-8"), filename=str(path), feature_version=8

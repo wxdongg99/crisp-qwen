@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ZJU · DiT 分区引导对照</title>
+<title>__TITLE__</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f3f5;color:#172a36;font:15px/1.6 system-ui,sans-serif}
 main{max-width:1160px;margin:auto;padding:26px}header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -29,24 +29,38 @@ dialog img{width:min(75vh,80vw);cursor:zoom-out}#outputs img:hover{outline:2px s
 <button id="next" aria-label="下一组">→</button></nav></header>
 <section>
 <p id="meta"></p><div id="conditions" class="grid"></div><div id="outputs" class="grid"></div>
-<small>使用左右键切换，点击图像放大。每格保留原图。数字为掩膜内 / 外 CFG，边界按 LFP 覆盖率插值。</small>
+<small>使用左右键切换，点击图像放大。每格保留原图。__HINT__</small>
 </section>
 <section style="overflow:auto"><h2>__COUNT__ 组配对样本均值</h2>
 <table><thead><tr><th>方法</th><th>掩膜内变化</th><th>掩膜外变化</th><th>远景变化</th><th>变化 AP</th><th>洋红残留</th></tr></thead><tbody id="metrics"></tbody></table>
-<p>原 LoRA 用长编辑指令，DiT 末两块用固定短提示词。各组共享掩膜、底图和种子，每张采样 __STEPS__ 步。
+<p>__NOTES__
 变化量按 0–255 灰度绝对差计算。变化 AP 衡量改动是否落在指定掩膜内，不能代替真实缺陷的下游定位 AP-P。</p>
-<a href="preview_metrics.csv">逐图指标 CSV</a>
+<a href="__METRICS__">逐图指标 CSV</a>
 </section>
 </main>
 <dialog id="zoom"><div id="label"></div><img id="big" alt="放大图"></dialog>
 <script>
-const {cases,summary}=__DATA__;
+const {cases:allCases,summary}=__DATA__;
+let cases=allCases;
 const el=id=>document.getElementById(id), pick=el("pick"), zoom=el("zoom");
-cases.forEach((c,i)=>pick.add(new Option((i+1)+" / "+cases.length+"　"+c.key,i)));
+function choices(){
+  pick.replaceChildren();
+  cases.forEach((c,i)=>pick.add(new Option((i+1)+" / "+cases.length+"　"+c.key,i)));
+}
+choices();
+if(cases.some(c=>c.flags)){
+  const filter=document.createElement("select");
+  filter.setAttribute("aria-label","筛选");
+  const flags=new Set(allCases.flatMap(c=>c.flags));
+  filter.add(new Option("全部样本",""));
+  for(const flag of flags)filter.add(new Option(flag+" · "+allCases.filter(c=>c.flags.includes(flag)).length,flag));
+  filter.onchange=()=>{cases=allCases.filter(c=>!filter.value||c.flags.includes(filter.value));choices();show(0)};
+  el("back").before(filter);
+}
 function show(i){
   pick.value=(i+cases.length)%cases.length;
   const c=cases[+pick.value];
-  el("meta").textContent=c.key+"　·　底图 "+c.source+" / "+c.base+"　·　掩膜 "+(100*c.area).toFixed(2)+"%　·　种子 "+c.seed;
+  el("meta").textContent=c.key+"　·　底图 "+c.source+" / "+c.base+"　·　掩膜 "+(100*c.area).toFixed(2)+"%　·　"+(c.seedLabel||"种子")+" "+c.seed+(c.flags?.length?"　·　"+c.flags.join(" / "):"");
   el("conditions").replaceChildren();el("outputs").replaceChildren();
   for(const [name,url] of Object.entries(c.images)){
     const fig=document.createElement("figure"), img=new Image(), title=document.createElement("figcaption");
@@ -59,7 +73,7 @@ function show(i){
 el("back").onclick=()=>show(+pick.value-1);el("next").onclick=()=>show(+pick.value+1);
 pick.onchange=()=>show(+pick.value);zoom.onclick=()=>zoom.close();
 document.addEventListener("keydown",e=>{
-  if(zoom.open || e.target===pick)return;
+  if(zoom.open || e.target.tagName==="SELECT")return;
   if(e.key==="ArrowLeft")el("back").click();if(e.key==="ArrowRight")el("next").click();
 });
 for(const [name,m] of Object.entries(summary)){

@@ -65,3 +65,24 @@ done
 下游采用种子 0、7、42。每种方法仅生成一套图像。定位训练 20 轮，主指标是 36 张真实缺陷图加 36 张独立正常图上的像素 AP。分类训练 40 轮，主指标是 36 张真实缺陷图上的 Top-1。两者固定末轮，按种子给出算术均值和样本标准差。分类是四布种分类，仅用生成图训练，另训练一次共享的未编辑底图对照，每个种子一份。定位同一批次包含对应的标准正常负样本。分类与定位均验证权重回放，跨方法核对初始化、顺序和测试数据。
 
 完整结果按 `eval/<方法>/loc` 和 `eval/<方法>/cls` 存放。所有回放通过后执行 `"$QWEN_PYTHON" scripts/summarize_zju_mixed.py --root "$MIXED_RUN"` 生成 REPORT.md、paired_seeds.csv、paired_summary.json。未经核验的部分进度不计作实验结果。
+
+## 查看原图和伪影
+
+三套数据和定位协议就绪后，从仓库根目录运行。以下命令把编辑诊断和模型核验输出分开存放。
+
+```bash
+source configs/paths.env
+for method in ldm lora patterns; do
+    PYTHONPATH=scripts "$CRISP_PYTHON" - "$MIXED_RUN" "$method" <<'PY'
+from pathlib import Path
+import sys
+from zju_sets import bind_detector
+root, method = Path(sys.argv[1]), sys.argv[2]
+bind_detector(root / "edits" / method, root / "sets" / method, root / "protocols/loc.json")
+PY
+    CUDA_VISIBLE_DEVICES="" "$CRISP_PYTHON" scripts/verify_zju_full.py edits --root "$MIXED_RUN/edits/$method"
+done
+PYTHONPATH=scripts "$CRISP_PYTHON" -m analysis.mixed --root "$MIXED_RUN"
+```
+
+用浏览器打开 `GALLERY.html`。页面按需读取本地 PNG，请和 data、sets、edits 保留在同一目录。筛选条件可以重叠。洋红色判据为掩膜内至少一个像素的红绿、蓝绿差均大于 25，低 alpha 为任一像素的 alpha 小于 128。远景指排除掩膜及其 17 × 17 最大值滤波邻域的区域。阈值仅用于浏览和诊断，不过滤训练样本。浏览器显示原始透明度，评测读取 RGB。

@@ -13,6 +13,7 @@ from zju_common import atomic_text, data_url
 from zju_common import digest as sha
 from zju_common import read as load
 from zju_common import write_csv
+from zju_gallery import write_gallery
 from zju_edit_metrics import diagnostics, pixels
 from zju_maskbank import validate_rotation
 from zju_pairs import fingerprint
@@ -131,13 +132,14 @@ def publish(a):
     a.out.mkdir(parents=True, exist_ok=True)
     write_csv(a.out / "preview_metrics.csv", metrics)
     atomic_text(a.out / "summary.json", json.dumps(summary, ensure_ascii=False, indent=2))
-    template = Path(__file__).with_name("zju_tail_gallery.html").read_text()
-    payload = json.dumps(dict(cases=cases, summary=summary), ensure_ascii=False).replace("</", "<\\/")
-    atomic_text(
+    write_gallery(
         a.out / "GALLERY.html",
-        template.replace("__DATA__", payload)
-        .replace("__STEPS__", str(steps))
-        .replace("__COUNT__", str(len(rows))),
+        cases,
+        summary,
+        title="ZJU · DiT 分区引导对照",
+        hint="数字为掩膜内 / 外 CFG，边界按 LFP 覆盖率插值。",
+        notes=f"原 LoRA 用长编辑指令，DiT 末两块用固定短提示词。各组共享掩膜、底图和种子，每张采样 {steps} 步。",
+        metrics="preview_metrics.csv",
     )
     print("verified", len(metrics), summary)
 
