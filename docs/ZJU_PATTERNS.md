@@ -72,17 +72,20 @@
 
 ## 复现
 
-使用[短提示词 DiT 实验](ZJU_DIT.md)的 Qwen 和 CRISP 两个环境。令 R 指向已生成的共享短提示词缓存和 `bank.npz`，MX 指向混用底图的样本库，A 指向首轮 ZJU 目录。所有路径均为绝对路径，命令在仓库根目录运行。将 P 指向新的数据盘实验目录。
+使用[短提示词 DiT 实验](ZJU_DIT.md)的 Qwen 和 CRISP 两个环境。在仓库根目录运行，先确认 `TAIL_RUN` 包含共享训练缓存和 `bank.npz`，`PATTERN_RUN` 指向新目录。
+
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
 
 ```bash
+source configs/paths.env
 set -eu
-mkdir "$P"
-for part in inputs features.safetensors bank.npz; do ln -s "$R/$part" "$P/$part"; done
+mkdir "$PATTERN_RUN"
+for part in inputs features.safetensors bank.npz; do ln -s "$TAIL_RUN/$part" "$PATTERN_RUN/$part"; done
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export CUDA_VISIBLE_DEVICES=0
 for label in pattern16 pattern17 pattern18 pattern19; do
-  "$PY" -u scripts/train_zju_lfp.py --root "$P" --pattern "$label" \
+  "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$PATTERN_RUN" --pattern "$label" \
     --steps 2000 --objective global --lr 5e-6 --text-noise 0.05
 done
 ```
@@ -90,17 +93,17 @@ done
 上面单卡顺序运行。双卡可以分别运行 pattern16、18 和 pattern17、19。实测 pattern16 首次设置 `--stop-after 120`，再移除该选项并加 `--resume`。恢复时使用同样的总步数。每张卡同一时间只运行一个训练进程。
 
 ```bash
-"$PY" scripts/verify_lfp_training.py --root "$P" --pilot "$A" \
+"$QWEN_PYTHON" scripts/verify_lfp_training.py --root "$PATTERN_RUN" --pilot "$PILOT_RUN" \
   --tail-runs pattern16 pattern17 pattern18 pattern19
 for label in pattern16 pattern17 pattern18 pattern19; do
-  "$PY" scripts/verify_zju_tail.py --checkpoint "$P/$label/step-02000" \
-    --output "$P/replay_$label.json"
+  "$QWEN_PYTHON" scripts/verify_zju_tail.py --checkpoint "$PATTERN_RUN/$label/step-02000" \
+    --output "$PATTERN_RUN/replay_$label.json"
 done
-"$PY" scripts/compare_zju_patterns.py --root "$P" --shared "$R/spatial_noise/step-08000" --step 2000
-"$PY" scripts/export_zju_patterns.py --root "$P" --step 2000 --dest "$P/inference"
-"$PY" scripts/render_zju_tail.py --pattern-root "$P/inference" --data "$MX/data" \
-  --bank "$P/bank.npz" --dest "$P/preview2k" --cfg 3/3 --steps 40 --batch 4
-"$LPY" scripts/review_zju_tail.py --mixed "$MX" --renders "$R/preview8k" "$P/preview2k" --out "$P/review"
+"$QWEN_PYTHON" scripts/compare_zju_patterns.py --root "$PATTERN_RUN" --shared "$TAIL_RUN/spatial_noise/step-08000" --step 2000
+"$QWEN_PYTHON" scripts/export_zju_patterns.py --root "$PATTERN_RUN" --step 2000 --dest "$PATTERN_RUN/inference"
+"$QWEN_PYTHON" scripts/render_zju_tail.py --pattern-root "$PATTERN_RUN/inference" --data "$MIXED_RUN/data" \
+  --bank "$PATTERN_RUN/bank.npz" --dest "$PATTERN_RUN/preview2k" --cfg 3/3 --steps 40 --batch 4
+"$CRISP_PYTHON" scripts/review_zju_tail.py --mixed "$MIXED_RUN" --reference "$MIXED_RUN/adam_2k_sweep" --renders "$TAIL_RUN/preview8k" "$PATTERN_RUN/preview2k" --out "$PATTERN_RUN/review"
 ```
 
-导出时若文件系统支持硬链接，源训练目录与推理包共享相同的增量文件。请保持文件只读使用。跨文件系统导出时只复制推理所需文件。单类渲染可改用 `--checkpoint "$P/pattern16/step-02000"`，只生成匹配该类的编号。完整掩膜库模式需要显式增加 `--full`。
+导出时若文件系统支持硬链接，源训练目录与推理包共享相同的增量文件。请保持文件只读使用。跨文件系统导出时只复制推理所需文件。单类渲染可改用 `--checkpoint "$PATTERN_RUN/pattern16/step-02000"`，只生成匹配该类的编号。完整掩膜库模式需要显式增加 `--full`。

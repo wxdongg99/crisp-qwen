@@ -23,19 +23,13 @@ LoRA 改善了编辑控制。按 CRISP 的 20% 掩膜面积分界事后检查，
 
 从仓库根目录运行。Qwen 部分使用 [训练环境](TRAINING_ENV.md)。对照与评估使用能导入 CRISP、taming、PyTorch 2.4、SciPy 和 scikit-learn 的独立 Python 环境。LDM 加载需要可信的完整 Lightning 断点、匹配的项目 YAML 和本地 BERT 词表。首轮使用 crisp-cvpr 的 cece859 进行推理，断点训练版本为 b359e11。两套环境的模块搜索路径保持独立。
 
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
+
 ```bash
-export Q="$PWD"
-export A="$Q/outputs/pilot-new"
-export PY=/path/to/new_crisp_qwen_img2img/bin/python
-export LPY=/path/to/anomalydiffusion/bin/python
-export RAW=/path/to/ZJU-Leaper
-export Z=/path/to/crisp_run
-export L=/path/to/crisp-cvpr
-export TAMING=/path/to/taming-transformers
-export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
-mkdir -p "$A"
-"$PY" scripts/zju_pairs.py --small "$Z/data" --raw "$RAW" --dest "$A/data"
-"$PY" scripts/zju_probe_data.py --data "$A/data" --small "$Z/data" --raw "$RAW" --dest "$A/probe"
+source configs/paths.env
+mkdir -p "$PILOT_RUN"
+"$QWEN_PYTHON" scripts/zju_pairs.py --small "$CRISP_RUN/data" --raw "$ZJU_RAW" --dest "$PILOT_RUN/data"
+"$QWEN_PYTHON" scripts/zju_probe_data.py --data "$PILOT_RUN/data" --small "$CRISP_RUN/data" --raw "$ZJU_RAW" --dest "$PILOT_RUN/probe"
 ```
 
 - 小样本目录包含 `fabric/test/patternXX/001.jpg` 到 `018.jpg`、同名的 `fabric/ground_truth/patternXX/*.png` 及 `fabric/train/good/all`。使用布种 16–19 的 256 像素样本。原始库提供 `Images` 和 `ImageSets/Patterns`。
@@ -46,43 +40,43 @@ mkdir -p "$A"
 ## 训练与生成
 
 ```bash
-CUDA_VISIBLE_DEVICES=0,1 "$PY" scripts/train_zju_lora.py --pairs "$A/data/train" --out "$A/adapter" --text-device cuda:1 --steps 120 --rank 8 --lr 0.0001 --seed 23
-CUDA_VISIBLE_DEVICES=0,1 "$PY" scripts/train_zju_tokens.py --data "$A/data" --out "$A/ti" --epochs 5 --lr 0.001 --seed 23
+CUDA_VISIBLE_DEVICES=0,1 "$QWEN_PYTHON" scripts/train_zju_lora.py --pairs "$PILOT_RUN/data/train" --out "$PILOT_RUN/adapter" --text-device cuda:1 --steps 120 --rank 8 --lr 0.0001 --seed 23
+CUDA_VISIBLE_DEVICES=0,1 "$QWEN_PYTHON" scripts/train_zju_tokens.py --data "$PILOT_RUN/data" --out "$PILOT_RUN/ti" --epochs 5 --lr 0.001 --seed 23
 ```
 
 LoRA 包装器仅调整冻结编码器的设备放置。原版 img2img 训练器缓存图像相关的提示和 VAE 潜变量，使用 BF16、梯度检查点、batch 1、rank 和 alpha 均为 8。文本反推在 Qwen3-VL 词向量查表后、上下文化前替换提示词中唯一的 `pattern` 词元。四个布种分别学习 4096 维向量。标签、模板和模型必须与训练一致。两个训练器均以 256 × 256 输入做流匹配。
 
 ```bash
 for part in data probe; do
-    dest="$A"
-    if [ "$part" = probe ]; then dest="$A/probe"; fi
-    CUDA_VISIBLE_DEVICES=0 "$PY" scripts/qwen_pilot.py --data "$A/$part" --dest "$dest/qwen_control" --adapter "$A/adapter"
-    CUDA_VISIBLE_DEVICES=0 "$PY" scripts/qwen_pilot.py --data "$A/$part" --dest "$dest/ti_control" --tokens "$A/ti/tokens.safetensors"
+    dest="$PILOT_RUN"
+    if [ "$part" = probe ]; then dest="$PILOT_RUN/probe"; fi
+    CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/qwen_pilot.py --data "$PILOT_RUN/$part" --dest "$dest/qwen_control" --adapter "$PILOT_RUN/adapter"
+    CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/qwen_pilot.py --data "$PILOT_RUN/$part" --dest "$dest/ti_control" --tokens "$PILOT_RUN/ti/tokens.safetensors"
     (
-        cd "$Z" || exit 1
-        CUDA_VISIBLE_DEVICES=1 PYTHONPATH="$L:$Z:$TAMING" "$LPY" "$Q/scripts/ldm_control.py" --data "$A/$part" --dest "$dest/ldm_control" --config "$Z/continuation_b359e11/normal-project.yaml" --checkpoint "$Z/snapshots/stageA_normal_20k/last.ckpt"
+        cd "$CRISP_RUN" || exit 1
+        CUDA_VISIBLE_DEVICES=1 PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" "$CRISP_PYTHON" "$QWEN_REPO/scripts/ldm_control.py" --data "$PILOT_RUN/$part" --dest "$dest/ldm_control" --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt"
     )
 done
 ```
 
 Qwen 比较脚本先缓存每个图像条件的视觉语言编码及图像位置掩膜，再移出编码器。每个条件同批两个种子，40 步，CFG 1。LDM 对照严格加载权重并运行 DDIM 200 步、CFG 3、tbf，同时保留仅重建结果。不同生成器共用正常底图与掩膜，噪声与提示实现不同。`--resume` 仅用于本版 Qwen 批处理脚本创建且每组两个种子都已写完的目录，检查配置、适配器、图像条件和输出指纹。旧目录缺少启动记录时使用新目录。
 
-只试单图时可直接加载适配器。将 `--adapter "$A/adapter"` 替换为 `--tokens "$A/ti/tokens.safetensors"` 即可使用反推向量。单图与批量浮点数值允许有少量差异。
+只试单图时可直接加载适配器。将 `--adapter "$PILOT_RUN/adapter"` 替换为 `--tokens "$PILOT_RUN/ti/tokens.safetensors"` 即可使用反推向量。单图与批量浮点数值允许有少量差异。
 
 ```bash
-P="$A/data/pairs/pattern18_011"
-CUDA_VISIBLE_DEVICES=0 "$PY" scripts/run_zju.py --image "$P/base.png" --mask "$P/mask.png" --label pattern18 --adapter "$A/adapter" --cpu-offload --output-resolution 256 --steps 40 --output "$A/example.png"
+EXAMPLE_PAIR="$PILOT_RUN/data/pairs/pattern18_011"
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/run_zju.py --image "$EXAMPLE_PAIR/base.png" --mask "$EXAMPLE_PAIR/mask.png" --label pattern18 --adapter "$PILOT_RUN/adapter" --cpu-offload --output-resolution 256 --steps 40 --output "$PILOT_RUN/example.png"
 ```
 
 ## 定位评估与复核
 
 ```bash
-"$LPY" scripts/score_zju_edits.py "$A"
-CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$L" "$LPY" scripts/zju_localization_probe.py "$A" real ldm qwen lora tokens mix
-CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$L" "$LPY" scripts/zju_localization_probe.py "$A" gate real_ldm real_lora local_ldm local_lora size_gate
-PYTHONPATH="$L" "$LPY" scripts/verify_zju_pilot.py "$A"
-PYTHONPATH="$L" "$LPY" scripts/analyze_zju_sizes.py "$A"
-PYTHONPATH=scripts "$PY" -m unittest discover -s tests -v
+"$CRISP_PYTHON" scripts/score_zju_edits.py "$PILOT_RUN"
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/zju_localization_probe.py "$PILOT_RUN" real ldm qwen lora tokens mix
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/zju_localization_probe.py "$PILOT_RUN" gate real_ldm real_lora local_ldm local_lora size_gate
+PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/verify_zju_pilot.py "$PILOT_RUN"
+PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/analyze_zju_sizes.py "$PILOT_RUN"
+PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests -v
 ```
 
 [主协议](../configs/zju_pilot/protocol.json)固定每个种子 240 次更新和最终检查点。每个训练掩膜对应两个正例与两个相同正常底图。真实基线重复真实正例，混合组按掩膜平衡两种来源。补充组检验底图亮度分流、真实样本混合、局部融合及面积分流。每组均用种子 0、7、42。分析文件为 `edits.csv`、`localization.csv`、`verified.json`、`localization_size.csv` 和 `edit_size.json`。验证脚本检查 720 张输出、36 个定位器断点和预测，以另一种算法从并列分数重新计算 AP-P。使用正常 Python 模式运行以保留断言。
@@ -90,5 +84,5 @@ PYTHONPATH=scripts "$PY" -m unittest discover -s tests -v
 可选的历史配对检查按 JPEG 重编码字节查找原始图。需要与生成历史文件时兼容的 Pillow 与 JPEG 编码器。无法匹配时会报错。
 
 ```bash
-"$PY" scripts/audit_zju_backgrounds.py --small "$Z/data" --raw "$RAW" --generated /path/to/stageA_gen_normal_20k/generated_dataset --output "$A/backgrounds.csv"
+"$QWEN_PYTHON" scripts/audit_zju_backgrounds.py --small "$CRISP_RUN/data" --raw "$ZJU_RAW" --generated /path/to/stageA_gen_normal_20k/generated_dataset --output "$PILOT_RUN/backgrounds.csv"
 ```

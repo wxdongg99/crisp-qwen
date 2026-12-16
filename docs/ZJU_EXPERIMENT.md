@@ -9,7 +9,7 @@ ZJU fabric anomaly images.
 
 See the [pilot protocol and results](ZJU_PILOT.md). It uses disjoint
 image splits, a final-epoch localization probe with three detector seeds
-and raw PNG diagnostics. The five-seed study below remains future work.
+and raw PNG diagnostics. The [five-seed classification study](ZJU_CLASSIFICATION.md) and [three-seed localization study](ZJU_CFG345.md) are complete.
 
 ## Original plan
 
@@ -23,7 +23,7 @@ For each `pattern16..19`:
 5. Save generated image and metadata (pattern, source image, prompt, seed,
    steps, model id).
 
-## Proposed full evaluation
+## Full evaluation
 
 Keep the generated dataset layout compatible with the existing CRISP
 evaluators:
@@ -31,6 +31,7 @@ evaluators:
 ```text
 generated_dataset/fabric/patternXX/image/
 generated_dataset/fabric/patternXX/mask/
+generated_dataset/fabric/patternXX/ori/
 ```
 
-Then run the same 5-seed classification and localization protocols.
+Use the [generated-set importer](ZJU_PIPELINE.md) for new generators. It requires image, mask and original normal image for each index.

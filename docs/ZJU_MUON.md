@@ -28,18 +28,20 @@
 
 ## 复现
 
-从 Qwen 仓库根目录运行。`PY` 指向 Qwen 训练环境，`A` 指向原始 ZJU pilot，`B` 指向已经完成的 AdamW 8k 目录。`C` 为新的独立输出目录。路径使用绝对路径。两张卡可用时可并行运行全图和 LFP 两条命令。
+从 Qwen 仓库根目录运行。`QWEN_PYTHON` 指向 Qwen 训练环境，`PILOT_RUN` 指向原始 ZJU pilot，`LFP_RUN` 指向已经完成的 AdamW 8k 目录。`MUON_RUN` 为新的独立输出目录。路径使用绝对路径。两张卡可用时可并行运行全图和 LFP 两条命令。
+
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
 
 ```bash
-export C="$PWD/outputs/zju-muon-new"
-mkdir "$C"
-ln -s "$B/inputs" "$C/inputs"
-ln -s "$B/features.safetensors" "$C/features.safetensors"
-cp configs/zju_muon_8k.json "$C/protocol.json"
+source configs/paths.env
+mkdir "$MUON_RUN"
+ln -s "$LFP_RUN/inputs" "$MUON_RUN/inputs"
+ln -s "$LFP_RUN/features.safetensors" "$MUON_RUN/features.safetensors"
+cp configs/zju_muon_8k.json "$MUON_RUN/protocol.json"
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
-CUDA_VISIBLE_DEVICES=0 "$PY" -u scripts/train_zju_lfp.py --root "$C" --name lfp --objective lfp --optimizer muon --steps 8000 &
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$MUON_RUN" --name lfp --objective lfp --optimizer muon --steps 8000 &
 lfp_pid=$!
-CUDA_VISIBLE_DEVICES=1 "$PY" -u scripts/train_zju_lfp.py --root "$C" --name global --objective global --optimizer muon --steps 8000 &
+CUDA_VISIBLE_DEVICES=1 "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$MUON_RUN" --name global --objective global --optimizer muon --steps 8000 &
 global_pid=$!
 wait "$lfp_pid" && wait "$global_pid"
 ```
@@ -47,11 +49,11 @@ wait "$lfp_pid" && wait "$global_pid"
 原训练命令默认仍为 AdamW。需要恢复时在匹配的 Muon 命令末尾追加 `--resume`，恢复完整精度的 LoRA、动量、随机状态和已更新步数。每个目录下的 `state.pt` 用于恢复，`pytorch_lora_weights.safetensors` 用于推理。缓存和图像布局与上一轮保持一致。
 
 ```bash
-CUDA_VISIBLE_DEVICES="" "$PY" scripts/verify_lfp_training.py --pilot "$A" --root "$C"
-CUDA_VISIBLE_DEVICES="" "$PY" scripts/compare_zju_muon.py --adamw "$B" --muon "$C"
-CUDA_VISIBLE_DEVICES=0 "$PY" scripts/compare_zju_muon.py --adamw "$B" --muon "$C" --replay lfp
-CUDA_VISIBLE_DEVICES=1 "$PY" scripts/compare_zju_muon.py --adamw "$B" --muon "$C" --replay global
-PYTHONPATH=scripts "$PY" -m unittest discover -s tests -v
+CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py --pilot "$PILOT_RUN" --root "$MUON_RUN"
+CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/compare_zju_muon.py --adamw "$LFP_RUN" --muon "$MUON_RUN"
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/compare_zju_muon.py --adamw "$LFP_RUN" --muon "$MUON_RUN" --replay lfp
+CUDA_VISIBLE_DEVICES=1 "$QWEN_PYTHON" scripts/compare_zju_muon.py --adamw "$LFP_RUN" --muon "$MUON_RUN" --replay global
+PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests -v
 ```
 
 `paired-8000.csv` 保存各检查点的配对结果。每个检查点使用 12 张未增强的验证图，每图 4 个固定的调度器下标和噪声。`relative_pct` 为 100 × (Muon − AdamW) / AdamW，负值表示 Muon 误差更小。`wins` 按图计数，先对一张图的全部噪声条件求平均。使用 `--through 2000` 可对比到 2k。

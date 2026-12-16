@@ -70,29 +70,31 @@
 
 ## 复现
 
-使用[既有环境](TRAINING_ENV.md)和[增强缓存](ZJU_LFP.md)。从本仓库根目录执行，以下变量使用绝对路径。Q 为本仓库，A 为首轮 ZJU 训练数据所在目录，B 为已有 LFP 训练目录，MX 为按[混合底图规程](ZJU_MASK500.md)建立的目录，R 是全新的实验输出目录。PY 为 Qwen Python，LPY 为 CRISP Python，L 为 CRISP 代码目录，Z 为加载 Stage-A 所需的运行目录，TAMING 为其依赖。请仅加载来源可信的 CRISP 断点。
+使用[既有环境](TRAINING_ENV.md)和[增强缓存](ZJU_LFP.md)。从本仓库根目录执行，以下变量使用绝对路径。`MIXED_RUN` 使用[混合底图规程](ZJU_MASK500.md)建立，`TAIL_RUN` 为新的实验目录。请仅加载来源可信的 CRISP 断点。
+
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
 
 ```bash
-export R="$Q/outputs/dit-new"
-mkdir "$R"
-ln -s "$B/inputs" "$R/inputs"
+source configs/paths.env
+mkdir "$TAIL_RUN"
+ln -s "$LFP_RUN/inputs" "$TAIL_RUN/inputs"
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export CUDA_VISIBLE_DEVICES=0
-"$PY" scripts/cache_zju_short.py --source "$B" --output "$R/features.safetensors"
+"$QWEN_PYTHON" scripts/cache_zju_short.py --source "$LFP_RUN" --output "$TAIL_RUN/features.safetensors"
 (
-  cd "$Z" || exit 1
-  PYTHONPATH="$L:$Z:$TAMING" "$LPY" "$Q/scripts/cache_zju_bank_lfp.py" \
-    --data "$MX/data" --views "$R/inputs/views.json" --output "$R/bank.npz" \
-    --config "$Z/continuation_b359e11/normal-project.yaml" \
-    --checkpoint "$Z/snapshots/stageA_normal_20k/last.ckpt"
+  cd "$CRISP_RUN" || exit 1
+  PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" "$CRISP_PYTHON" "$QWEN_REPO/scripts/cache_zju_bank_lfp.py" \
+    --data "$MIXED_RUN/data" --views "$TAIL_RUN/inputs/views.json" --output "$TAIL_RUN/bank.npz" \
+    --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" \
+    --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt"
 )
 ```
 
 以下命令可顺序用一张 24 GiB 卡执行。每个训练组使用同一份 8k 样本序列，通过 `--stop-after` 控制实际停止步数。若只做 2k 对照，每个组都在 2k 停止即可。每个包含末两块和优化器的检查点约 4.88 GiB。15 份断点共需约 73.13 GiB，建议把 R 设在容量足够的数据盘上。
 
 ```bash
-train=( "$PY" -u scripts/train_zju_lfp.py --root "$R" --tune tail --objective global --lr 5e-6 --steps 8000 )
+train=( "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$TAIL_RUN" --tune tail --objective global --lr 5e-6 --steps 8000 )
 "${train[@]}" --name spatial_noise --text-noise 0.05 --stop-after 120
 "${train[@]}" --name spatial_noise --text-noise 0.05 --resume
 "${train[@]}" --name spatial_clean --text-noise 0 --stop-after 2000
@@ -104,19 +106,19 @@ train=( "$PY" -u scripts/train_zju_lfp.py --root "$R" --tune tail --objective gl
 - 固定 pattern16–19 的 001–006 作训练，每类 6 张，每张 24 个增强版本。007–009 用于验证，每张使用同一组 4 个时间索引和固定噪声，48 项等权平均。010–018 不参与训练或验证。[验证回放](../scripts/verify_zju_tail.py) 先检查 48 项记录精确一致，再仅清零内存中的投影，保留原始前景统计掩膜。这个干预只检验已训练权重对投影的依赖。
 
 ```bash
-CUDA_VISIBLE_DEVICES="" "$PY" scripts/verify_lfp_training.py --root "$R" --pilot "$A" \
+CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py --root "$TAIL_RUN" --pilot "$PILOT_RUN" \
   --tail-runs spatial_noise spatial_clean spatial_fast
-ckpt="$R/spatial_noise/step-02000"
-"$PY" scripts/verify_zju_tail.py --checkpoint "$ckpt" --output "$R/replay2k.json"
-"$PY" scripts/render_zju_tail.py --checkpoint "$ckpt" --data "$MX/data" \
-  --bank "$R/bank.npz" --dest "$R/preview2k" --cfg 3/3 3/1 5/1 --steps 40 --batch 4
+ckpt="$TAIL_RUN/spatial_noise/step-02000"
+"$QWEN_PYTHON" scripts/verify_zju_tail.py --checkpoint "$ckpt" --output "$TAIL_RUN/replay2k.json"
+"$QWEN_PYTHON" scripts/render_zju_tail.py --checkpoint "$ckpt" --data "$MIXED_RUN/data" \
+  --bank "$TAIL_RUN/bank.npz" --dest "$TAIL_RUN/preview2k" --cfg 3/3 3/1 5/1 --steps 40 --batch 4
 for item in spatial_noise/step-04000:preview4k spatial_noise/step-08000:preview8k spatial_fast/step-02000:preview_fast; do
-  "$PY" scripts/render_zju_tail.py --checkpoint "$R/${item%:*}" --data "$MX/data" \
-    --bank "$R/bank.npz" --dest "$R/${item#*:}" --cfg 3/3 --steps 40 --batch 4
+  "$QWEN_PYTHON" scripts/render_zju_tail.py --checkpoint "$TAIL_RUN/${item%:*}" --data "$MIXED_RUN/data" \
+    --bank "$TAIL_RUN/bank.npz" --dest "$TAIL_RUN/${item#*:}" --cfg 3/3 --steps 40 --batch 4
 done
-"$LPY" scripts/review_zju_tail.py --mixed "$MX" --out "$R" \
-  --renders "$R/preview2k" "$R/preview_fast" "$R/preview4k" "$R/preview8k"
-CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$PY" -m unittest discover -s tests
+"$CRISP_PYTHON" scripts/review_zju_tail.py --mixed "$MIXED_RUN" --reference "$MIXED_RUN/adam_2k_sweep" --out "$TAIL_RUN" \
+  --renders "$TAIL_RUN/preview2k" "$TAIL_RUN/preview_fast" "$TAIL_RUN/preview4k" "$TAIL_RUN/preview8k"
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
 ```
 
 渲染器默认读取 `preview.json`，传 `--full` 使用全部 2,000 个输入。支持 `--shards N --shard I` 并要求每个分片使用独立目录。已写入的结果有逐图 SHA-256，续跑加 `--resume`。画廊脚本只比较完整的 32 组预览，需要 MX 中已有 LoRA 2k 的 `adam_2k_sweep` 全局 CFG 3 参考，`--renders` 可接多个目录。画廊和逐图指标分别写入 `GALLERY.html`、`preview_metrics.csv`。

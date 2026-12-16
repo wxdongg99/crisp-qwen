@@ -18,14 +18,16 @@
 
 ## 复现
 
-沿用 [8k 指南](ZJU_LFP.md)中的 Qwen 仓库根路径 `Q`、原始 ZJU 路径 `RAW`、小样本所在运行目录 `Z`、CRISP 仓库 `L`、taming 路径 `TAMING` 和两个环境的解释器 `PY`、`LPY`。`B` 与 `C` 分别指向 AdamW 和 Muon 的 8k 运行目录。`MASKS` 指向历史生成工作目录下的 `generated_mask`，其下应有 `fabric`。从 Qwen 仓库根目录执行。
+沿用 [8k 指南](ZJU_LFP.md)中的 Qwen 仓库根路径 `QWEN_REPO`、原始 ZJU 路径 `ZJU_RAW`、小样本所在运行目录 `CRISP_RUN`、CRISP 仓库 `CRISP_REPO`、taming 路径 `TAMING_REPO` 和两个环境的解释器 `QWEN_PYTHON`、`CRISP_PYTHON`。`LFP_RUN` 与 `MUON_RUN` 分别指向 AdamW 和 Muon 的 8k 运行目录。`ZJU_MASKS` 指向历史生成工作目录下的 `generated_mask`，其下应有 `fabric`。从 Qwen 仓库根目录执行。
+
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
 
 ```bash
-export G="$Q/outputs/zju-mask500-new"
-"$PY" scripts/zju_maskbank.py --masks "$MASKS" --small "$Z/data" --raw "$RAW" --out "$G/data"
-CUDA_VISIBLE_DEVICES=0 "$PY" scripts/zju_cfg.py --data "$G/data" --adapter "$B/global/step-08000" --dest "$G/adam" --scales 1 2 1.5 3
-CUDA_VISIBLE_DEVICES=1 "$PY" scripts/zju_cfg.py --data "$G/data" --adapter "$C/global/step-08000" --dest "$G/muon" --scales 1 2 1.5 3
-"$LPY" scripts/zju_cfg_gallery.py --root "$G" --masks "$MASKS" --small "$Z/data" --raw "$RAW" --cfg-only
+source configs/paths.env
+"$QWEN_PYTHON" scripts/zju_maskbank.py --masks "$ZJU_MASKS" --small "$CRISP_RUN/data" --raw "$ZJU_RAW" --out "$MASK_RUN/data"
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py --data "$MASK_RUN/data" --adapter "$LFP_RUN/global/step-08000" --dest "$MASK_RUN/adam" --scales 1 2 1.5 3
+CUDA_VISIBLE_DEVICES=1 "$QWEN_PYTHON" scripts/zju_cfg.py --data "$MASK_RUN/data" --adapter "$MUON_RUN/global/step-08000" --dest "$MASK_RUN/muon" --scales 1 2 1.5 3
+"$CRISP_PYTHON" scripts/zju_cfg_gallery.py --root "$MASK_RUN" --masks "$ZJU_MASKS" --small "$CRISP_RUN/data" --raw "$ZJU_RAW" --cfg-only
 ```
 
 结果为离线 `GALLERY.html`、`measures.csv`、`summary.csv` 和 `audit.json`。在生成脚本中添加 `--resume` 可校验并跳过已有记录。默认仅使用 `preview.json`。要跑完整 2,000 个条件，在新目录使用 `--full --scales 3`，可用 `--shards 2 --shard 0` 与 `--shards 2 --shard 1` 分给两张卡，各写自己的目录。画廊仅汇总预览。
@@ -36,27 +38,27 @@ CUDA_VISIBLE_DEVICES=1 "$PY" scripts/zju_cfg.py --data "$G/data" --adapter "$C/g
 
 ```bash
 for method in adam muon; do
-  run="$B"
-  if [ "$method" = muon ]; then run="$C"; fi
-  "$PY" scripts/zju_cfg.py --data "$G/data" --adapter "$run/global/step-02000" --dest "$G/${method}_2k" --scales 2
-  "$PY" scripts/zju_cfg.py --data "$G/data" --adapter "$run/global/step-02000" --dest "$G/${method}_2k_sweep" --scales 3 1 1.5
-  "$PY" scripts/zju_cfg.py --data "$G/data" --adapter "$run/lfp/step-08000" --dest "$G/${method}_lfp" --scales 2
+  run="$LFP_RUN"
+  if [ "$method" = muon ]; then run="$MUON_RUN"; fi
+  "$QWEN_PYTHON" scripts/zju_cfg.py --data "$MASK_RUN/data" --adapter "$run/global/step-02000" --dest "$MASK_RUN/${method}_2k" --scales 2
+  "$QWEN_PYTHON" scripts/zju_cfg.py --data "$MASK_RUN/data" --adapter "$run/global/step-02000" --dest "$MASK_RUN/${method}_2k_sweep" --scales 3 1 1.5
+  "$QWEN_PYTHON" scripts/zju_cfg.py --data "$MASK_RUN/data" --adapter "$run/lfp/step-08000" --dest "$MASK_RUN/${method}_lfp" --scales 2
 done
-mkdir "$G/ldm_inputs"
-ln -s ../data/pairs "$G/ldm_inputs/pairs"
-"$PY" - <<'PY'
+mkdir "$MASK_RUN/ldm_inputs"
+ln -s ../data/pairs "$MASK_RUN/ldm_inputs/pairs"
+"$QWEN_PYTHON" - <<'PY'
 import json, os
 from pathlib import Path
-g = Path(os.environ["G"])
+g = Path(os.environ["MASK_RUN"])
 rows = json.loads((g / "data/preview.json").read_text())
 (g / "ldm_inputs/manifest.json").write_text(json.dumps([dict(r, split="support") for r in rows]))
 PY
 (
-  cd "$Z" || exit 1
-  PYTHONPATH="$L:$Z:$TAMING" "$LPY" "$Q/scripts/ldm_control.py" --data "$G/ldm_inputs" --dest "$G/ldm_control" \
-    --config "$Z/continuation_b359e11/normal-project.yaml" --checkpoint "$Z/snapshots/stageA_normal_20k/last.ckpt" --seeds 42
+  cd "$CRISP_RUN" || exit 1
+  PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" "$CRISP_PYTHON" "$QWEN_REPO/scripts/ldm_control.py" --data "$MASK_RUN/ldm_inputs" --dest "$MASK_RUN/ldm_control" \
+    --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt" --seeds 42
 )
-"$LPY" scripts/zju_cfg_gallery.py --root "$G" --masks "$MASKS" --small "$Z/data" --raw "$RAW" --early-sweep
+"$CRISP_PYTHON" scripts/zju_cfg_gallery.py --root "$MASK_RUN" --masks "$ZJU_MASKS" --small "$CRISP_RUN/data" --raw "$ZJU_RAW" --early-sweep
 ```
 
 ## 2026-12-16 混用核验

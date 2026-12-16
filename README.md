@@ -40,6 +40,11 @@ Useful flags: `--steps`, `--true-cfg-scale`, `--seed`, `--dtype`, `--cpu-offload
 
 ## ZJU experiment settings
 
+Start with [the shared pipeline guide](docs/ZJU_PIPELINE.md) and [paths.env.example](configs/paths.env.example).
+A named generated set can feed both classification and localization via `--set`. The same importer
+accepts global CFG, regional and per-pattern DiT outputs, and existing LDM image/mask/base trees.
+
+
 The [maintenance guide](docs/ZJU_MAINTENANCE.md) covers the editable protocol templates, derived budgets, legacy run replay and regression checks. For a new classifier run, change `epochs` in [zju_classification.json](configs/zju_classification.json) before preparing its inputs. The training and verification commands derive the step counts and LR drops from the same snapshot.
 
 [Historical analysis scripts](analysis/README.md) are stored separately from generated outputs. Run `python analysis/restore.py --audit outputs` to detect scripts that only exist in local experiment folders.

@@ -42,33 +42,35 @@ $$
 
 ## 命令
 
-沿用首轮指南中的 `PY`、`LPY`、`L`、`Z`、`TAMING`、`Q`。`A` 指向完成过首轮 LoRA 定位的目录。`B` 为新的输出目录。所有路径使用绝对路径，命令从 Qwen 仓库根目录开始。LDM 所在环境需能导入与实验匹配的 CRISP 代码。
+沿用首轮指南中的 `QWEN_PYTHON`、`CRISP_PYTHON`、`CRISP_REPO`、`CRISP_RUN`、`TAMING_REPO`、`QWEN_REPO`。`PILOT_RUN` 指向完成过首轮 LoRA 定位的目录。`LFP_RUN` 为新的输出目录。所有路径使用绝对路径，命令从 Qwen 仓库根目录开始。LDM 所在环境需能导入与实验匹配的 CRISP 代码。
+
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
 
 ```bash
-export B="$Q/outputs/lfp-new"
-mkdir -p "$B"
-cp configs/zju_lfp_8k.json "$B/protocol.json"
+source configs/paths.env
+mkdir -p "$LFP_RUN"
+cp configs/zju_lfp_8k.json "$LFP_RUN/protocol.json"
 (
-  cd "$Z" || exit 1
-  CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$L:$Z:$TAMING" "$LPY" "$Q/scripts/zju_lfp.py" \
-    --data "$A/data" --out "$B/inputs" \
-    --config "$Z/continuation_b359e11/normal-project.yaml" \
-    --checkpoint "$Z/snapshots/stageA_normal_20k/last.ckpt"
+  cd "$CRISP_RUN" || exit 1
+  CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" "$CRISP_PYTHON" "$QWEN_REPO/scripts/zju_lfp.py" \
+    --data "$PILOT_RUN/data" --out "$LFP_RUN/inputs" \
+    --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" \
+    --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt"
 )
-CUDA_VISIBLE_DEVICES=0,1 "$PY" scripts/cache_zju_lfp.py --inputs "$B/inputs" --output "$B/features.safetensors"
+CUDA_VISIBLE_DEVICES=0,1 "$QWEN_PYTHON" scripts/cache_zju_lfp.py --inputs "$LFP_RUN/inputs" --output "$LFP_RUN/features.safetensors"
 ```
 
 缓存完成后可并行运行两条训练。使用同样的命令追加 `--resume` 从对应目录最近已提交的断点继续。
 
 ```bash
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
-CUDA_VISIBLE_DEVICES=0 "$PY" -u scripts/train_zju_lfp.py --root "$B" --name lfp --objective lfp --steps 8000 &
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$LFP_RUN" --name lfp --objective lfp --steps 8000 &
 first_pid=$!
-CUDA_VISIBLE_DEVICES=1 "$PY" -u scripts/train_zju_lfp.py --root "$B" --name global --objective global --steps 8000 &
+CUDA_VISIBLE_DEVICES=1 "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$LFP_RUN" --name global --objective global --steps 8000 &
 second_pid=$!
 wait "$first_pid" && wait "$second_pid"
-CUDA_VISIBLE_DEVICES='' "$PY" scripts/verify_lfp_training.py --root "$B" --pilot "$A"
-PYTHONPATH=scripts "$PY" -m unittest discover -s tests -v
+CUDA_VISIBLE_DEVICES='' "$QWEN_PYTHON" scripts/verify_lfp_training.py --root "$LFP_RUN" --pilot "$PILOT_RUN"
+PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests -v
 ```
 
 下面按组评测，`--qwen-python` 指定的子进程只负责图像生成。每个新实验目录都复制首轮输入，复用已有定位器的初始化、训练顺序和测试图像指纹作为校验。可直接加载每个检查点下的 `pytorch_lora_weights.safetensors`。
@@ -76,13 +78,13 @@ PYTHONPATH=scripts "$PY" -m unittest discover -s tests -v
 ```bash
 for arm in lfp global; do
   for step in 8000 120; do
-    CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$L" "$LPY" scripts/eval_zju_lfp.py \
-      --root "$B" --pilot "$A" --arm "$arm" --step "$step" --qwen-python "$PY"
+    CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/eval_zju_lfp.py \
+      --root "$LFP_RUN" --pilot "$PILOT_RUN" --arm "$arm" --step "$step" --qwen-python "$QWEN_PYTHON"
   done
 done
-CUDA_VISIBLE_DEVICES=0 "$PY" scripts/run_zju.py --image "$A/data/pairs/pattern18_011/base.png" \
-  --mask "$A/data/pairs/pattern18_011/mask.png" --label pattern18 \
-  --adapter "$B/lfp/step-08000" --output-resolution 256 --steps 40 --cpu-offload --output "$B/example.png"
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/run_zju.py --image "$PILOT_RUN/data/pairs/pattern18_011/base.png" \
+  --mask "$PILOT_RUN/data/pairs/pattern18_011/mask.png" --label pattern18 \
+  --adapter "$LFP_RUN/lfp/step-08000" --output-resolution 256 --steps 40 --cpu-offload --output "$LFP_RUN/example.png"
 ```
 
 `validation-8000.csv` 为同口径验证损失，`audit-8000.json` 记录断点和数据检查结果。`eval/{arm}-{step}/localization.json` 中的定位指标和 `eval/{arm}-8000/edits.csv` 的改动 AP 均以 0–1 存储。改动 AP 衡量输出相对输入的灰度差与给定掩膜的空间重合程度，和真实图像上的定位 AP-P 分开报告。

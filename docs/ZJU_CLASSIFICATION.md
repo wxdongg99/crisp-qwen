@@ -46,21 +46,23 @@ CFG 3 与 CFG 4 配对时 5 个种子均更高，与 CFG 5 配对时 4 胜 1 平
 
 以下是本报告的原始配置。新实验只需在准备输入前设置 [分类模板](../configs/zju_classification.json) 的 `epochs`。组装时根据样本行数、重复次数和批大小推导每轮更新量，训练和核验共用同一个运行目录内的协议。参考[配置与历史回放](ZJU_MAINTENANCE.md)。
 
-在 Qwen 仓库根目录运行。使用与定位相同的 PyTorch 2.4.1、torchvision 0.19.1、NumPy、Pillow 和 scikit-learn 环境。`LPY` 指向该环境的 Python，`A` 指向 ZJU pilot，`F` 指向含 `sets/manifest.json` 和完整 CFG 图像目录的全量运行。预训练权重从本地 Torch Hub 缓存的 `resnet34-b627a593.pth` 读取，完整哈希见协议。训练前核验权重和数据指纹。
+在 Qwen 仓库根目录运行。使用与定位相同的 PyTorch 2.4.1、torchvision 0.19.1、NumPy、Pillow 和 scikit-learn 环境。`CRISP_PYTHON` 指向该环境的 Python，`PILOT_RUN` 指向 ZJU pilot，`FULL_RUN` 指向含 `sets/manifest.json` 和完整 CFG 图像目录的全量运行。预训练权重从本地 Torch Hub 缓存的 `resnet34-b627a593.pth` 读取，完整哈希见协议。训练前核验权重和数据指纹。
+
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
 
 ```bash
+source configs/paths.env
 set -e
-export CL="$F/classification"
-mkdir "$CL"
-cp configs/zju_classification.json "$CL/protocol.json"
-"$LPY" -B scripts/zju_classification.py --full "$F" --pilot "$A" --out "$CL"
+mkdir "$CLASSIFIER_RUN"
+cp configs/zju_classification.json "$CLASSIFIER_RUN/protocol.json"
+"$CRISP_PYTHON" -B scripts/zju_classification.py --full "$FULL_RUN" --pilot "$PILOT_RUN" --out "$CLASSIFIER_RUN"
 for gpu in 0 1; do
-  CUDA_VISIBLE_DEVICES="$gpu" "$LPY" -B -u scripts/train_zju_classifier.py --root "$CL" --worker "$gpu" &
+  CUDA_VISIBLE_DEVICES="$gpu" "$CRISP_PYTHON" -B -u scripts/train_zju_classifier.py --root "$CLASSIFIER_RUN" --worker "$gpu" &
   pids[$gpu]=$!
 done
 wait "${pids[0]}"
 wait "${pids[1]}"
-CUDA_VISIBLE_DEVICES=0 "$LPY" -B -u scripts/verify_zju_classifier.py --root "$CL" --pilot "$A" --also-cpu
+CUDA_VISIBLE_DEVICES=0 "$CRISP_PYTHON" -B -u scripts/verify_zju_classifier.py --root "$CLASSIFIER_RUN" --pilot "$PILOT_RUN" --also-cpu
 ```
 
 单卡可仅启动 worker 0。各工作进程通过文件锁领取任务，重复运行同一条训练命令会检查已完成的结果并从最近完整断点继续未完成任务。结果存放在 `runs/{cfg-3,cfg-4,cfg-5,base}/{seed}/`。每份包含训练断点、最终模型、120 行预测 logits 和汇总结果。120 行对应 48 张旧口径异常图、36 张独立正常图及 36 张主评测图的插值版本，主评测复用前 48 行中的 36 行。

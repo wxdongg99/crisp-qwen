@@ -27,7 +27,7 @@ truth.
 ```text
 official/          upstream README and license (attribution only)
 scripts/           command-line entry points
-src/qwen_zju/      future ZJU-specific code (data, prompt, pipeline adapter)
+analysis/archive/  immutable historical analysis sources
 configs/           experiment configuration
 docs/              model, environment, and experiment notes
 outputs/           ignored; never committed

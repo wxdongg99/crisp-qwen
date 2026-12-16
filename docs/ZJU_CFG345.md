@@ -35,46 +35,47 @@
 
 ## 复现
 
-在 Qwen 仓库根目录运行。使用 [ZJU 先导实验](ZJU_PILOT.md)中配置的 `PY`、`LPY` 和 `L`。`A` 指向已完成的先导实验（含其真实测试图和定位记录），`B` 指向 AdamW 的 8k 训练根目录，`G` 指向当前底图规则的掩膜库目录，须含 32 张相同条件的 CFG 3 预览。路径使用绝对路径，`F` 为新的输出目录。分片保留原预览批次的输入顺序，每批每类 1 张。
+在 Qwen 仓库根目录运行。使用 [ZJU 先导实验](ZJU_PILOT.md)中配置的 `QWEN_PYTHON`、`CRISP_PYTHON` 和 `CRISP_REPO`。`PILOT_RUN` 指向已完成的先导实验（含其真实测试图和定位记录），`LFP_RUN` 指向 AdamW 的 8k 训练根目录，`MASK_RUN` 指向当前底图规则的掩膜库目录，须含 32 张相同条件的 CFG 3 预览。路径使用绝对路径，`FULL_RUN` 为新的输出目录。分片保留原预览批次的输入顺序，每批每类 1 张。
+
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
 
 ```bash
+source configs/paths.env
 set -e
-export W="$B/global/step-02000"
-export F="$PWD/outputs/zju-full-new"
 # 若新 G 目录还没有该参考预览，先用同一权重生成。
-if [ ! -d "$G/adam_2k_sweep" ]; then
-  CUDA_VISIBLE_DEVICES=0 "$PY" scripts/zju_cfg.py --data "$G/data" --adapter "$W" --dest "$G/adam_2k_sweep" --scales 3
+if [ ! -d "$MASK_RUN/adam_2k_sweep" ]; then
+  CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py --data "$MASK_RUN/data" --adapter "$LORA_REFERENCE" --dest "$MASK_RUN/adam_2k_sweep" --scales 3
 fi
-"$PY" scripts/zju_full_bank.py prepare --root "$F" --source "$G" --adapter "$W"
+"$QWEN_PYTHON" scripts/zju_full_bank.py prepare --root "$FULL_RUN" --source "$MASK_RUN" --adapter "$LORA_REFERENCE"
 for part in probe bank; do
   for gpu in 0 1; do
-    CUDA_VISIBLE_DEVICES="$gpu" "$PY" -u scripts/zju_cfg.py \
-      --data "$F/inputs/${part}${gpu}" --dest "$F/${part}${gpu}" --adapter "$W" \
-      --full --protocol "$F/protocol.json" &
+    CUDA_VISIBLE_DEVICES="$gpu" "$QWEN_PYTHON" -u scripts/zju_cfg.py \
+      --data "$FULL_RUN/inputs/${part}${gpu}" --dest "$FULL_RUN/${part}${gpu}" --adapter "$LORA_REFERENCE" \
+      --full --protocol "$FULL_RUN/protocol.json" &
     pids[$gpu]=$!
   done
   wait "${pids[0]}"
   wait "${pids[1]}"
   if [ "$part" = probe ]; then
-    "$PY" scripts/zju_full_bank.py probe --root "$F" --source "$G" --adapter "$W"
+    "$QWEN_PYTHON" scripts/zju_full_bank.py probe --root "$FULL_RUN" --source "$MASK_RUN" --adapter "$LORA_REFERENCE"
   fi
 done
-"$PY" scripts/zju_full_bank.py assemble --root "$F" --source "$G" --adapter "$W"
+"$QWEN_PYTHON" scripts/zju_full_bank.py assemble --root "$FULL_RUN" --source "$MASK_RUN" --adapter "$LORA_REFERENCE"
 ```
 
 若单个渲染进程被中断，仅对该分片使用相同参数追加 `--resume`，校验已有输出再补齐。组装时检查原始文件、分片清单和权重指纹，再写入独立的 `sets/cfg-{3,4,5}/fabric/patternXX/{image,mask,ori}/编号.png` 文件树。`sets/manifest.json` 含逐文件和 RGB 指纹。保留原分片。
 
 ```bash
 for gpu in 0 1; do
-  CUDA_VISIBLE_DEVICES="$gpu" PYTHONPATH="$L" "$LPY" -B -u scripts/zju_full_detector.py \
-    --root "$F" --pilot "$A" --worker "$gpu" &
+  CUDA_VISIBLE_DEVICES="$gpu" PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" -B -u scripts/zju_full_detector.py \
+    --root "$FULL_RUN" --pilot "$PILOT_RUN" --worker "$gpu" &
   pids[$gpu]=$!
 done
-CUDA_VISIBLE_DEVICES="" PYTHONPATH="$L" "$LPY" -B scripts/verify_zju_full.py edits --root "$F"
+CUDA_VISIBLE_DEVICES="" PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" -B scripts/verify_zju_full.py edits --root "$FULL_RUN"
 wait "${pids[0]}"
 wait "${pids[1]}"
-CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$L" "$LPY" -B scripts/verify_zju_full.py localization \
-  --root "$F" --pilot "$A" --replay
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" -B scripts/verify_zju_full.py localization \
+  --root "$FULL_RUN" --pilot "$PILOT_RUN" --replay
 ```
 
 定位器进程按任务加互斥锁，重跑相同命令会从最近完整轮次恢复，并检查已完成的任务。`localization/cfg-*/种子/` 下保存训练状态、最终模型、72 张预测图的数组和指标。核验程序从最终模型重做预测，从保存的概率独立复算 AP-P，检查三档结果的训练顺序、初始化和真实测试集是否一致。`localization.csv` 是逐种子结果，`localization_summary.csv` 是均值和样本标准差。`edits.csv` 与 `edits_summary.csv` 是生成诊断。所有 AP 数值在 CSV 中为 0–1。

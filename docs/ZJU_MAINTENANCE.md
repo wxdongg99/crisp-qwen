@@ -14,8 +14,11 @@
 - 新模板中的 `lr_drop_fractions` 乘以轮数后向下取整、去重并去掉 0。旧协议继续使用原来的绝对里程碑，旧文件中已保存的更新计数必须与推导值一致。模板改动不会重写旧协议。
 - 训练、恢复和回放都依赖同一份协议。已有分类输入可在仓库根目录用下面的命令查看实际训练预算。
 
+路径变量见 [paths.env.example](../configs/paths.env.example)。从仓库根目录载入编辑后的本地副本。
+
 ```bash
-PYTHONPATH=scripts "$LPY" - "$CL" <<'PY'
+source configs/paths.env
+PYTHONPATH=scripts "$CRISP_PYTHON" - "$CLASSIFIER_RUN" <<'PY'
 import sys
 from pathlib import Path
 from zju_protocol import classifier_run
@@ -38,14 +41,14 @@ PY
 |LoRA 与 DiT 的保存节点、验证时间索引、Muon 回放节点|[zju_lfp_8k.json](../configs/zju_lfp_8k.json) 的 `schedule`|
 |历史分析源码与恢复|[归档说明](../analysis/README.md)|
 
-当前代码仍沿用 256 × 256 图像、四个布种和固定的真实样本划分。改动掩膜数或 CFG 需要重建对应输入和预览，复用同编号基准时要保留第一档 CFG 的同条件参考。为减少手抄参数，全量渲染可传 `--protocol "$F/protocol.json"`。定位协议的生成步数和训练轮数互相独立。
+当前代码仍沿用 256 × 256 图像、四个布种和固定的真实样本划分。改动掩膜数或 CFG 需要重建对应输入和预览，复用同编号基准时要保留第一档 CFG 的同条件参考。为减少手抄参数，全量渲染可传 `--protocol "$FULL_RUN/protocol.json"`。定位协议的生成步数和训练轮数互相独立。
 
 ## 环境和校验
 
 [requirements.txt](../requirements.txt) 将 diffusers 固定到与[第三方源码](../third_party/diffusers/UPSTREAM.md)匹配的提交。Qwen 训练环境用 Python 3.11。升级时同步核对固定版本、内置官方示例来源和 Qwen 的私有接口，重跑 [DiT 的等比例 CFG 对照](ZJU_DIT.md) 与训练前向校验。CRISP 的训练、分类和定位仍在独立环境中运行。
 
 ```bash
-CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$PY" -m unittest discover -s tests
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
 python analysis/restore.py
 ```
 
