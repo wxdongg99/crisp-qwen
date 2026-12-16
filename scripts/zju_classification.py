@@ -27,7 +27,9 @@ def build(full, pilot, out, source=None, template=CONFIGS / "zju_classification.
         raw = read(template)
         if data_set.name:
             raw.update(
-                methods=[data_set.name, "base"], set_name=data_set.name, set_manifest_sha=data_set.sha
+                methods=[data_set.name] + (["base"] if raw.get("include_base", True) else []),
+                set_name=data_set.name,
+                set_manifest_sha=data_set.sha,
             )
         atomic_json(protocol_path, raw)
     protocol = classification_plan(read(protocol_path), len(bank))

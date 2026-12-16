@@ -191,7 +191,17 @@ def publish_image(src, out):
     return dict(file_sha=digest(out), rgb_sha=rgb_sha)
 
 
-def build(data, dest, render=None, setting=None, ldm=None, ori_index=None, protocol=DEFAULT_BANK):
+def build(
+    data,
+    dest,
+    render=None,
+    setting=None,
+    ldm=None,
+    ori_index=None,
+    protocol=DEFAULT_BANK,
+    base_policy="source",
+):
+    require(base_policy in ("source", "standard"), "Invalid negative policy")
     name = dest.name
     require(valid_name(name), "Use a short, safe set directory name")
     plan = bank_plan(protocol)
@@ -219,9 +229,23 @@ def build(data, dest, render=None, setting=None, ldm=None, ori_index=None, proto
             ],
         )
         items = render_records(render, rows, data, setting)
+    source["base_policy"] = base_policy
     with staged_dir(dest) as stage:
         index = []
+        differences = 0
         for row, image, base in items:
+            original = rows[len(index)]
+            require(original["key"] == row["key"], "Source order changed")
+            differences += int(row["base_sha"] != original["base_sha"])
+            if base_policy == "standard":
+                base = data / "pairs" / row["key"] / "base.png"
+                row = dict(
+                    row,
+                    source_base_sha=row["base_sha"],
+                    source_base_file_sha=row["base_file_sha"],
+                    base_sha=original["base_sha"],
+                    base_file_sha=original["base_file_sha"],
+                )
             d = stage / "fabric" / row["label"]
             filename = str(row["number"]) + ".png"
             entry = publish_image(image, d / "image" / filename)
@@ -240,6 +264,7 @@ def build(data, dest, render=None, setting=None, ldm=None, ori_index=None, proto
             conditions=len(index),
             manifest_sha=digest(manifest),
             input_sha=digest(data / "manifest.json"),
+            source_base_differences=differences,
             base_pixel_differences=sum(a["base_sha"] != b["base_sha"] for a, b in zip(index, rows)),
         )
         atomic_json(stage / "verified.json", stats)
@@ -257,4 +282,10 @@ if __name__ == "__main__":
     src.add_argument("--ldm", type=Path)
     parser.add_argument("--setting")
     parser.add_argument("--ori-index", type=Path)
+    parser.add_argument(
+        "--base-policy",
+        choices=("source", "standard"),
+        default="source",
+        help="Verify source originals before optionally using the canonical negatives",
+    )
     build(**vars(parser.parse_args()))
