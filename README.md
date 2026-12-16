@@ -38,6 +38,12 @@ python scripts/qwen_img2img.py \
 
 Useful flags: `--steps`, `--true-cfg-scale`, `--seed`, `--dtype`, `--cpu-offload`.
 
+## VAE reconstruction diagnostics
+
+The [ZJU VAE study](docs/ZJU_VAE_P0.md) compares two-pixel checkerboard energy, small-defect
+reconstruction and masked perceptual error at 256 and native 512 pixels. It includes a
+paired decoder-only test on the independent pattern models.
+
 ## ZJU experiment settings
 
 Start with [the shared pipeline guide](docs/ZJU_PIPELINE.md) and [paths.env.example](configs/paths.env.example).

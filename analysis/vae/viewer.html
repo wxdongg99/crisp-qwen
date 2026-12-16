@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZJU · VAE 棋盘格复核</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f5f7;color:#102d3a;font:15px/1.6 system-ui,sans-serif;margin:0}
+main{max-width:1340px;margin:auto;padding:24px 28px}
+h1{font-size:28px;margin:0 0 2px;letter-spacing:-.5px}p{margin:4px 0 12px}
+nav,header,.opts{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+header{justify-content:space-between;margin-bottom:15px}
+.tag,small{font-size:13px;color:#475f6b}
+button,select,a{font:inherit;border-radius:6px;border:1px solid #bbcbd1;background:white;padding:6px 10px;color:inherit;cursor:pointer}
+button[aria-pressed=true],.arrow{background:#106659;color:white;border-color:#106659}
+label{cursor:pointer;margin-left:6px}#desc{color:#0d695b;font-weight:600}
+section{padding:18px;background:white;border:1px solid #dbe2e7;border-radius:12px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+canvas{display:block;width:100%;image-rendering:pixelated;border-radius:3px}
+.overview{display:grid;grid-template-columns:1fr 1fr 1fr;max-width:740px;gap:16px}
+.overview canvas{cursor:crosshair}
+h2{font-size:17px;margin:0 0 7px}b{font-size:15px}figcaption{font-size:13px;font-variant-numeric:tabular-nums;margin:6px 0}
+figure{margin:0}#hint{font-weight:600}#fail{color:#a42d3a}
+@media(max-width:820px){main{padding:12px}section{padding:10px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}figcaption{font-size:12px}}
+</style>
+<main>
+<header><div><div class="tag">ZJU-LEAPER　/　72 张配对照片　/　单帧 BF16</div><h1>两像素棋盘格在哪儿？</h1></div>
+<nav><button id="prev" class="arrow">←</button><select id="sample" aria-label="样本"></select><button id="next" class="arrow">→</button></nav></header>
+<div class="opts"><button id="s256">256 × 256</button><button id="s512">512 × 512</button>
+<label><input id="small" type="checkbox">只看最小的 15 个缺陷</label>
+<label>局部宽度 <select id="crop"><option>16</option><option selected>32</option><option>64</option><option>128</option></select> 像素</label>
+<button id="reset">定位到缺陷</button></div>
+<section><p id="desc"></p><p id="fail"></p>
+<div id="over" class="overview"></div>
+<small>点击原图或掩膜改变观察位置，绿色框对应下方同一块布面。方向键切换样本。</small>
+</section>
+<section><h2>重建局部</h2><div class="grid" id="raw"></div></section>
+<section><h2>重建残差 · 统一放大 32 倍</h2>
+<p>中灰表示误差为零，亮色偏高，暗色偏低。看原版 Qwen 中相邻像素交替出现的明暗格子。残差显示范围约为 ±4 灰阶，超出时截断。</p>
+<div class="grid" id="err"></div>
+<small>棋盘幅度为整张灰度残差在双轴 0.5 周期/像素频点的绝对幅度，单位为灰阶。MAE 和空间 LPIPS 按整张图的缺陷掩膜统计。局部框只改变显示位置。</small>
+</section>
+<nav><a href="metrics.csv">逐图结果</a><a href="summary.csv">分组表</a><a href="paired.csv">配对差异</a><a href="same-latent.csv">生成图同 latent 实验</a></nav>
+</main>
+<script>
+const rows=__CASES__,get=id=>document.getElementById(id),pick=get("sample");
+let choices,selected,size=256,xy,img;
+const names=["Qwen 原版","Texture-Fix","Wan 2.1","Wan 2.2"];
+const make=(box,title)=>{
+ const f=document.createElement("figure"),b=document.createElement("b"),c=document.createElement("canvas"),t=document.createElement("figcaption");
+ b.textContent=title; f.append(b,c,t);get(box).append(f);return [c,t];
+};
+const over=["输入原图","原始标注","原图局部"].map(n=>make("over",n)),
+ raw=names.map(n=>make("raw",n)),err=names.map(n=>make("err",n));
+function paint(pair,layer,whole=false){
+ const [c,t]=pair, n=+get("crop").value;
+ const loc=xy.map(p=>Math.max(0,Math.min(size-n,Math.round(p-n/2))));
+ c.width=c.height=whole?size:n;const ctx=c.getContext("2d");ctx.imageSmoothingEnabled=false;
+ ctx.drawImage(img,whole?0:loc[0],size*layer+(whole?0:loc[1]),c.width,c.height,0,0,c.width,c.height);
+ if(whole){ctx.strokeStyle="#21edb2";ctx.lineWidth=size/160;ctx.strokeRect(...loc,n,n)}
+}
+function show(){
+ if(!img.complete||img.naturalHeight!==size*10)return;
+ over.forEach((pair,i)=>paint(pair,i===1?1:0,i<2));
+ names.forEach((name,i)=>{
+  paint(raw[i],i+2);paint(err[i],i+6);
+  const [amp,mae,lp]=selected.values[i];
+  raw[i][1].textContent="缺陷 MAE "+mae.toFixed(3)+" · LPIPS "+lp.toFixed(4);
+  err[i][1].textContent="棋盘幅度 "+amp.toFixed(5);
+ });
+}
+function select(i){
+ pick.value=(i+choices.length)%choices.length;selected=choices[+pick.value];xy=selected.xy;
+ get("desc").textContent=selected.key+"　·　"+size+" px　·　缺陷 "+selected.area+" 像素　·　"+(selected.area*100/size/size).toFixed(3)+"%";
+ img=new Image();img.onload=show;img.onerror=()=>{get("fail").textContent="缺少 images 目录"};img.src=selected.file;
+}
+function init(s){
+ size=s;const k=selected?.key||"pattern17_005";
+ choices=rows.filter(r=>r.size===s&&(!get("small").checked||r.small));
+ pick.replaceChildren();choices.forEach((r,i)=>pick.add(new Option((i+1)+" / "+choices.length+"　"+r.key,i)));
+ [256,512].forEach(n=>get("s"+n).setAttribute("aria-pressed",String(n===s)));
+ select(Math.max(0,choices.findIndex(r=>r.key===k)));
+}
+over.slice(0,2).forEach(([c])=>c.onclick=e=>{const r=c.getBoundingClientRect();xy=[(e.clientX-r.left)*size/r.width,(e.clientY-r.top)*size/r.height];show()});
+get("s256").onclick=()=>init(256);get("s512").onclick=()=>init(512);
+get("small").onchange=()=>init(size);get("crop").onchange=show;
+get("reset").onclick=()=>{xy=selected.xy;show()};
+get("prev").onclick=()=>select(+pick.value-1);get("next").onclick=()=>select(+pick.value+1);
+pick.onchange=()=>select(+pick.value);
+document.addEventListener("keydown",e=>{if(e.target.tagName!=="SELECT"&&["ArrowLeft","ArrowRight"].includes(e.key))select(+pick.value+(e.key==="ArrowLeft"?-1:1))});
+init(256);
+</script>
+</html>
