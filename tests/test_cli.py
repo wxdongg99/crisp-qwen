@@ -60,6 +60,7 @@ class EntryPoints(unittest.TestCase):
 
     def test_vae_commands(self):
         self.help(ROOT / "analysis" / "mixed.py")
+        self.help(ROOT / "analysis" / "validation.py")
         names = (
             ["metrics", "plot", "report"]
             if sys.version_info < (3, 11)

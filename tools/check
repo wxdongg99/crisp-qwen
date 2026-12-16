@@ -10,7 +10,7 @@ case "$mode" in
   all|--core) ;;
   *) echo "Usage: tools/check [--core]" >&2; exit 2 ;;
 esac
-paths=(scripts tests analysis/vae analysis/restore.py analysis/mixed.py)
+paths=(scripts tests analysis/vae analysis/*.py)
 if command -v "${RUFF:-ruff}" >/dev/null; then
   "${RUFF:-ruff}" check "${paths[@]}"
   "${RUFF:-ruff}" format --check "${paths[@]}"

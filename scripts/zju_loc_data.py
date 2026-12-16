@@ -11,7 +11,17 @@ from torch import nn
 from zju_common import digest as sha
 from zju_common import hash_bytes as pixel_hash
 from zju_common import require
-from zju_protocol import CLASSES, HOLDOUT, IMAGE_SIZE, REAL_IDS, RENDER_SEEDS, SIZE, SPLITS, TRAIN
+from zju_protocol import (
+    CLASSES,
+    HOLDOUT,
+    IMAGE_SIZE,
+    REAL_IDS,
+    RENDER_SEEDS,
+    SIZE,
+    SPLITS,
+    TRAIN,
+    VALIDATION,
+)
 
 PRIMARY = ("real", "ldm", "qwen", "lora", "tokens", "mix")
 PROTOCOLS = {
@@ -100,21 +110,25 @@ def training_data(root, mode):
     return material, clean, labels, records
 
 
-def test_data(root):
-    anomalous = [
-        r for r in json.loads((root / "data/manifest.json").read_text()) if r["split"] == "holdout"
-    ]
-    normal = json.loads((root / "probe/test_normal.json").read_text())
-    require(len(anomalous) == len(normal) == HOLDOUT, "Incorrect test size")
+def test_data(root, *, include_validation=False):
+    # Preserve old holdout order for exact replay. Append the generator validation slice before negatives.
+    rows = json.loads((root / "data/manifest.json").read_text())
     require(
-        {r["key"] for r in anomalous} == {k for k, v in REAL_IDS.items() if v == "holdout"},
-        "Incorrect held-out IDs",
+        len(rows) == len(REAL_IDS) and {r["key"]: r["split"] for r in rows} == REAL_IDS,
+        "Changed real split",
     )
-    for group in (anomalous, normal):
+    splits = ("holdout", "val") if include_validation else ("holdout",)
+    anomalous = [r for split in splits for r in rows if r["split"] == split]
+    normal = json.loads((root / "probe/test_normal.json").read_text())
+    for group, per_class in (
+        (anomalous, sum(len(SPLITS[k]) for k in splits)),
+        (normal, len(SPLITS["holdout"])),
+    ):
         require(
-            Counter(r["label"] for r in group) == {k: len(SPLITS["holdout"]) for k in CLASSES},
+            Counter(r["label"] for r in group) == {label: per_class for label in CLASSES},
             "Unbalanced test labels",
         )
+    require(all(r["key"].startswith(r["label"] + "_") for r in anomalous), "Wrong defect class")
     imgs = []
     gt = []
     classes = []
@@ -184,11 +198,12 @@ def evaluate(model, images, gt, classes, out):
     )
 
 
-def check_test(hashes, gt):
+def check_test(hashes, gt, *, include_validation=False):
+    positives = HOLDOUT + (VALIDATION if include_validation else 0)
     require(
-        len(hashes) == len(set(hashes)) == 2 * HOLDOUT
+        len(hashes) == len(set(hashes)) == positives + HOLDOUT
         and gt.shape == (len(hashes), SIZE, SIZE)
-        and gt[:HOLDOUT].any((1, 2)).all()
-        and not gt[HOLDOUT:].any(),
+        and gt[:positives].any((1, 2)).all()
+        and not gt[positives:].any(),
         "Invalid localization cohort",
     )

@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 from zju_cls_engine import predict
-from zju_protocol import HOLDOUT, SIZE
+from zju_protocol import HOLDOUT, SIZE, VALIDATION, REAL_IDS, TRAIN
 
 
 class ClassifierContract(unittest.TestCase):
@@ -20,6 +20,25 @@ class ClassifierContract(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("sklearn") and find_spec("scipy"), "Use the CRISP evaluation environment")
 class EvaluationContract(unittest.TestCase):
+    def test_last_two_thirds_preserve_negative_pool(self):
+        from zju_loc_data import check_test
+        from zju_cls_data import test_groups
+
+        rows = [{"key": k, "split": s} for k, s in REAL_IDS.items() if s != "train"]
+        split = test_groups(rows)
+        self.assertEqual(len(REAL_IDS), TRAIN * 3)
+        self.assertEqual(len(split["primary"]), HOLDOUT)
+        self.assertEqual(len(split["legacy"]), VALIDATION + HOLDOUT)
+        self.assertEqual({int(rows[i]["key"].split("_")[-1]) for i in split["legacy"]}, set(range(7, 19)))
+        gt = np.zeros((2 * HOLDOUT + VALIDATION, SIZE, SIZE), bool)
+        gt[: HOLDOUT + VALIDATION, 0, 0] = True
+        check_test(range(len(gt)), gt, include_validation=True)
+        with self.assertRaises(ValueError):
+            check_test(range(len(gt)), gt)
+        gt[HOLDOUT] = False
+        with self.assertRaises(ValueError):
+            check_test(range(len(gt)), gt, include_validation=True)
+
     def test_duplicate_and_swapped_cohort(self):
         from zju_loc_data import check_test
 

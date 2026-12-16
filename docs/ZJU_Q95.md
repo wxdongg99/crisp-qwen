@@ -1,5 +1,21 @@
 # ZJU 正常底图和三组对照
 
+[三组结果及 36 和 48 张口径对照](ZJU_Q95_RESULTS.md)
+
+## 缺陷图分母
+
+每布种 18 张真实缺陷图。001–006 共 24 张用于训练生成器，007–018 共 48 张构成完整的后 2/3 验证集。其中 007–009 共 12 张用于生成器验证，010–018 共 36 张为额外留出集。36 和 48 是嵌套样本，不能相加。
+
+本轮按要求补报 48 张验证结果，保留先前协议的 36 张只作补充。分类分别对 48 或 36 张真实缺陷计算四布种 Top-1，存档字段分别为 legacy 和 primary。定位的正常对照保持 36 张独立 normal/test，因此完整验证共 84 张，原评测共 72 张。旧版 CRISP 的部分脚本在没有 test/good 时会读 16 张训练底图作为测试正常图，此处从未把这些训练底图作为测试正常图。
+
+先完成下文的定位和分类训练及回放。然后运行以下命令，在新目录用现有权重重算完整验证。程序复核分类的逐图 logits 和真实标签，加载所有定位器的 final.pt，对 84 张图重新推理，逐元素比对原有 72 张的分数并在完整队列上计算 AP。不能把两个分组的 AP 直接加权平均。
+
+```bash
+source configs/paths.env
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH="scripts:$CRISP_REPO:$TAMING_REPO" "$CRISP_PYTHON" -m analysis.validation \
+  --root "$MIXED_RUN" --pilot "$PILOT_RUN" --dest "$MIXED_RUN/validation48"
+```
+
 ## 256 像素的标准底图
 
 从 `zju_leaper_native512/fabric/train/good/all` 读取 16 张原生 512 灰度图。逐张用 Pillow Lanczos 缩到 256 × 256，只编码一次灰度 JPEG，质量 95。保留原编号。核验要求逐字节复现，同时比对尺寸、颜色模式和亮度量化表。Q95 描述最后一次 JPEG 编码，不能消除原生图片已有的压缩损失。

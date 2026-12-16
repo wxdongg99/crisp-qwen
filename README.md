@@ -5,6 +5,8 @@ pipeline on the ZJU fabric anomaly data.
 
 Training and inference use the full local Texture-Fix VAE by default. Pass `--vae original` for stock ablations. See the [weight and cache rules](docs/MODEL.md) and [Q95 mixed-background protocol](docs/ZJU_Q95.md).
 
+See the [three-seed results](docs/ZJU_Q95_RESULTS.md) for both the 48-image validation set and the 36-image holdout.
+
 ## Sources
 
 - Official code: https://github.com/QwenLM/Qwen-Image-2.1

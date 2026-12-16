@@ -14,6 +14,22 @@ def paired(seen, task, seed, fields):
     require(seen.setdefault((task, seed), fields) == fields, f"Incompatible {task} runs at seed {seed}")
 
 
+def result_row(method, seed, m, measures=None):
+    row = dict(
+        method=method,
+        seed=seed,
+        correct=m["correct"],
+        images=m["n"],
+        accuracy=m["accuracy"],
+        macro_f1=m["macro_f1"],
+    )
+    row.update({f"recall_{label}": v for label, v in zip(CLASSES, m["recall"])})
+    if measures is not None:
+        row.update({k: measures[k] for k in PIXEL})
+        row.update({f"ap_{label}": measures["class_ap"][label] for label in CLASSES})
+    return row
+
+
 def collect(root, names):
     bank = read(root / "checks/bank.json")
     require(digest(root / "data/manifest.json") == bank["manifest_sha"], "Changed Q95 manifest")
@@ -83,30 +99,21 @@ def collect(root, names):
                 paired(signatures, "classification", seed, [rec[k] for k in ("init", "schedule")])
                 m = rec["metrics"]["primary"]
                 require(m["n"] == HOLDOUT, "Unexpected classification denominator")
-                row = dict(
-                    method=method,
-                    seed=seed,
-                    correct=m["correct"],
-                    images=m["n"],
-                    accuracy=m["accuracy"],
-                    macro_f1=m["macro_f1"],
+                rows.append(
+                    result_row(method, seed, m, loc_record["metrics"] if method == name else None)
                 )
-                row.update({f"recall_{label}": v for label, v in zip(CLASSES, m["recall"])})
-                if method == name:
-                    measures = loc_record["metrics"]
-                    row.update({k: measures[k] for k in PIXEL})
-                    row.update({f"ap_{label}": measures["class_ap"][label] for label in CLASSES})
-                rows.append(row)
     require(len({(r["method"], r["seed"]) for r in rows}) == len(rows), "Duplicate seed or control")
     return rows
 
 
 def report(root, rows):
+    positives = rows[0]["images"]
+    require(all(r["images"] == positives for r in rows), "Mixed classification denominators")
     metrics = ["accuracy", "macro_f1", *PIXEL]
     lines = [
         "# ZJU 混合底图评测",
         "",
-        f"固定末轮。分类每种子 {HOLDOUT} 张真实缺陷图，定位每种子 {HOLDOUT} 张真实缺陷图和 {HOLDOUT} 张独立正常图。表内为百分数，按下游种子计算均值和样本标准差。",
+        f"固定末轮。分类每种子 {positives} 张真实缺陷图，定位每种子 {positives} 张真实缺陷图和 {HOLDOUT} 张独立正常图。表内为百分数，按下游种子计算均值和样本标准差。",
         "",
         "|方法|分类准确率|Macro F1|AP-P|AUROC-P|F1-P|PRO|AUROC-I|",
         "|---|---:|---:|---:|---:|---:|---:|---:|",
