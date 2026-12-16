@@ -1,0 +1,133 @@
+"""ZJU classification cohorts, label order, sampling and evaluation metrics."""
+
+from collections import Counter
+
+import numpy as np
+import torch
+from PIL import Image
+
+from zju_common import read, require
+from zju_pairs import fingerprint, interpolate
+from zju_protocol import CLASSES, HOLDOUT, REAL_IDS, SPLITS, VALIDATION
+
+
+def class_order(n, repeat, batch_size, epochs):
+    """Reproduce a shuffled DataLoader of repeated examples with no random transforms."""
+    require(n * repeat % batch_size == 0, "Batch must divide the repeated dataset")
+    loader = torch.utils.data.DataLoader(
+        range(n * repeat), batch_size=n * repeat, shuffle=True, num_workers=0
+    )
+    return torch.stack([next(iter(loader)) % n for _ in range(epochs)]).view(epochs, -1, batch_size)
+
+
+def test_groups(rows):
+    return {
+        name: [i for i, r in enumerate(rows) if r["split"] in splits]
+        for name, splits in [
+            ("primary", ("holdout",)),
+            ("legacy", ("holdout", "val")),
+            ("normal", ("normal",)),
+            ("filled", ("filled",)),
+        ]
+    }
+
+
+def class_metrics(labels, predictions):
+    target = np.asarray(labels, dtype=int)
+    pred = np.asarray(predictions, dtype=int)
+    require(target.shape == pred.shape and target.ndim == 1 and len(target) > 0, "Incorrect inputs")
+    n = len(CLASSES)
+    require(((target >= 0) & (target < n) & (pred >= 0) & (pred < n)).all(), "Invalid label")
+    cm = np.bincount(target * n + pred, minlength=n * n).reshape(n, n)
+    tp = np.diag(cm)
+    counts = cm.sum(1)
+    recall = tp / counts.clip(min=1)
+    f1 = 2 * tp / (counts + cm.sum(0)).clip(min=1)
+    return dict(
+        n=int(cm.sum()),
+        correct=int(tp.sum()),
+        accuracy=float(tp.sum() / cm.sum()),
+        macro_f1=float(f1.mean()),
+        recall=recall.tolist(),
+        confusion=cm.tolist(),
+    )
+
+
+def read_rgb(path, expected=None):
+    with Image.open(path) as im:
+        require(im.size == (256, 256), path)
+        x = im.convert("RGB")
+    if expected is not None:
+        require(fingerprint(x) == expected, path)
+    return x
+
+
+def real_data(pilot):
+    manifest = read(pilot / "data/manifest.json")
+    expected = REAL_IDS
+    require(
+        len(manifest) == len(expected) and {m["key"]: m["split"] for m in manifest} == expected,
+        "Changed real IDs",
+    )
+    records = []
+    images = []
+
+    def append(key, label, split, rgb):
+        records.append(dict(key=key, label=label, split=split, sha=fingerprint(rgb)))
+        images.append(np.asarray(rgb))
+
+    for m in manifest:
+        key = m["key"]
+        d = pilot / "data/pairs" / key
+        require(key.startswith(m["label"] + "_"), key)
+        target = read_rgb(d / "target.png", m["rgb_sha256"])
+        if m["split"] != "train":
+            append(key, m["label"], m["split"], target)
+    for m in read(pilot / "probe/test_normal.json"):
+        require(m["origin"] == "normal/test", m)
+        append(
+            m["base_id"],
+            m["label"],
+            "normal",
+            read_rgb(pilot / "probe/test_normal" / (m["base_id"] + ".png"), m["base_sha256"]),
+        )
+    for m in manifest:
+        if m["split"] != "holdout":
+            continue
+        d = pilot / "data/pairs" / m["key"]
+        target = read_rgb(d / "target.png", m["rgb_sha256"])
+        region = np.asarray(Image.open(d / "mask.png").convert("L")) > 0
+        filled = interpolate(target, region)
+        require(fingerprint(filled) == fingerprint(read_rgb(d / "proxy.png")), d)
+        append(m["key"], m["label"], "filled", filled)
+    require(len({m["rgb_sha256"] for m in manifest}) == len(expected), "Duplicate real image")
+    require(
+        len(records) == len({r["sha"] for r in records}) == VALIDATION + 3 * HOLDOUT,
+        "Unexpected test set",
+    )
+    for name, idx in test_groups(records).items():
+        require(
+            Counter(records[i]["label"] for i in idx)
+            == {
+                k: len(SPLITS["holdout"]) + (len(SPLITS["val"]) if name == "legacy" else 0)
+                for k in CLASSES
+            },
+            name,
+        )
+    return records, np.stack(images)
+
+
+def test_batches(rows):
+    """Keep the legacy images together to reproduce historical batched inference."""
+    groups = test_groups(rows)
+    parts = [groups[k] for k in ("legacy", "normal", "filled")]
+    require(all(parts) and sum(parts, []) == list(range(len(rows))), "Unexpected evaluation order")
+    return [len(p) for p in parts]
+
+
+def method_scale(method, renders):
+    if method == "base":
+        return next(iter(renders))
+    prefix, _, scale = method.partition("-")
+    require(prefix == "cfg" and scale in renders, f"Unavailable rendering: {method}")
+    return scale

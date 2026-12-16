@@ -6,10 +6,11 @@ import json
 import shutil
 from pathlib import Path
 
-from PIL import Image
 import numpy as np
+from PIL import Image
 
-from zju_pairs import mark, fingerprint, CLASSES
+from zju_pairs import CLASSES, fingerprint, mark
+from zju_protocol import HOLDOUT, SPLITS, TRAIN
 
 
 def build(data, raw, small, dest):
@@ -27,7 +28,7 @@ def build(data, raw, small, dest):
     for label in CLASSES:
         ids = json.loads((raw / f"ImageSets/Patterns/{label}.json").read_text())["normal"]
         examples = [r for r in orig if r["label"] == label and r["split"] == "train"]
-        for split, count in [("train", 6), ("test", 9)]:
+        for split, count in [("train", len(SPLITS["train"])), ("test", len(SPLITS["holdout"]))]:
             choices = sorted(
                 set(ids[split]) - exclude,
                 key=lambda x: hashlib.sha256(f"loc/23/{label}/{x}".encode()).hexdigest(),
@@ -60,7 +61,7 @@ def build(data, raw, small, dest):
                     split="support", key=r["key"], mask_sha256=r["mask_sha256"], caption=r["caption"]
                 )
                 support.append(rec)
-    assert len(support) == 24 and len(test_normal) == 36
+    assert len(support) == TRAIN and len(test_normal) == HOLDOUT
     (dest / "manifest.json").write_text(json.dumps(support, indent=2) + "\n")
     (dest / "test_normal.json").write_text(json.dumps(test_normal, indent=2) + "\n")
 

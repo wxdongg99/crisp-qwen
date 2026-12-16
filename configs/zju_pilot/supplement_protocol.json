@@ -3,5 +3,5 @@
   "parent": "protocol.json",
   "variants": ["real_ldm","real_lora"],
   "rule": "one real and one synthetic positive per training mask; synthetic seed 42 for odd indices and 43 for even indices (0-based). Same negative images, test data, iteration count, optimizer and schedule.",
-  "budget": "240 updates x 3 detector seeds each"
+  "budget": "Use the detector schedule and seeds in protocol.json"
 }

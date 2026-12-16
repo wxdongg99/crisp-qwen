@@ -1,5 +1,12 @@
 {
  "data": "Pilot 24 support only, 4 exact views and 20 additional synchronized flips, full-mask-retaining crops, gain and offset per support target. Magenta added AFTER transformations. Unmodified 12 validation images. 36 held-out pairs for post-training edits only.",
+ "schedule": {
+   "steps": 8000,
+   "validation_indices": [125, 375, 625, 875],
+   "lora": {"early": [120], "every": 1000},
+   "tail": {"early": [120, 500, 1000], "every": 2000},
+   "replay_step": 2000
+ },
  "arms": ["lfp", "global"],
  "projection": "Original CRISP LDM first-stage VAE, tbf on 32x32 with >20% fallback; average coverage of each 2x2 group to Qwen 16x16. No guide or inference changes.",
  "loss": "lfp = 0.5 * normalized foreground + 0.5 * normalized background. global = mean of all latent velocity squared errors. Both report all three diagnostics.",

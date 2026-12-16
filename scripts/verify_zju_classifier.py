@@ -1,7 +1,6 @@
 """Independently replay and aggregate the fixed-final ZJU four-pattern classifiers."""
 
 import argparse
-import csv
 import hashlib
 import json
 import math
@@ -13,20 +12,11 @@ import torch
 from sklearn.metrics import confusion_matrix, f1_score
 from torchvision.models import resnet34
 
-from zju_classification import real_data, test_groups, class_order
-from zju_cls_engine import check_input, pretrained, init_model, model_hash, normalized, layout
-from zju_full_bank import read, require
-from zju_full_detector import deterministic
-from zju_maskbank import digest
-
-
-def write(path, rows):
-    temp = path.with_suffix(".new")
-    with temp.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))
-        w.writeheader()
-        w.writerows(rows)
-    temp.replace(path)
+from zju_cls_data import class_order, method_scale, real_data, test_batches, test_groups
+from zju_cls_engine import check_input, init_model, layout, model_hash, normalized, pretrained
+from zju_common import deterministic, digest, read, require
+from zju_common import write_csv as write
+from zju_protocol import HOLDOUT, VALIDATION, classifier_run, learning_rate
 
 
 def paired_keys(root, plan):
@@ -34,16 +24,22 @@ def paired_keys(root, plan):
     w = pretrained(root)
     for seed in plan["seeds"]:
         net = init_model(w, seed)
-        order = class_order(2000, 5, 8, 40).numpy()
-        require(order.shape == (40, 1250, 8), seed)
+        order = class_order(
+            plan["input_rows"], plan["repeat"], plan["batch_size"], plan["epochs"]
+        ).numpy()
+        require(order.shape == (plan["epochs"], plan["steps_per_epoch"], plan["batch_size"]), seed)
         for epoch in order:
-            require(np.all(np.bincount(epoch.ravel(), minlength=2000) == 5), "Dropped sample")
+            require(
+                np.all(np.bincount(epoch.ravel(), minlength=plan["input_rows"]) == plan["repeat"]),
+                "Dropped sample",
+            )
         initial[seed] = (model_hash(net), hashlib.sha256(order.tobytes()).hexdigest())
     return initial
 
 
 def validate(root, pilot):
-    plan = read(root / "protocol.json")
+    plan = classifier_run(root)
+    per = plan["ids_per_pattern"]
     info = read(root / "inputs/manifest.json")
     require(info["bank_sha"] == digest(root.parent / "sets/manifest.json"), "Changed source image index")
     for name in info["files"]:
@@ -57,17 +53,22 @@ def validate(root, pilot):
     colors = {r["sha"] for r in rows}
     for method in plan["methods"]:
         data = np.load(root / "inputs" / (method + ".npy"), mmap_mode="r", allow_pickle=False)
-        require(data.shape == (2000, 256, 256, 3), "Incorrect training bank")
+        require(data.shape == (plan["input_rows"], 256, 256, 3), "Incorrect training bank")
         for i, r in enumerate(read(root.parent / "sets/manifest.json")):
-            key = r["base_sha"] if method == "base" else r["renders"][method[-1]]["rgb_sha"]
+            key = (
+                r["base_sha"]
+                if method == "base"
+                else r["renders"][method_scale(method, r["renders"])]["rgb_sha"]
+            )
             require(
                 hashlib.sha256(data[i].tobytes()).hexdigest() == key and key not in colors, "RGB mismatch"
             )
-            require(r["label"] == plan["classes"][i // 500] and r["number"] == i % 500, "Index mismatch")
+            require(r["label"] == plan["classes"][i // per] and r["number"] == i % per, "Index mismatch")
     return plan, rows, test
 
 
-def verify_state(root, d, initial, method, seed):
+def verify_state(root, d, initial, method, seed, plan=None):
+    plan = plan or classifier_run(root)
     result = read(d / "result.json")
     require((result["method"], result["seed"]) == (method, seed), d)
     require((result["init"], result["schedule"]) == initial[seed], d)
@@ -87,28 +88,47 @@ def verify_state(root, d, initial, method, seed):
         "Model mismatch",
     )
     require(
-        state["steps"] == 50000 and state["history"] == result["train"] and len(result["train"]) == 40, d
+        state["steps"] == plan["steps"]
+        and state["history"] == result["train"]
+        and len(result["train"]) == plan["epochs"],
+        d,
     )
     for i, row in enumerate(state["history"]):
-        expected = 1e-4 if i < 32 else (2e-5 if i < 36 else 4e-6)
+        expected = learning_rate(plan, i)
         require(
-            (row["epoch"], row["steps"]) == (i + 1, (i + 1) * 1250)
+            (row["epoch"], row["steps"]) == (i + 1, (i + 1) * plan["steps_per_epoch"])
             and math.isclose(row["lr"], expected, rel_tol=1e-10),
             d,
         )
         require(math.isfinite(row["loss"]) and 0 <= row["train_acc"] <= 1, d)
     opt = state["opt"]
     require(len(opt["state"]) == len(opt["param_groups"][0]["params"]) > 0, d)
-    require(math.isclose(float(opt["param_groups"][0]["lr"]), 4e-6, rel_tol=1e-6), d)
-    require(all(int(s["step"]) == 50000 for s in opt["state"].values()), d)
-    require(all(int(v) == 50000 for k, v in final.items() if k.endswith("num_batches_tracked")), d)
+    require(
+        math.isclose(
+            float(opt["param_groups"][0]["lr"]), learning_rate(plan, plan["epochs"] - 1), rel_tol=1e-6
+        ),
+        d,
+    )
+    require(all(int(s["step"]) == plan["steps"] for s in opt["state"].values()), d)
+    require(
+        all(int(v) == plan["steps"] for k, v in final.items() if k.endswith("num_batches_tracked")), d
+    )
     return result, final
 
 
 @torch.no_grad()
-def replay(model, x):
+def replay(model, x, sizes=None):
     model.eval()
-    return torch.cat([model(chunk.permute(0, 3, 1, 2)) for chunk in x.split([48, 36, 36])]).cpu().numpy()
+    return (
+        torch.cat(
+            [
+                model(chunk.permute(0, 3, 1, 2))
+                for chunk in x.split(sizes or [HOLDOUT + VALIDATION, HOLDOUT, HOLDOUT])
+            ]
+        )
+        .cpu()
+        .numpy()
+    )
 
 
 def aggregate(root, pilot, also_cpu):
@@ -118,7 +138,11 @@ def aggregate(root, pilot, also_cpu):
     real_cpu = torch.from_numpy(test).float().div_(255.0)
     labels = protocol["classes"]
     groups = test_groups(rows)
-    require([len(v) for v in groups.values()] == [36, 48, 36, 36], "Unexpected test splits")
+    sizes = test_batches(rows)
+    require(
+        read(root / "inputs/manifest.json")["test"] == {k: len(v) for k, v in groups.items()},
+        "Unexpected test splits",
+    )
     truth = np.array([labels.index(r["label"]) for r in rows])
     expected = paired_keys(root, protocol)
     keys = []
@@ -128,15 +152,15 @@ def aggregate(root, pilot, also_cpu):
     for method in protocol["methods"]:
         for seed in protocol["seeds"]:
             d = root / "runs" / method / str(seed)
-            result, weights = verify_state(root, d, expected, method, seed)
+            result, weights = verify_state(root, d, expected, method, seed, protocol)
             logits = np.load(d / "logits.npy", allow_pickle=False)
-            require(logits.shape == (120, 4) and np.isfinite(logits).all(), d)
-            model = resnet34(weights=None, num_classes=4)
+            require(logits.shape == (len(rows), len(labels)) and np.isfinite(logits).all(), d)
+            model = resnet34(weights=None, num_classes=len(labels))
             model.load_state_dict(weights, strict=True)
             require(model_hash(model) == result["model_state_hash"], d)
             predicted = logits.argmax(1)
-            cpu_pred = replay(model, real_cpu).argmax(1) if also_cpu else None
-            repeated = replay(layout(model), test_gpu)
+            cpu_pred = replay(model, real_cpu, sizes).argmax(1) if also_cpu else None
+            repeated = replay(layout(model), test_gpu, sizes)
             delta = float(np.max(np.abs(logits - repeated)))
             require(delta < 1e-4 and np.array_equal(predicted, repeated.argmax(1)), d)
             primary = groups["primary"]
@@ -147,16 +171,18 @@ def aggregate(root, pilot, also_cpu):
                     method=method,
                     seed=seed,
                     max_gpu_error=delta,
-                    steps=50000,
+                    steps=protocol["steps"],
                     cpu_disagreements=int((cpu_pred != predicted).sum()) if also_cpu else None,
                 )
             )
             for group, ids in groups.items():
                 y = truth[ids]
                 pred = predicted[ids]
-                matrix = confusion_matrix(y, pred, labels=list(range(4)))
+                matrix = confusion_matrix(y, pred, labels=list(range(len(labels))))
                 accuracy = float((pred == y).mean())
-                macro = float(f1_score(y, pred, average="macro", labels=list(range(4)), zero_division=0))
+                macro = float(
+                    f1_score(y, pred, average="macro", labels=list(range(len(labels))), zero_division=0)
+                )
                 info = result["metrics"][group]
                 require(
                     matrix.tolist() == info["confusion"]
@@ -176,7 +202,7 @@ def aggregate(root, pilot, also_cpu):
                         accuracy=accuracy,
                         macro_f1=macro,
                         **dict(zip(labels, recall)),
-                        unchanged_after_fill=n_match / 36 if group == "primary" else ""
+                        unchanged_after_fill=n_match / len(primary) if group == "primary" else ""
                     )
                 )
                 for i, name in enumerate(labels):
@@ -220,7 +246,7 @@ def aggregate(root, pilot, also_cpu):
     for method in protocol["methods"]:
         for group in groups:
             selected = [r for r in scores if r["method"] == method and r["group"] == group]
-            require(len(selected) == 5, "Need five paired seeds")
+            require(len(selected) == len(protocol["seeds"]), "Missing paired seeds")
             fields = ["accuracy", "macro_f1", *labels] + (
                 ["unchanged_after_fill"] if group == "primary" else []
             )
@@ -232,7 +258,7 @@ def aggregate(root, pilot, also_cpu):
                         group=group,
                         metric=field,
                         mean=mean(v),
-                        sd=stdev(v),
+                        sd=stdev(v) if len(v) > 1 else None,
                         seeds=len(v),
                         images_per_seed=selected[0]["n"],
                     )
@@ -248,8 +274,10 @@ def aggregate(root, pilot, also_cpu):
         write(root / (name + ".csv"), data)
     proof = dict(
         runs=len(audit),
-        rendered_inputs=6000,
-        normal_control_unique_inputs=16,
+        rendered_inputs=protocol["input_rows"] * sum(m != "base" for m in protocol["methods"]),
+        normal_control_unique_inputs=read(root / "inputs/manifest.json")["methods"]
+        .get("base", {})
+        .get("distinct_rgb", 0),
         steps=sum(r["steps"] for r in audit),
         test_cases=len(rows),
         gpu_logit_max_delta=max(r["max_gpu_error"] for r in audit),

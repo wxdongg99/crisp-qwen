@@ -1,84 +1,65 @@
 """Partition a ZJU mask bank or verify and assemble its 3/4/5 CFG renders."""
 
 import argparse
-import hashlib
 import json
-from pathlib import Path
 import shutil
 import tempfile
+from pathlib import Path
 
-import numpy as np
 from PIL import Image
 
-from zju_pairs import CLASSES, fingerprint, mark, prompt_for
-from zju_maskbank import digest, validate_rotation
-
-SCALES = (3, 4, 5)
-
-
-def read(path):
-    return json.loads(path.read_text())
+from zju_common import digest, read, require
+from zju_maskbank import validate_rotation, validate_source
+from zju_pairs import CLASSES, fingerprint
+from zju_protocol import DEFAULT_BANK, bank_plan
 
 
-def require(ok, message):
-    if not ok:
-        raise ValueError(str(message))
-
-
-def partition(rows, preview):
+def partition(rows, preview, plan=None):
     """Interleave patterns within a batch and split by whole batches, preserving the pilot order."""
-    expected = {f"{label}_{i:03}" for label in CLASSES for i in range(500)}
+    plan = plan or bank_plan()
+    expected = {f"{label}_{i:03}" for label in CLASSES for i in range(plan["ids_per_pattern"])}
     index = {r["key"]: r for r in rows}
     selected = {r["key"] for r in preview}
-    require(len(rows) == 2000 and index.keys() == expected, "Incomplete 500-per-fabric input bank")
     require(
-        len(preview) == len(selected) == 32 and all(index.get(r["key"]) == r for r in preview),
-        "Expected the 32 preselected cases from the bank",
+        len(rows) == plan["positives"] and index.keys() == expected, "Incomplete per-fabric input bank"
+    )
+    require(
+        len(preview) == len(selected) == len(CLASSES) * plan["preview_per_pattern"]
+        and all(index.get(r["key"]) == r for r in preview),
+        "Expected the preselected cases from the bank",
     )
     parts = {}
     for name, group in [("probe", preview), ("bank", [r for r in rows if r["key"] not in selected])]:
         by_fabric = [[r for r in group if r["label"] == label] for label in CLASSES]
-        require(all(len(f) * 4 == len(group) for f in by_fabric), "Unequal fabric counts")
+        require(all(len(f) * len(CLASSES) == len(group) for f in by_fabric), "Unequal fabric counts")
         blocks = list(zip(*by_fabric))
         for i in (0, 1):
             parts[name + str(i)] = [row for block in blocks[i::2] for row in block]
     return parts
 
 
-def validate_record(row, record):
-    require(record["scale"] in SCALES and record["calls"] == [40, 40], "Incorrect CFG or branch counts")
+def validate_record(row, record, plan=None):
+    plan = plan or bank_plan()
+    require(
+        record["scale"] in plan["scales"] and record["calls"] == [plan["render_steps"]] * 2,
+        "Incorrect CFG or branch counts",
+    )
     require(
         all(row[k] == record[k] for k in ("key", "guide_sha", "mask_sha", "seed")), "Unpaired generation"
     )
 
 
-def validate_source(data, rows):
-    for row in rows:
-        label = row["label"]
-        i = row["number"]
-        d = data / "pairs" / row["key"]
-        require(row["key"] == f"{label}_{i:03}" and row["seed"] == 420000 + int(label[-2:]) * 1000 + i, d)
-        require(row["caption"] == prompt_for(label), d)
-        mask = np.array(Image.open(d / "mask.png").convert("L")) > 0
-        require(mask.shape == (256, 256) and mask.any() and not mask.all(), d)
-        require(
-            hashlib.sha256(mask.tobytes()).hexdigest() == row["mask_sha"]
-            and int(mask.sum()) == row["area"],
-            d,
-        )
-        base = Image.open(d / "base.png").convert("RGB")
-        require(fingerprint(base) == row["base_sha"], d)
-        require(
-            fingerprint(mark(base, mask)) == row["guide_sha"] == fingerprint(Image.open(d / "guide.png")), d
-        )
-    require(len({r["seed"] for r in rows}) == 2000, "Repeated generation seeds")
-    validate_rotation(rows)
-
-
-def inspect_bank(root, source, adapter, prepare=False):
+def inspect_bank(root, source, adapter, prepare=False, protocol=DEFAULT_BANK):
+    plan = bank_plan(protocol if prepare else root / "protocol.json")
+    anchor = plan["scales"][0]
     cfg = read(adapter.parent / "config.json")
     ck = read(adapter / "validation.json")
-    require(cfg["optimizer"] == "AdamW" and cfg["objective"] == "global" and ck["step"] == 2000, adapter)
+    require(
+        cfg["optimizer"] == "AdamW"
+        and cfg["objective"] == "global"
+        and ck["step"] == plan["generator_step"],
+        adapter,
+    )
     weight = digest(adapter / "pytorch_lora_weights.safetensors")
     require(weight == ck["adapter_sha"], adapter)
     # Pin the reference preview to this exact mask/base manifest. This also
@@ -89,10 +70,10 @@ def inspect_bank(root, source, adapter, prepare=False):
     prior = read(source / "adam_2k_sweep/launch.json")
     require(
         prior["weight_sha"] == weight
-        and 3 in prior["scales"]
-        and prior["steps"] == 40
+        and anchor in prior["scales"]
+        and prior["steps"] == plan["render_steps"]
         and prior["negative"] == "",
-        "Mismatched CFG 3 reference",
+        "Mismatched Anchor CFG reference",
     )
     data = source / "data"
     rows = read(data / "manifest.json")
@@ -100,11 +81,11 @@ def inspect_bank(root, source, adapter, prepare=False):
     require(
         prior["input_sha"] == digest(data / "preview.json")
         and prior["keys"] == [r["key"] for r in preview],
-        "CFG 3 reference uses different input conditions",
+        "Anchor CFG reference uses different input conditions",
     )
-    parts = partition(rows, preview)
+    parts = partition(rows, preview, plan)
     if prepare:
-        validate_source(data, rows)
+        validate_source(data, rows, plan["ids_per_pattern"])
     info = dict(
         weight=weight,
         data=digest(data / "manifest.json"),
@@ -123,16 +104,16 @@ def inspect_bank(root, source, adapter, prepare=False):
         info["partitions"][chunk] = dict(n=len(group), sha256=digest(manifest))
     if prepare:
         (target / "manifest.json").write_text(json.dumps(info, indent=2))
-        shutil.copyfile(
-            Path(__file__).resolve().parents[1] / "configs/zju_cfg345.json", root / "protocol.json"
-        )
+        shutil.copyfile(protocol, root / "protocol.json")
     require(info == read(target / "manifest.json"), "Input or adapter fingerprints changed")
     return info, parts, rows
 
 
 def verify_parts(root, source, adapter, only_probe=False):
     info, parts, rows = inspect_bank(root, source, adapter)
-    dataset = {s: {} for s in SCALES}
+    plan = bank_plan(root / "protocol.json")
+    scales = plan["scales"]
+    dataset = {s: {} for s in scales}
     for name, group in parts.items():
         if only_probe and name.startswith("bank"):
             continue
@@ -143,22 +124,25 @@ def verify_parts(root, source, adapter, only_probe=False):
             and spec["input_sha"] == info["partitions"][name]["sha256"],
             d,
         )
-        require(spec["negative"] == "" and spec["steps"] == 40 and spec["scales"] == list(SCALES), d)
-        require(spec["batch"] == 4 and spec["keys"] == [r["key"] for r in group], d)
+        require(
+            spec["negative"] == "" and spec["steps"] == plan["render_steps"] and spec["scales"] == scales,
+            d,
+        )
+        require(spec["batch"] == plan["render_batch"] and spec["keys"] == [r["key"] for r in group], d)
         require(spec["model"] == read(adapter.parent / "config.json")["model"], d)
         index = {r["key"]: r for r in group}
-        need = {(key, s) for key in index for s in SCALES}
+        need = {(key, s) for key in index for s in scales}
         for line in (d / "records.jsonl").read_text().splitlines():
             rec = json.loads(line)
             key = rec["key"]
             row = index[key]
-            validate_record(row, rec)
+            validate_record(row, rec, plan)
             s = int(rec["scale"])
             need.remove((key, s))
             f = d / f"cfg-{s}" / (key + ".png")
             require(key not in dataset[s] and digest(f) == rec["sha256"], f)
-            if name.startswith("probe") and s == 3:
-                require(digest(source / "adam_2k_sweep/cfg-3" / f.name) == rec["sha256"], f)
+            if name.startswith("probe") and s == scales[0]:
+                require(digest(source / f"adam_2k_sweep/cfg-{s}" / f.name) == rec["sha256"], f)
             dataset[s][key] = (f, rec["sha256"])
         require(not need, f"Incomplete {name}: missing {len(need)} image(s)")
     return dataset, rows
@@ -170,7 +154,9 @@ def assemble(root, source, adapter):
     if dest.exists():
         raise FileExistsError(dest)
     generated, rows = verify_parts(root, source, adapter)
-    validate_source(source / "data", rows)
+    plan = bank_plan(root / "protocol.json")
+    scales = plan["scales"]
+    validate_source(source / "data", rows, plan["ids_per_pattern"])
     with tempfile.TemporaryDirectory(dir=root, prefix=".verifying-") as tmp:
         staging = Path(tmp) / "sets"
         index = []
@@ -180,10 +166,14 @@ def assemble(root, source, adapter):
             name = str(row["number"]) + ".png"
             paths = source / "data/pairs" / key
             record = dict(row, renders={})
-            for s in SCALES:
+            for s in scales:
                 f, expected = generated[s][key]
                 d = staging / f"cfg-{s}" / parent
-                for part, item in [("image", f), ("mask", paths / "mask.png"), ("ori", paths / "base.png")]:
+                for part, item in [
+                    ("image", f),
+                    ("mask", paths / "mask.png"),
+                    ("ori", paths / "base.png"),
+                ]:
                     out = d / part / name
                     out.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(item, out)
@@ -196,15 +186,16 @@ def assemble(root, source, adapter):
         manifest = staging / "manifest.json"
         manifest.write_text(json.dumps(index, indent=2))
         summary = dict(
-            total=6000,
+            total=len(rows) * len(scales),
             conditions=len(rows),
             unique_masks=len({r["mask_sha"] for r in rows}),
             bases=len({r["base_sha"] for r in rows}),
-            base_mode=validate_rotation(rows),
+            base_mode=validate_rotation(rows, plan["ids_per_pattern"]),
             manifest_sha=digest(manifest),
             protocol_sha=digest(root / "protocol.json"),
-            preview_cfg3_byte_matches=32,
-            unique_outputs={s: len({r["renders"][str(s)]["rgb_sha"] for r in index}) for s in SCALES},
+            preview_matches=len(CLASSES) * plan["preview_per_pattern"],
+            preview_scale=scales[0],
+            unique_outputs={s: len({r["renders"][str(s)]["rgb_sha"] for r in index}) for s in scales},
         )
         (staging / "verified.json").write_text(json.dumps(summary, indent=2))
         staging.rename(dest)
@@ -216,9 +207,10 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=["prepare", "probe", "assemble"])
     for name in ("root", "source", "adapter"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--protocol", type=Path, default=DEFAULT_BANK, help="Template for prepare")
     args = parser.parse_args()
     if args.action == "prepare":
-        inspect_bank(args.root, args.source, args.adapter, prepare=True)
+        inspect_bank(args.root, args.source, args.adapter, prepare=True, protocol=args.protocol)
     elif args.action == "probe":
         generated, _ = verify_parts(args.root, args.source, args.adapter, only_probe=True)
         print("Checked previews", {s: len(items) for s, items in generated.items()})

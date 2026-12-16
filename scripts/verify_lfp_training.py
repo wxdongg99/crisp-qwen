@@ -2,23 +2,21 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import math
-import hashlib
 from pathlib import Path
 from statistics import mean
 
 import numpy as np
+import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
-import torch
 
-from zju_lfp import digest, examples, make_order, reduce_mask, validate_views
+from zju_common import digest, read
+from zju_lfp import FLOW, examples, make_order, reduce_mask, snapshot_steps, validate_views
+from zju_protocol import TRAIN, VALIDATION
 from zju_tail import PROMPT, WEIGHTS
-
-
-def read(p):
-    return json.loads(p.read_text())
 
 
 def validate_inputs(root, pilot):
@@ -32,12 +30,12 @@ def validate_inputs(root, pilot):
     area = data["coverage"]
     rows = meta["rows"]
     n = validate_views(rows, meta["views"])
-    assert len(rows) == len(images) == n + 12 and n > 0
+    assert len(rows) == len(images) == n + VALIDATION and n > 0
     assert np.array_equal(reduce_mask(torch.from_numpy(data["lfp32"][:, None])).numpy(), area)
     with safe_open(root / "features.safetensors", framework="pt") as f:
         assert f.metadata()["views_sha"] == digest(src / "views.json")
         assert np.array_equal(f.get_tensor("mask").numpy(), area)
-        assert list(f.get_slice("target").get_shape()) == [n + 12, 256, 64]
+        assert list(f.get_slice("target").get_shape()) == [n + VALIDATION, 256, 64]
     for j, (x, m, r) in enumerate(examples(pilot / "data", meta["views"], meta["seed"])):
         assert np.array_equal(images[j], x) and np.array_equal(mask[j], m)
         assert all(r[k] == rows[j][k] for k in ("key", "view", "caption", "split"))
@@ -52,7 +50,7 @@ def validate_inputs(root, pilot):
     assert (recall > 0).all() and (area.mean(1) < 1).all()
     return dict(
         training=n,
-        validation=12,
+        validation=VALIDATION,
         unique_training=len({im.tobytes() for im in images[:n]}),
         fallback=sum(r["bilinear"] for r in rows[:n]),
         empty=int((area.sum(1) == 0).sum()),
@@ -157,11 +155,11 @@ def audit(root, pilot, through, tail_runs=None):
         b = plans[1]
         assert a["objective"] == "lfp" and b["objective"] == "global"
         assert {**a, "objective": "global"} == b and not a["smoke"]
-        assert a["steps"] == 8000 and through in [120, *range(1000, 8001, 1000)]
+        assert through in snapshot_steps(a["steps"])
     assert a["cache_sha"] == digest(root / "features.safetensors")
     assert a["views_sha"] == digest(root / "inputs/views.json")
     meta = read(root / "inputs/views.json")
-    order = make_order(24, meta["views"], a["steps"], a["seed"])
+    order = make_order(TRAIN, meta["views"], a["steps"], a["seed"])
     schedule = torch.randint(
         1000, (a["steps"],), generator=torch.Generator().manual_seed(a["seed"] + 1)
     ).tolist()
@@ -177,7 +175,7 @@ def audit(root, pilot, through, tail_runs=None):
             steps = sorted(int(p.name[5:]) for p in (root / arm).glob("step-[0-9]*") if p.is_dir())
             assert steps and (root / arm / "latest").read_text().strip() == f"step-{steps[-1]:05}"
         else:
-            steps = [120, *range(1000, through + 1, 1000)]
+            steps = snapshot_steps(through)
         lengths[arm] = steps[-1]
         for step in (0, *steps):
             d = root / arm / f"step-{step:05}"
@@ -195,7 +193,9 @@ def audit(root, pilot, through, tail_runs=None):
                 prev = log
             else:
                 v = read(root / arm / "base.json")
-            assert [(r["key"], r["index"]) for r in v["records"]] == slots and len(slots) == 48
+            assert [(r["key"], r["index"]) for r in v["records"]] == slots and len(
+                slots
+            ) == VALIDATION * len(a["validation_indices"])
             for row in v["records"]:
                 validate_stats(row, cfg["objective"])
             for k in ["global", "foreground", "background", "objective"]:
@@ -229,7 +229,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--pilot", type=Path, required=True)
     ap.add_argument("--root", type=Path, required=True)
-    ap.add_argument("--through", type=int, default=8000)
+    ap.add_argument("--through", type=int, default=FLOW["steps"])
     ap.add_argument(
         "--tail-runs", nargs="+", help="Compare matched tail runs through their latest checkpoints"
     )

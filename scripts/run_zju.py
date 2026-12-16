@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Edit one image with Qwen-Image-2.1 using an optional opaque region guide."""
 import argparse
-import math
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+from zju_common import guidance_kwargs
 from zju_pairs import CLASSES, mark, prompt_for
+from zju_protocol import bank_plan
 
 
 def prepare_condition(image, mask=None):
@@ -21,16 +22,6 @@ def prepare_condition(image, mask=None):
     return mark(image, region).convert("RGBA")
 
 
-def guidance_kwargs(scale, negative):
-    if not math.isfinite(scale) or scale < 1:
-        raise ValueError("Expected finite true CFG >= 1")
-    options = {"true_cfg_scale": scale}
-    if scale > 1:
-        # Qwen 2.1 requires an explicit negative branch to enable CFG.
-        options["negative_prompt"] = "" if negative is None else negative
-    return options
-
-
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
@@ -42,7 +33,7 @@ def parse_args():
     source.add_argument("--adapter", type=Path, help="Saved LoRA directory")
     source.add_argument("--tokens", type=Path, help="Token bank from train_zju_tokens.py")
     p.add_argument("--output", type=Path, default="outputs/zju_edit.png")
-    p.add_argument("--steps", type=int, default=40)
+    p.add_argument("--steps", type=int, default=bank_plan()["render_steps"])
     p.add_argument("--true-cfg-scale", type=float, default=1.0)
     p.add_argument("--negative-prompt", help="Defaults to an empty prompt when guidance is on")
     p.add_argument("--seed", type=int, default=42)
@@ -73,7 +64,7 @@ def main():
     if args.adapter:
         pipe.load_lora_weights(str(args.adapter))
     if args.tokens:
-        from train_zju_tokens import FabricTokens
+        from zju_tokens import FabricTokens
 
         tokens = FabricTokens(pipe, args.tokens)
         tokens.label = args.label

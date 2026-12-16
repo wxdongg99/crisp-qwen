@@ -1,4 +1,4 @@
-"""Offline ResNet-34 classifier, with a static eight-sample CUDA training step."""
+"""Offline ResNet-34 classifier, with a fixed-shape CUDA training step."""
 
 import hashlib
 from pathlib import Path
@@ -8,15 +8,17 @@ import torch
 from torch import nn
 from torchvision.models import resnet34
 
-from zju_classification import class_order, learning_rate
-from zju_full_bank import require, read
-from zju_maskbank import digest
+from zju_cls_data import class_order, test_batches
+from zju_common import digest, read, require
+from zju_protocol import CLASSES, classification_plan, learning_rate
 
 
 def check_input(root, name):
     f = root / "inputs" / name
     data = read(root / "inputs/manifest.json")
-    require(data["protocol_sha"] == digest(root / "protocol.json") and digest(f) == data["files"][name], f)
+    require(
+        data["protocol_sha"] == digest(root / "protocol.json") and digest(f) == data["files"][name], f
+    )
     return f
 
 
@@ -37,7 +39,7 @@ def init_model(weights, seed):
     torch.manual_seed(seed)
     net = resnet34(weights=None)
     net.load_state_dict(weights, strict=True)
-    net.fc = nn.Linear(net.fc.in_features, 4)
+    net.fc = nn.Linear(net.fc.in_features, len(CLASSES))
     return net
 
 
@@ -56,15 +58,24 @@ def layout(net):
 class Classifier:
     def __init__(self, x, plan, weights, seed, use_graph=True):
         self.x = x
+        if "ids_per_pattern" not in plan:
+            plan = classification_plan(plan, len(x))
         self.plan = plan
         self.seed = seed
-        self.y = torch.arange(4, device="cuda").repeat_interleave(500)
+        require(len(x) == plan["input_rows"], "Training size changed")
+        self.y = torch.arange(len(plan["classes"]), device="cuda").repeat_interleave(
+            plan["ids_per_pattern"]
+        )
         net = init_model(weights, seed)
         self.initial = model_hash(net)
         self.net = layout(net).train()
         self.lr = torch.tensor(plan["lr"], device="cuda", dtype=torch.float32)
         self.opt = torch.optim.Adam(
-            self.net.parameters(), lr=self.lr, weight_decay=0, fused=True, capturable=True
+            self.net.parameters(),
+            lr=self.lr,
+            weight_decay=plan["weight_decay"],
+            fused=True,
+            capturable=True,
         )
         order = class_order(plan["input_rows"], plan["repeat"], plan["batch_size"], plan["epochs"])
         self.schedule_sha = hashlib.sha256(order.numpy().tobytes()).hexdigest()
@@ -125,3 +136,13 @@ class Classifier:
         self.check_steps(state["steps"])
         torch.set_rng_state(state["cpu_rng"])
         torch.cuda.set_rng_state(state["gpu_rng"])
+
+
+@torch.no_grad()
+def predict(net, images, rows):
+    net.eval()
+    return (
+        torch.cat([net(chunk.permute(0, 3, 1, 2)) for chunk in images.split(test_batches(rows))])
+        .cpu()
+        .numpy()
+    )

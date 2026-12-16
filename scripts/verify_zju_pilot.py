@@ -1,34 +1,25 @@
 """Verify the fixed ZJU pilot artifacts and independently recompute pooled pixel AP."""
 
 import argparse
-from collections import Counter
 import csv
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 from statistics import mean, stdev
 
 import numpy as np
 from PIL import Image
 
-from zju_localization_probe import PROTOCOLS, PRIMARY, pixel_hash, sha, test_data, training_data
+from zju_common import digest as sha
+from zju_common import hash_bytes as pixel_hash
+from zju_common import pixel_ap, read
+from zju_loc_data import PRIMARY, PROTOCOLS, test_data, training_data
 from zju_pairs import CLASSES, fingerprint, mark
+from zju_protocol import HOLDOUT, PILOT_RENDER_STEPS, REAL_IDS, RENDER_SEEDS, TRAIN, detector_plan
 
 METRICS = ("ap_p", "auroc_p", "f1_p", "pro", "auroc_i", *CLASSES)
 GROUPS = {"ldm_control": ("ldm", "recon"), "qwen_control": ("qwen", "lora"), "ti_control": ("tokens",)}
-
-
-def read(path):
-    return json.loads(path.read_text())
-
-
-def pixel_ap(gt, scores):
-    # Cumulative precision at the end of each tied score block, weighted by recall gain.
-    order = np.argsort(scores.ravel())[::-1]
-    sorted_scores = scores.ravel()[order]
-    end = np.r_[np.flatnonzero(sorted_scores[1:] != sorted_scores[:-1]), len(order) - 1]
-    positives = gt.ravel()[order].cumsum()[end]
-    return float(np.sum(np.diff(positives, prepend=0) * (positives / (end + 1))) / positives[-1])
 
 
 def verify_inputs(root):
@@ -36,16 +27,14 @@ def verify_inputs(root):
     rows = read(data / "manifest.json")
     s = read(probe / "manifest.json")
     normals = read(probe / "test_normal.json")
-    expected = {
-        f"{label}_{i:03}": "train" if i <= 6 else "val" if i <= 9 else "holdout"
-        for label in CLASSES
-        for i in range(1, 19)
-    }
-    assert len(rows) == 72 and {r["key"]: r["split"] for r in rows} == expected
-    assert len(s) == 24 and {r["key"] for r in s} == {k for k, v in expected.items() if v == "train"}
+    expected = REAL_IDS
+    assert len(rows) == len(expected) and {r["key"]: r["split"] for r in rows} == expected
+    assert len(s) == TRAIN and {r["key"] for r in s} == {k for k, v in expected.items() if v == "train"}
     bases = [r for r in rows if "base_id" in r] + s + normals
-    assert len(bases) == len({r["base_id"] for r in bases}) == 108
-    assert len({r["rgb_sha256"] for r in rows} | {r["base_sha256"] for r in bases}) == 180
+    assert len(bases) == len({r["base_id"] for r in bases}) == len(REAL_IDS) + HOLDOUT
+    assert len({r["rgb_sha256"] for r in rows} | {r["base_sha256"] for r in bases}) == len(
+        REAL_IDS
+    ) + len(bases)
     for manifest, base in [(rows, data), (s, probe)]:
         for r in manifest:
             d = base / "pairs" / r["key"]
@@ -71,7 +60,7 @@ def verify_inputs(root):
     for dest, src, manifest in ((root, data, rows), (probe, probe, s)):
         inputs = {r["key"]: r for r in manifest if r["split"] != "train"}
         for group, modes in GROUPS.items():
-            remaining = {(mode, key, seed) for mode in modes for key in inputs for seed in [42, 43]}
+            remaining = {(mode, key, seed) for mode in modes for key in inputs for seed in RENDER_SEEDS}
             for line in (dest / group / "records.jsonl").read_text().splitlines():
                 receipt = json.loads(line)
                 mode = receipt.get("mode", receipt.get("kind"))
@@ -85,7 +74,7 @@ def verify_inputs(root):
                     assert hashlib.sha256(x.tobytes()).hexdigest() == receipt["condition_sha"]
                     assert (
                         receipt["prompt"] == r["caption"]
-                        and receipt["steps"] == 40
+                        and receipt["steps"] == PILOT_RENDER_STEPS
                         and receipt["slots"] == 64
                     )
                 else:
@@ -104,21 +93,21 @@ def verify(root):
     probe = root / "probe"
     images, gt, _ = test_data(root)
     test = sorted(pixel_hash(x) for x in images)
-    assert len(test) == len(set(test)) == 72
-    plan = read(probe / "protocol.json")
-    assert plan["training_positive_sources"] == list(PRIMARY) and plan["seeds"] == [0, 7, 42]
+    assert len(test) == len(set(test)) == 2 * HOLDOUT
+    plan = detector_plan(read(probe / "protocol.json"), TRAIN * len(RENDER_SEEDS))
+    assert plan["training_positive_sources"] == list(PRIMARY) and plan["seeds"]
     records = []
     common = {}
     summary = {}
     for mode in plan["training_positive_sources"] + list(PROTOCOLS):
         expected_records = training_data(root, mode)[3]
-        assert len(expected_records) == 48
+        assert len(expected_records) == plan["positives"]
         assert not any(r[k] in test for r in expected_records for k in ["base_sha", "image_sha"])
         for seed in plan["seeds"]:
             d = probe / "results" / mode / str(seed)
             run = read(d / "result.json")
-            assert (run["mode"], run["seed"], run["steps"]) == (mode, seed, 240)
-            assert len(run["loss"]) == 240 and np.isfinite(run["loss"]).all()
+            assert (run["mode"], run["seed"], run["steps"]) == (mode, seed, plan["steps"])
+            assert len(run["loss"]) == plan["steps"] and np.isfinite(run["loss"]).all()
             assert run["protocol_sha"] == sha(probe / "protocol.json")
             if mode in PROTOCOLS:
                 kind = PROTOCOLS[mode] + "_protocol"

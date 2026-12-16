@@ -4,24 +4,31 @@ import argparse
 import hashlib
 import inspect
 import json
-from pathlib import Path
 import random
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-from PIL import Image
 import torch
+from PIL import Image
 from torch.nn import functional as F
 
+from zju_common import digest as digest
+from zju_common import read
 from zju_pairs import CLASSES, prompt_for
+from zju_protocol import CONFIGS, REAL_IDS, SPLITS, TRAIN
+
+FLOW = read(CONFIGS / "zju_lfp_8k.json")["schedule"]
 
 
-def digest(p):
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for block in iter(lambda: f.read(8 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
+def snapshot_steps(total, tail=False):
+    """Keep early checks and cadence shared by the trainer and reference audits."""
+    schedule = FLOW["tail" if tail else "lora"]
+    every = schedule["every"]
+    if total < 1 or every < 1:
+        raise ValueError("Expected positive optimizer and snapshot intervals")
+    early = {k for k in schedule["early"] if 0 < k <= total}
+    return sorted(early | set(range(every, total + 1, every)) | {total})
 
 
 def validate_views(rows, views):
@@ -30,14 +37,14 @@ def validate_views(rows, views):
         raise ValueError("At least one training view required")
     expected = [
         (split, f"{label}_{i:03}", v)
-        for split, ids, count in (("train", range(1, 7), views), ("val", range(7, 10), 1))
+        for split, ids, count in (("train", SPLITS["train"], views), ("val", SPLITS["val"], 1))
         for label in CLASSES
         for i in ids
         for v in range(count)
     ]
     if [(r["split"], r["key"], r["view"]) for r in rows] != expected:
         raise ValueError("Unexpected ZJU splits, duplicate images or reordered augmentations")
-    return 24 * views
+    return TRAIN * views
 
 
 def make_order(n, views, steps, seed):
@@ -99,9 +106,9 @@ def region_losses(squared, mask):
 
 def examples(data, views, seed):
     manifest = json.loads((data / "manifest.json").read_text())
-    if len({r["rgb_sha256"] for r in manifest}) != 72 or len(manifest) != 72:
-        raise ValueError("Expected 72 distinct raw targets")
-    for split, idxs in [("train", range(1, 7)), ("val", range(7, 10))]:
+    if len({r["rgb_sha256"] for r in manifest}) != len(REAL_IDS) or len(manifest) != len(REAL_IDS):
+        raise ValueError("Expected distinct raw targets for the full cohort")
+    for split, idxs in [("train", SPLITS["train"]), ("val", SPLITS["val"])]:
         rows = sorted((r for r in manifest if r["split"] == split), key=lambda r: r["key"])
         if [r["key"] for r in rows] != [f"{k}_{i:03}" for k in CLASSES for i in idxs]:
             raise ValueError(f"Unexpected {split} IDs")

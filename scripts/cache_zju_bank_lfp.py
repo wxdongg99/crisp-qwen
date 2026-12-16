@@ -8,9 +8,9 @@ import numpy as np
 import torch
 from PIL import Image
 
-from zju_full_bank import validate_source
-from zju_lfp import digest, project
-from zju_maskbank import validate_rotation
+from zju_common import digest
+from zju_lfp import project
+from zju_maskbank import validate_rotation, validate_source
 
 
 def build(a):

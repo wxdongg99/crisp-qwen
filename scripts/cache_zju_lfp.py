@@ -5,12 +5,12 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 import torch
 from diffusers import QwenImage21Pipeline
+from PIL import Image
 from safetensors.torch import save_file
 
-from zju_lfp import digest
+from zju_common import digest
 from zju_pairs import mark
 
 

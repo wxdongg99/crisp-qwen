@@ -1,19 +1,18 @@
-"""Pair ZJU masks 0..499 with the shared CRISP normal pool or the legacy per-pattern pools."""
+"""Pair the configured ZJU masks with the shared CRISP normal pool or the legacy per-pattern pools."""
 
 import argparse
-from collections import Counter
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+from zju_common import digest as digest
+from zju_common import require
 from zju_pairs import CLASSES, fingerprint, mark, prompt_for
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+from zju_protocol import DEFAULT_BANK, NORMAL_POOL, NORMALS_PER_PATTERN, bank_plan
 
 
 def decode_mask(image):
@@ -46,7 +45,7 @@ def base_rotation(owners, mode="mixed"):
     """Match CRISP normal_image_paths: numeric filename first, path breaks ties."""
     if mode not in ("mixed", "matched"):
         raise ValueError(f"Unknown normal pool mode: {mode}")
-    if Counter(owners.values()) != {label: 4 for label in CLASSES}:
+    if Counter(owners.values()) != {label: NORMALS_PER_PATTERN for label in CLASSES}:
         raise ValueError("Expected 16 normals, four for each fabric")
 
     def order(name):
@@ -57,11 +56,13 @@ def base_rotation(owners, mode="mixed"):
     return {label: [n for n in names if mode == "mixed" or owners[n] == label] for label in CLASSES}
 
 
-def validate_rotation(rows):
+def validate_rotation(rows, ids_per_pattern=None):
     """Check every assignment, including class balance within each individual base."""
+    if ids_per_pattern is None:
+        ids_per_pattern = bank_plan()["ids_per_pattern"]
     modes = {r.get("base_mode", "matched") for r in rows}
-    if len(modes) != 1 or len(rows) != 2000:
-        raise ValueError("Expected one complete 2,000-condition normal pool policy")
+    if len(modes) != 1 or len(rows) != len(CLASSES) * ids_per_pattern:
+        raise ValueError("Expected one complete normal pool policy")
     mode = modes.pop()
     owners = {}
     pixels = {}
@@ -70,7 +71,7 @@ def validate_rotation(rows):
         name = r["base"]
         label = r["label"]
         slot = (label, r["number"])
-        if label not in CLASSES or not 0 <= r["number"] < 500 or slot in seen:
+        if label not in CLASSES or not 0 <= r["number"] < ids_per_pattern or slot in seen:
             raise ValueError(f"Invalid mask index: {slot}")
         seen.add(slot)
         owner = r.get("base_pattern", label)
@@ -80,13 +81,41 @@ def validate_rotation(rows):
         ):
             raise ValueError(f"Inconsistent normal metadata: {name}")
     pools = base_rotation(owners, mode)
-    if len(set(pixels.values())) != 16:
+    if len(set(pixels.values())) != NORMAL_POOL:
         raise ValueError("Expected 16 distinct normal images")
     for r in rows:
         pool = pools[r["label"]]
         if pool[r["number"] % len(pool)] != r["base"]:
             raise ValueError(f"Wrong {mode} rotation for {r['label']}/{r['number']}")
     return mode
+
+
+def generation_seed(label, i):
+    return 420000 + int(label[-2:]) * 1000 + i
+
+
+def validate_source(data, rows, ids_per_pattern=None):
+    for row in rows:
+        label = row["label"]
+        i = row["number"]
+        d = data / "pairs" / row["key"]
+        require(row["key"] == f"{label}_{i:03}" and row["seed"] == generation_seed(label, i), d)
+        require(row["caption"] == prompt_for(label), d)
+        mask = np.array(Image.open(d / "mask.png").convert("L")) > 0
+        require(mask.shape == (256, 256) and mask.any() and not mask.all(), d)
+        require(
+            hashlib.sha256(mask.tobytes()).hexdigest() == row["mask_sha"]
+            and int(mask.sum()) == row["area"],
+            d,
+        )
+        base = Image.open(d / "base.png").convert("RGB")
+        require(fingerprint(base) == row["base_sha"], d)
+        require(
+            fingerprint(mark(base, mask)) == row["guide_sha"] == fingerprint(Image.open(d / "guide.png")),
+            d,
+        )
+    require(len({r["seed"] for r in rows}) == len(rows), "Repeated generation seeds")
+    validate_rotation(rows, ids_per_pattern)
 
 
 def sample_preview(rows, count):
@@ -108,6 +137,10 @@ def sample_preview(rows, count):
 
 def build(args):
     data = args.out
+    plan = bank_plan(args.protocol)
+    per = plan["ids_per_pattern"]
+    count = args.preview if args.preview is not None else plan["preview_per_pattern"]
+    require(0 < count <= per, "Invalid preview count")
     data.mkdir(parents=True)
     owners = normal_owners(args.small, args.raw)
     pools = base_rotation(owners, args.base_mode)
@@ -116,7 +149,7 @@ def build(args):
     for label in CLASSES:
         bases = pools[label]
         rows = []
-        for i in range(500):
+        for i in range(per):
             mask_path = args.masks / "fabric" / label / f"{i}.jpg"
             name = bases[i % len(bases)]
             normal = args.small / "fabric/train/good/all" / name
@@ -140,7 +173,7 @@ def build(args):
                     base_mode=args.base_mode,
                     base_pattern=owners[name],
                     mask=mask_path.name,
-                    seed=420000 + int(label[-2:]) * 1000 + i,
+                    seed=generation_seed(label, i),
                     area=int(m.sum()),
                     mask_file_sha=digest(mask_path),
                     base_file_sha=digest(normal),
@@ -150,7 +183,7 @@ def build(args):
                     caption=prompt_for(label),
                 )
             )
-        subset = sample_preview(rows, args.preview)
+        subset = sample_preview(rows, count)
         previews.append(subset)
         candidates.extend(rows)
         print(
@@ -160,7 +193,7 @@ def build(args):
             [r["number"] for r in subset],
             flush=True,
         )
-    validate_rotation(candidates)
+    validate_rotation(candidates, per)
     (data / "normal_pool.json").write_text(
         json.dumps(dict(mode=args.base_mode, pools=pools, owners=owners), indent=2)
     )
@@ -187,5 +220,6 @@ if __name__ == "__main__":
         default="mixed",
         help="mixed cycles all 16 by mask number like LDM; matched selects four per pattern",
     )
-    p.add_argument("--preview", type=int, default=8, help="Number of area-stratified samples per fabric")
+    p.add_argument("--protocol", type=Path, default=DEFAULT_BANK)
+    p.add_argument("--preview", type=int, help="Number of area-stratified samples per fabric")
     build(p.parse_args())

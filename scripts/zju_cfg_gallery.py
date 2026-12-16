@@ -1,7 +1,6 @@
 """Audit matched render receipts and publish a self-contained local CFG gallery."""
 
 import argparse
-import base64
 import csv
 import hashlib
 import json
@@ -10,21 +9,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from score_zju_edits import pixels, diagnostics
+from zju_common import data_url
+from zju_common import digest as sha
+from zju_common import read as load
+from zju_edit_metrics import diagnostics, pixels
+from zju_maskbank import normal_owners, validate_rotation
 from zju_pairs import fingerprint, mark
-from zju_maskbank import validate_rotation, normal_owners
-
-
-def load(path):
-    return json.loads(path.read_text())
-
-
-def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def data_url(path):
-    return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+from zju_protocol import bank_plan
 
 
 def verify_inputs(root, masks, small, raw):
@@ -32,14 +23,15 @@ def verify_inputs(root, masks, small, raw):
     records = load(data / "manifest.json")
     masks_seen = set()
     by_pattern = {}
-    mode = validate_rotation(records)
+    plan = bank_plan()
+    mode = validate_rotation(records, plan["ids_per_pattern"])
     owners = normal_owners(small, raw)
     keys = set()
     for r in records:
         key = r["key"]
         label = r["label"]
         i = r["number"]
-        assert key == f"{label}_{i:03d}" and key not in keys and 0 <= i < 500
+        assert key == f"{label}_{i:03d}" and key not in keys and 0 <= i < plan["ids_per_pattern"]
         keys.add(key)
         d = data / "pairs" / key
         mask = masks / "fabric" / label / f"{i}.jpg"
@@ -54,7 +46,7 @@ def verify_inputs(root, masks, small, raw):
         assert fingerprint(mark(x, m)) == r["guide_sha"] == fingerprint(Image.open(d / "guide.png"))
         masks_seen.add(r["mask_sha"])
         by_pattern.setdefault(label, set()).add(r["mask_sha"])
-    assert len(keys) == 2000
+    assert len(keys) == plan["positives"]
     return dict(
         mask_files=len(keys),
         base_mode=mode,
@@ -66,6 +58,7 @@ def verify_inputs(root, masks, small, raw):
 def publish(a):
     if not __debug__:
         raise RuntimeError("Verification requires assertions")
+    plan = bank_plan()
     root = a.root
     audit = verify_inputs(root, a.masks, a.small, a.raw)
     data = root / "data"
@@ -144,14 +137,18 @@ def publish(a):
         d = root / folder_name
         spec = load(d / "launch.json")
         assert spec["input_sha"] == sha(data / "preview.json") and spec["keys"] == list(cases)
-        assert spec["steps"] == 40 and sorted(spec["scales"]) == scales and spec["negative"] == ""
+        assert (
+            spec["steps"] == plan["render_steps"]
+            and sorted(spec["scales"]) == scales
+            and spec["negative"] == ""
+        )
         weight = Path(spec["adapter"])
         assert spec["weight_sha"] == sha(weight / "pytorch_lora_weights.safetensors")
         cfg = load(weight.parent / "config.json")
         assert cfg["optimizer"] == ("Muon" if tag.startswith("muon") else "AdamW")
         assert cfg["objective"] == ("lfp" if tag.endswith("lfp") else "global")
         receipt = load(weight / "validation.json")
-        assert receipt["step"] == (2000 if tag.endswith("2k") else 8000)
+        assert receipt["step"] == (plan["generator_step"] if tag.endswith("2k") else cfg["steps"])
         assert receipt["adapter_sha"] == spec["weight_sha"]
         if tag in audit["weights"]:
             assert audit["weights"][tag] == spec["weight_sha"]
@@ -162,7 +159,7 @@ def publish(a):
             k = r["key"]
             s = r["scale"]
             remaining.remove((k, s))
-            assert r["calls"] == [40] * (1 if s == 1 else 2)
+            assert r["calls"] == [plan["render_steps"]] * (1 if s == 1 else 2)
             audit["forward_calls"][str(s)] = r["calls"]
             assert all(r[x] == master[k][x] for x in ("mask_sha", "guide_sha", "seed"))
             path = d / f"cfg-{s:g}" / (k + ".png")

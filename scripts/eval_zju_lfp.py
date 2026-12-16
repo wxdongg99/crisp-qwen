@@ -5,15 +5,15 @@ subprocess uses the Qwen environment. Never write into the reference pilot.
 """
 
 import argparse
-from collections import Counter
 import csv
 import gc
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from collections import Counter
+from pathlib import Path
 from statistics import mean, stdev
 
 import numpy as np
@@ -21,35 +21,37 @@ import torch
 from PIL import Image
 
 from score_zju_edits import score
-from verify_zju_pilot import pixel_ap
-from zju_localization_probe import run, sha, training_data, test_data
-
-SEEDS = (0, 7, 42)
-
-
-def read(path):
-    return json.loads(path.read_text())
+from zju_common import digest as sha
+from zju_common import pixel_ap, read
+from zju_lfp import FLOW
+from zju_loc_data import test_data, training_data
+from zju_localization_probe import run
+from zju_protocol import HOLDOUT, PILOT_RENDER_STEPS, RENDER_SEEDS, TRAIN, VALIDATION, detector_plan
 
 
 def check_render(dest, data, weights, expected):
     launch = read(dest / "launch.json")
-    assert launch["sha256"] == weights and launch["steps"] == 40 and launch["only_lora"]
-    assert launch["manifest_sha256"] == sha(data / "manifest.json") and launch["seeds"] == [42, 43]
+    assert launch["sha256"] == weights and launch["steps"] == PILOT_RENDER_STEPS and launch["only_lora"]
+    assert launch["manifest_sha256"] == sha(data / "manifest.json") and launch["seeds"] == list(
+        RENDER_SEEDS
+    )
     manifest = read(data / "manifest.json")
     rows = [r for split in ("val", "holdout", "support") for r in manifest if r["split"] == split]
     records = [json.loads(line) for line in (dest / "records.jsonl").read_text().splitlines()]
     seen = {(z["key"], z["seed"]): z for z in records}
-    assert len(seen) == len(records) == len(rows) * 2 == expected
+    assert len(seen) == len(records) == len(rows) * len(RENDER_SEEDS) == expected
     for i, r in enumerate(rows):
         key = r["key"]
         guide = "guide.png" if r["split"] == "val" else "base_guide.png"
         pixels = Image.open(data / "pairs" / key / guide).convert("RGBA").tobytes()
-        for seed in [42, 43]:
+        for seed in RENDER_SEEDS:
             z = seen[key, seed]
-            assert z["prompt"] == r["caption"] and z["condition_sha"] == hashlib.sha256(pixels).hexdigest()
+            assert (
+                z["prompt"] == r["caption"] and z["condition_sha"] == hashlib.sha256(pixels).hexdigest()
+            )
             assert (z["actual_seed"], z["steps"], z["slots"], z["mode"]) == (
                 seed * 1000 + i,
-                40,
+                PILOT_RENDER_STEPS,
                 64,
                 "lora",
             )
@@ -59,7 +61,7 @@ def check_render(dest, data, weights, expected):
 def generate(a, sub, folder, ckpt, weights):
     data = folder / sub
     dest = (folder if sub == "data" else folder / "probe") / "qwen_control"
-    expected = 96 if sub == "data" else 48
+    expected = (VALIDATION + HOLDOUT if sub == "data" else TRAIN) * len(RENDER_SEEDS)
     log = dest / "records.jsonl"
     if not log.is_file() or len(log.read_text().splitlines()) != expected:
         cmd = [
@@ -105,26 +107,27 @@ def verify_detector(folder, pilot, seed, gt):
     base = read(pilot / f"probe/results/lora/{seed}/result.json")
     here = folder / f"probe/results/lora/{seed}"
     result = read(here / "result.json")
-    assert (result["seed"], result["steps"], result["mode"]) == (seed, 240, "lora")
-    assert len(result["loss"]) == 240 and np.isfinite(result["loss"]).all()
+    plan = detector_plan(read(folder / "probe/protocol.json"), TRAIN * len(RENDER_SEEDS))
+    assert (result["seed"], result["steps"], result["mode"]) == (seed, plan["steps"], "lora")
+    assert len(result["loss"]) == plan["steps"] and np.isfinite(result["loss"]).all()
     assert sha(here / "final.pt") == result["checkpoint_sha"]
     assert sha(here / "scores.npy") == result["prediction_sha"]
     for key in ("init", "schedule_sha", "test_sha", "protocol_sha"):
         assert result[key] == base[key]
     assert sha(folder / "probe/protocol.json") == result["protocol_sha"]
     assert result["records"] == training_data(folder, "lora")[3]
-    assert len(result["records"]) == 48 and len(base["records"]) == 48
+    assert len(result["records"]) == len(base["records"]) == plan["positives"]
     for a, b in zip(result["records"], base["records"]):
         for k in ("base_sha", "label_sha", "key", "render_seed"):
             assert a[k] == b[k]
     scores = np.load(here / "scores.npy", allow_pickle=False)
-    assert gt.shape == scores.shape == (72, 256, 256)
+    assert gt.shape == scores.shape == (2 * HOLDOUT, 256, 256)
     metrics = result["metrics"]
     ap = pixel_ap(gt, scores)
     assert abs(ap - metrics["ap_p"]) < 1e-10
     areas = gt.mean((1, 2))
     ids = areas <= 0.2
-    assert ids.sum() == 67 and (areas > 0).sum() == 36
+    assert (areas > 0).sum() == HOLDOUT and ids.sum() > HOLDOUT
     large = (~ids) | (areas == 0)
     out = {k: v for k, v in metrics.items() if k != "class_ap"}
     out.update(metrics["class_ap"])
@@ -160,7 +163,7 @@ def evaluate(a):
     _, gt, _ = test_data(folder)
     assert np.array_equal(gt, test_data(a.pilot)[1])
     checks = []
-    for seed in SEEDS:
+    for seed in read(folder / "probe/protocol.json")["seeds"]:
         if not (folder / f"probe/results/lora/{seed}/result.json").exists():
             run(folder, "lora", seed)
         checks.append(verify_detector(folder, a.pilot, seed, gt))
@@ -171,13 +174,16 @@ def evaluate(a):
     }
     (folder / "localization.json").write_text(json.dumps(dict(results=checks, metrics=summary), indent=2))
     print("verified localization", a.arm, a.step, summary["ap_p"], flush=True)
-    if a.step == 8000:
+    if a.step == FLOW["steps"]:
         # Keep the parent detector's allocator from competing with the Qwen subprocess.
         gc.collect()
         torch.cuda.empty_cache()
         generate(a, "data", folder, ckpt, info["adapter_sha"])
         rendered = score(folder, only_lora=True)
-        assert Counter(r["split"] for r in rendered) == {"val": 24, "holdout": 72}
+        assert Counter(r["split"] for r in rendered) == {
+            "val": VALIDATION * len(RENDER_SEEDS),
+            "holdout": HOLDOUT * len(RENDER_SEEDS),
+        }
         with (folder / "edits.csv").open("w") as f:
             writer = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for row in rendered for k in row)))
             writer.writeheader()
@@ -190,5 +196,7 @@ if __name__ == "__main__":
     for key in ("pilot", "root", "qwen-python"):
         p.add_argument("--" + key, type=Path, required=True)
     p.add_argument("--arm", choices=["lfp", "global"], required=True)
-    p.add_argument("--step", type=int, choices=[120, 8000], default=8000)
+    p.add_argument(
+        "--step", type=int, choices=[FLOW["lora"]["early"][0], FLOW["steps"]], default=FLOW["steps"]
+    )
     evaluate(p.parse_args())

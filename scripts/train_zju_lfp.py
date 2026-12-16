@@ -5,8 +5,8 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import time
+from pathlib import Path
 
 import torch
 from diffusers import QwenImage21Pipeline
@@ -15,8 +15,10 @@ from peft import get_peft_model_state_dict
 from safetensors import safe_open
 from safetensors.torch import load_file
 
+from zju_common import digest
 from zju_flow import METRICS, FlowInputs, FlowStep, model_with_lora, validate_flow
-from zju_lfp import digest, make_order, validate_views
+from zju_lfp import FLOW, make_order, snapshot_steps, validate_views
+from zju_protocol import TRAIN, VALIDATION
 from zju_tail import PROMPT, WEIGHTS, adamw_parameters, configure_tail, load_tail, perturb_text, save_tail
 
 
@@ -152,9 +154,9 @@ def run(a):
             raise ValueError("Invalid user text span")
         positions = positions.cuda()
         text_gen = torch.Generator(device="cuda")
-    if tuple(bank["target"].shape) != (n + 12, 256, 64):
+    if tuple(bank["target"].shape) != (n + VALIDATION, 256, 64):
         raise ValueError("Unexpected cache")
-    order = make_order(24, views["views"], a.steps, a.seed)
+    order = make_order(TRAIN, views["views"], a.steps, a.seed)
     schedule = torch.randint(
         1000, (a.steps,), generator=torch.Generator().manual_seed(a.seed + 1)
     ).tolist()
@@ -209,7 +211,7 @@ def run(a):
         views_sha=digest(viewpath),
         schedule_sha=hashlib.sha256(json.dumps([order, schedule]).encode()).hexdigest(),
         noise="torch.cuda.Generator seed=10000000*seed+zero_based_step",
-        validation_indices=[125, 375, 625, 875],
+        validation_indices=FLOW["validation_indices"],
         torch_version=str(torch.__version__),
         eager=a.eager,
     )
@@ -253,7 +255,7 @@ def run(a):
         (out / "base.json").write_text(json.dumps(base, indent=2))
         print("base", base["mean"], flush=True)
     start = len(history)
-    interval = 2000 if tail else 1000
+    checkpoints = set(snapshot_steps(end, tail))
     begin = time.monotonic()
     for j in range(start, end):
         k = j + 1
@@ -292,7 +294,7 @@ def run(a):
                 int(torch.cuda.max_memory_allocated() / 2**20),
                 flush=True,
             )
-        if k == 120 or (tail and k in (500, 1000)) or k % interval == 0 or k == end:
+        if k in checkpoints:
             metrics = validate() if not a.smoke else dict(mean={})
             snapshot(out, net, params, opt, k, config, metrics, history)
     print("completed", end, flush=True)
@@ -304,7 +306,7 @@ if __name__ == "__main__":
     p.add_argument("--name", required=True)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
     p.add_argument("--objective", choices=["global", "lfp"], required=True)
-    p.add_argument("--steps", type=int, default=8000)
+    p.add_argument("--steps", type=int, default=FLOW["steps"])
     p.add_argument("--optimizer", choices=("adamw", "muon"), default="adamw")
     p.add_argument("--tune", choices=["lora", "tail"], default="lora")
     p.add_argument(

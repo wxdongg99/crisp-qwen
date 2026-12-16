@@ -8,8 +8,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from zju_protocol import CLASSES as CLASSES
+from zju_protocol import REAL_IDS, SPLITS
+
 GUIDE = (255, 0, 255)
-CLASSES = [f"pattern{i}" for i in range(16, 20)]
 
 
 def fingerprint(im):
@@ -64,7 +66,9 @@ def interpolate(image, mask):
 
 
 def export(small, raw, dest):
-    from datasets import Dataset, Features, Image as ImageFeature, Value, load_dataset
+    from datasets import Dataset, Features
+    from datasets import Image as ImageFeature
+    from datasets import Value, load_dataset
 
     dest.mkdir(parents=True, exist_ok=False)
     (dest / "pairs").mkdir()
@@ -73,16 +77,16 @@ def export(small, raw, dest):
     records = []
     for label in CLASSES:
         files = sorted((small / "fabric/test" / label).glob("*.jpg"), key=lambda p: int(p.stem))
-        if len(files) != 18 or [int(p.stem) for p in files] != list(range(1, 19)):
-            raise ValueError(f"Expected the 18 indexed ZJU samples of {label}")
+        if [int(p.stem) for p in files] != [i for ids in SPLITS.values() for i in ids]:
+            raise ValueError(f"Missing or extra indexed ZJU samples of {label}")
         ids = json.loads((raw / f"ImageSets/Patterns/{label}.json").read_text())["normal"]["train"]
         excluded = {x.stem for x in (small / "fabric/train/good/all").iterdir()}
         ids = sorted(
             set(ids) - excluded, key=lambda x: hashlib.sha256(f"23/{label}/{x}".encode()).hexdigest()
         )
         for i, f in enumerate(files):
-            split = "train" if i < 6 else "val" if i < 9 else "holdout"
             key = f"{label}_{f.stem}"
+            split = REAL_IDS[key]
             tgt = Image.open(f).convert("RGB")
             maskfile = small / "fabric/ground_truth" / label / (f.stem + ".png")
             mask = np.asarray(Image.open(maskfile).convert("L")) > 0
@@ -116,7 +120,7 @@ def export(small, raw, dest):
                 proxy = interpolate(tgt, mask)
                 assert mark(proxy, mask).tobytes() == guide.tobytes()
                 proxy.save(folder / "proxy.png")
-                identifier = ids[i - 6]
+                identifier = ids[i - len(SPLITS["train"])]
                 base = (
                     Image.open(raw / f"Images/{identifier}.jpg")
                     .convert("RGB")
@@ -130,16 +134,20 @@ def export(small, raw, dest):
                 mark(base, mask).save(folder / "base_guide.png")
             records.append(row)
     (dest / "train").mkdir()
-    features = Features({"image": ImageFeature(), "condition": ImageFeature(), "caption": Value("string")})
+    features = Features(
+        {"image": ImageFeature(), "condition": ImageFeature(), "caption": Value("string")}
+    )
     Dataset.from_dict(cols, features=features).to_parquet(str(dest / "train/train.parquet"))
     real = load_dataset(str(dest / "train"), split="train")
-    assert len(real) == 24
+    assert len(real) == len(CLASSES) * len(SPLITS["train"])
     for j, r in enumerate(real):
         assert fingerprint(r["image"]) == fingerprint(cols["image"][j])
         assert fingerprint(r["condition"]) == fingerprint(cols["condition"][j])
     (dest / "manifest.json").write_text(json.dumps(records, indent=2) + "\n")
     print({s: sum(r["split"] == s for r in records) for s in ("train", "val", "holdout")})
-    print("Verified paired edit images, 24/24 parquet rows and 48 disjoint same-pattern bases")
+    print(
+        f"Verified {len(real)} training pairs and {len(records) - len(real)} disjoint same-pattern bases"
+    )
 
 
 if __name__ == "__main__":

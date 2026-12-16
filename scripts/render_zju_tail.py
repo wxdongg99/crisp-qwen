@@ -9,15 +9,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from zju_cfg import BatchEdit, batches, guide, stack
-from zju_lfp import digest
+from zju_common import digest, read
+from zju_edit import BatchEdit, batches, guide, stack
 from zju_maskbank import validate_rotation
+from zju_protocol import bank_plan
 from zju_regional import decode, parity_check, sample
 from zju_tail import PROMPT, WEIGHTS, configure_tail, load_tail
-
-
-def read(path):
-    return json.loads(path.read_text())
 
 
 def scales(value):
@@ -185,7 +182,7 @@ if __name__ == "__main__":
         p.add_argument("--" + arg, type=Path, required=True)
     p.add_argument("--cfg", type=scales, nargs="+", default=[(3, 3), (3, 1), (5, 1)])
     p.add_argument("--batch", type=int, default=4)
-    p.add_argument("--steps", type=int, default=40)
+    p.add_argument("--steps", type=int, default=bank_plan()["render_steps"])
     p.add_argument("--shard", type=int, default=0)
     p.add_argument("--shards", type=int, default=1)
     p.add_argument("--full", action="store_true")

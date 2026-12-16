@@ -10,19 +10,21 @@ from statistics import mean
 import numpy as np
 from PIL import Image
 
-from score_zju_edits import diagnostics, pixels
-from zju_cfg_gallery import data_url, load, sha
+from zju_common import data_url
+from zju_common import digest as sha
+from zju_common import read as load
+from zju_edit_metrics import diagnostics, pixels
 from zju_maskbank import validate_rotation
 from zju_pairs import fingerprint
 
 
-def collect(folder, rows, source_sha, reference=False):
+def collect(folder, rows, source_sha, steps, reference=False):
     run = load(folder / "launch.json")
     by_key = {r["key"]: r for r in rows}
     if (
         run["input_sha"] != source_sha
         or run["keys"] != list(by_key)
-        or run["steps"] != 40
+        or run["steps"] != steps
         or run["negative"]
     ):
         raise ValueError(f"Unpaired preview {folder}")
@@ -52,7 +54,7 @@ def collect(folder, rows, source_sha, reference=False):
         r = json.loads(line)
         key = r["key"]
         if reference:
-            if r["calls"] != [40, 40] or r["scale"] != 3:
+            if r["calls"] != [steps, steps] or r["scale"] != 3:
                 raise ValueError("Invalid LoRA record")
             cfg = "cfg-3"
         else:
@@ -73,12 +75,19 @@ def publish(a):
     data = a.mixed / "data"
     bank = load(data / "manifest.json")
     rows = load(data / "preview.json")
-    if validate_rotation(bank) != "mixed" or len(rows) != 32 or any(r not in bank for r in rows):
-        raise ValueError("Expected the fixed mixed preview")
+    if (
+        validate_rotation(bank) != "mixed"
+        or not rows
+        or len({r["key"] for r in rows}) != len(rows)
+        or any(r not in bank for r in rows)
+    ):
+        raise ValueError("Expected a unique mixed preview subset")
     source = sha(data / "preview.json")
-    methods = collect(a.mixed / "adam_2k_sweep", rows, source, reference=True)
+    anchor = a.mixed / "adam_2k_sweep"
+    steps = load(anchor / "launch.json")["steps"]
+    methods = collect(anchor, rows, source, steps, reference=True)
     for folder in a.renders:
-        new = collect(folder, rows, source)
+        new = collect(folder, rows, source, steps)
         if new.keys() & methods.keys():
             raise ValueError("Duplicate run label")
         methods.update(new)
@@ -130,7 +139,11 @@ def publish(a):
     (a.out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     template = Path(__file__).with_name("zju_tail_gallery.html").read_text()
     payload = json.dumps(dict(cases=cases, summary=summary), ensure_ascii=False).replace("</", "<\\/")
-    (a.out / "GALLERY.html").write_text(template.replace("__DATA__", payload))
+    (a.out / "GALLERY.html").write_text(
+        template.replace("__DATA__", payload)
+        .replace("__STEPS__", str(steps))
+        .replace("__COUNT__", str(len(rows)))
+    )
     print("verified", len(metrics), summary)
 
 

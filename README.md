@@ -17,7 +17,7 @@ models/Qwen-Image-2.1 -> /media/cc/U2-Server/crisp-storage/models/Qwen-Image-2.1
 
 ## Environment
 
-Official requirements are in `requirements.txt`:
+Use Python 3.11 for the training environment. `requirements.txt` pins the diffusers Git revision tested with Qwen-Image-2.1.
 
 ```bash
 pip install -r requirements.txt
@@ -37,6 +37,12 @@ python scripts/qwen_img2img.py \
 ```
 
 Useful flags: `--steps`, `--true-cfg-scale`, `--seed`, `--dtype`, `--cpu-offload`.
+
+## ZJU experiment settings
+
+The [maintenance guide](docs/ZJU_MAINTENANCE.md) covers the editable protocol templates, derived budgets, legacy run replay and regression checks. For a new classifier run, change `epochs` in [zju_classification.json](configs/zju_classification.json) before preparing its inputs. The training and verification commands derive the step counts and LR drops from the same snapshot.
+
+[Historical analysis scripts](analysis/README.md) are stored separately from generated outputs. Run `python analysis/restore.py --audit outputs` to detect scripts that only exist in local experiment folders.
 
 ## ZJU layout
 

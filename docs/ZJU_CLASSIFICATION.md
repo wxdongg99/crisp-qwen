@@ -44,6 +44,8 @@ CFG 3 与 CFG 4 配对时 5 个种子均更高，与 CFG 5 配对时 4 胜 1 平
 
 ## 复现
 
+以下是本报告的原始配置。新实验只需在准备输入前设置 [分类模板](../configs/zju_classification.json) 的 `epochs`。组装时根据样本行数、重复次数和批大小推导每轮更新量，训练和核验共用同一个运行目录内的协议。参考[配置与历史回放](ZJU_MAINTENANCE.md)。
+
 在 Qwen 仓库根目录运行。使用与定位相同的 PyTorch 2.4.1、torchvision 0.19.1、NumPy、Pillow 和 scikit-learn 环境。`LPY` 指向该环境的 Python，`A` 指向 ZJU pilot，`F` 指向含 `sets/manifest.json` 和完整 CFG 图像目录的全量运行。预训练权重从本地 Torch Hub 缓存的 `resnet34-b627a593.pth` 读取，完整哈希见协议。训练前核验权重和数据指纹。
 
 ```bash

@@ -10,7 +10,8 @@ from PIL import Image
 from safetensors import safe_open
 from safetensors.torch import save_file
 
-from zju_lfp import digest, validate_views
+from zju_common import digest
+from zju_lfp import validate_views
 from zju_pairs import mark
 from zju_tail import PROMPT
 

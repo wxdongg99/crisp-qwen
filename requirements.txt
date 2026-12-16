@@ -1,7 +1,7 @@
 torch>=2.6
 torchvision>=0.21
 transformers>=5.17
-diffusers>=0.41  # inference; official LoRA trainer needs diffusers main >=0.44.0.dev0
+diffusers @ git+https://github.com/huggingface/diffusers.git@94af227f2421bd8547ad8a3c52f33e1b170a078a
 accelerate
 pillow
 modelscope

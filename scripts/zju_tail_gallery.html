@@ -31,9 +31,9 @@ dialog img{width:min(75vh,80vw);cursor:zoom-out}#outputs img:hover{outline:2px s
 <p id="meta"></p><div id="conditions" class="grid"></div><div id="outputs" class="grid"></div>
 <small>使用左右键切换，点击图像放大。每格保留原图。数字为掩膜内 / 外 CFG，边界按 LFP 覆盖率插值。</small>
 </section>
-<section style="overflow:auto"><h2>32 组配对样本均值</h2>
+<section style="overflow:auto"><h2>__COUNT__ 组配对样本均值</h2>
 <table><thead><tr><th>方法</th><th>掩膜内变化</th><th>掩膜外变化</th><th>远景变化</th><th>变化 AP</th><th>洋红残留</th></tr></thead><tbody id="metrics"></tbody></table>
-<p>原 LoRA 用长编辑指令，DiT 末两块用固定短提示词。各组共享掩膜、底图和种子，每张采样 40 步。
+<p>原 LoRA 用长编辑指令，DiT 末两块用固定短提示词。各组共享掩膜、底图和种子，每张采样 __STEPS__ 步。
 变化量按 0–255 灰度绝对差计算。变化 AP 衡量改动是否落在指定掩膜内，不能代替真实缺陷的下游定位 AP-P。</p>
 <a href="preview_metrics.csv">逐图指标 CSV</a>
 </section>

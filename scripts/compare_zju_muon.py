@@ -1,32 +1,21 @@
 """Pair the ZJU AdamW and Muon validation sweeps at identical noise and image conditions."""
 
 import argparse
-from collections import defaultdict
-import csv
 import json
 import math
 import os
+from collections import defaultdict
 from pathlib import Path
 from statistics import mean
 
-from zju_lfp import digest
+from zju_common import digest, read
+from zju_common import write_csv as write_rows
+from zju_lfp import FLOW, snapshot_steps
+from zju_protocol import TRAIN, VALIDATION
 
 FIELDS = ("objective", "global", "foreground", "background")
-SCHEDULE = (0, 120, *range(1000, 8001, 1000))
-REPLAY_STEPS = (2000, 8000)
-
-
-def read(path):
-    return json.loads(path.read_text())
-
-
-def write_rows(path, records):
-    tmp = path.with_suffix(".partial")
-    with tmp.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(records[0]))
-        writer.writeheader()
-        writer.writerows(records)
-    tmp.replace(path)
+SCHEDULE = (0, *snapshot_steps(FLOW["steps"]))
+REPLAY_STEPS = (FLOW["replay_step"], FLOW["steps"])
 
 
 def check_configs(a, b):
@@ -74,7 +63,11 @@ def validation(root, arm, step):
 def setup(left, right, arm):
     a, b = [read(root / arm / "config.json") for root in [left, right]]
     check_configs(a, b)
-    if a["objective"] != arm or a["steps"] != 8000 or a["validation_indices"] != [125, 375, 625, 875]:
+    if (
+        a["objective"] != arm
+        or a["steps"] != FLOW["steps"]
+        or a["validation_indices"] != FLOW["validation_indices"]
+    ):
         raise ValueError("Unexpected run")
     if validation(left, arm, 0) != validation(right, arm, 0):
         raise ValueError("Different initial validation")
@@ -124,14 +117,15 @@ def replay(a):
     import torch
     from diffusers import FlowMatchEulerDiscreteScheduler
     from safetensors.torch import load_file
-    from zju_flow import model_with_lora, FlowStep
+
+    from zju_flow import FlowStep, model_with_lora
 
     arm = a.replay
     cfg = setup(a.adamw, a.muon, arm)
     rows = read(a.muon / "inputs/views.json")["rows"]
     train = [i for i, r in enumerate(rows) if r["split"] == "train" and r["view"] == 0]
     val = [i for i, r in enumerate(rows) if r["split"] == "val"]
-    assert len(train) == 24 and len(val) == 12
+    assert len(train) == TRAIN and len(val) == VALIDATION
     bank = load_file(a.muon / "features.safetensors")
     torch.use_deterministic_algorithms(True)
     torch.utils.deterministic.fill_uninitialized_memory = False
@@ -224,7 +218,7 @@ if __name__ == "__main__":
     parser.add_argument("--adamw", type=Path, required=True)
     parser.add_argument("--muon", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--through", type=int, choices=SCHEDULE[1:], default=8000)
+    mode.add_argument("--through", type=int, choices=SCHEDULE[1:], default=FLOW["steps"])
     mode.add_argument("--replay", choices=["global", "lfp"])
     args = parser.parse_args()
     if args.replay:

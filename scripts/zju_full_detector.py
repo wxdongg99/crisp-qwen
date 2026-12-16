@@ -5,26 +5,16 @@ import fcntl
 import hashlib
 import json
 import math
-import os
-from pathlib import Path
-import random
 import time
+from pathlib import Path
 
 import numpy as np
-from PIL import Image
 import torch
+from PIL import Image
 
-from zju_full_bank import read, require, SCALES
-from zju_maskbank import digest, validate_rotation
-
-
-def deterministic():
-    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
-    torch.use_deterministic_algorithms(True)
-    torch.utils.deterministic.fill_uninitialized_memory = False
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+from zju_common import atomic_save, deterministic, digest, hash_bytes, read, require
+from zju_maskbank import validate_rotation
+from zju_protocol import NORMAL_POOL, bank_plan, learning_rate, make_schedule
 
 
 class _Resize(torch.autograd.Function):
@@ -73,19 +63,6 @@ def prepare_decoder(net):
         layers[0] = AlignedUpsample(side).to(next(net.parameters()).device)
 
 
-def make_schedule(n, epochs, seed):
-    """A full permutation of positive IDs for each epoch, matched across guidance scales."""
-    if n % 4:
-        raise ValueError("Need four positives per batch")
-    rng = random.Random(seed)
-    orders = []
-    for _ in range(epochs):
-        ids = list(range(n))
-        rng.shuffle(ids)
-        orders.append(ids)
-    return np.asarray(orders, dtype=np.int64).reshape(epochs, n // 4, 4)
-
-
 def gpu_focal(logits, labels):
     """CRISP's binary FocalLoss defaults, with one-hot construction on the logits' device."""
     probs = logits.softmax(1).permute(0, 2, 3, 1).reshape(-1, 2)
@@ -109,10 +86,6 @@ def check_loss(device):
     return dict(loss_error=float((fast - ref).detach().abs()), gradient_error=float((g - h).abs().max()))
 
 
-def hash_bytes(x):
-    return hashlib.sha256(x.tobytes()).hexdigest()
-
-
 def pixels(p, mode):
     with Image.open(p) as im:
         require(im.size == (256, 256), p)
@@ -126,12 +99,13 @@ def dataset(root, scale, test_hashes, test_masks):
     manifest = root / "sets/manifest.json"
     require(meta["manifest_sha"] == digest(manifest), "Changed manifest")
     rows = read(manifest)
-    require(len(rows) == 2000 and len({r["key"] for r in rows}) == 2000, "Unexpected positive count")
-    validate_rotation(rows)
+    plan = bank_plan(root / "protocol.json")
+    require(len(rows) == len({r["key"] for r in rows}) == plan["positives"], "Unexpected positive count")
+    validate_rotation(rows, plan["ids_per_pattern"])
     pool = {}
     bases = []
-    images = np.empty((2016, 256, 256, 3), dtype=np.uint8)
-    masks = np.zeros((2016, 256, 256), dtype=bool)
+    images = np.empty((len(rows) + NORMAL_POOL, 256, 256, 3), dtype=np.uint8)
+    masks = np.zeros((len(rows) + NORMAL_POOL, 256, 256), dtype=bool)
     for i, r in enumerate(rows):
         d = root / "sets" / f"cfg-{scale}" / "fabric" / r["label"]
         name = str(r["number"]) + ".png"
@@ -153,19 +127,12 @@ def dataset(root, scale, test_hashes, test_masks):
         index = pool.setdefault(r["base_sha"], len(rows) + len(pool))
         images[index] = clean
         bases.append(index)
-    require(len(pool) == 16, "Unexpected negative pool")
+    require(len(pool) == NORMAL_POOL, "Unexpected negative pool")
     return images, masks, np.array(bases), meta["manifest_sha"]
 
 
-def atomic_save(obj, path):
-    tmp = path.with_suffix(path.suffix + f".tmp.{os.getpid()}")
-    torch.save(obj, tmp)
-    tmp.replace(path)
-
-
 def check_schedule(plan, opt, sch, completed):
-    drops = sum(completed >= m for m in plan["lr_milestones"])
-    expected = plan["lr"] * plan["gamma"] ** drops
+    expected = learning_rate(plan, completed)
     require(
         sch.last_epoch == completed
         and all(math.isclose(group["lr"], expected, rel_tol=1e-12) for group in opt.param_groups),
@@ -179,14 +146,13 @@ def finish_epoch(plan, opt, sch, completed):
 
 
 def train(root, pilot, scale, seed):
-    from zju_localization_probe import DiscriminativeSubNetwork, init, test_data, evaluate
+    from unet_utils.model_unet import DiscriminativeSubNetwork
 
-    plan = read(root / "protocol.json")
+    from zju_loc_data import check_test, evaluate, init, test_data
+
+    plan = bank_plan(root / "protocol.json")
+    per_epoch = plan["updates_per_epoch"]
     require(scale in plan["scales"] and seed in plan["seeds"], "Unspecified setting")
-    require(
-        plan["epochs"] == 20 and plan["batch_size"] == 8 and plan["updates_per_epoch"] == 500,
-        "Unexpected schedule",
-    )
     dest = root / "localization" / f"cfg-{scale}" / str(seed)
     dest.mkdir(exist_ok=True, parents=True)
     done = dest / "result.json"
@@ -202,14 +168,11 @@ def train(root, pilot, scale, seed):
         return
     test, gt, classes = test_data(pilot)
     hashes = [hash_bytes(x) for x in test]
-    require(
-        len(set(hashes)) == 72 and gt.shape == (72, 256, 256) and int(gt.any((1, 2)).sum()) == 36,
-        "Test set mismatch",
-    )
+    check_test(hashes, gt)
     data, mask, bases, manifest_sha = dataset(
         root, scale, set(hashes), {hash_bytes(x) for x in gt if x.any()}
     )
-    order = make_schedule(2000, plan["epochs"], seed)
+    order = make_schedule(plan["positives"], plan["epochs"], seed, plan["positives_per_batch"])
     indices = torch.from_numpy(np.concatenate((order, bases[order]), axis=2)).cuda()
     # Store images once. Each positive ID references its own original normal.
     x = torch.from_numpy(data).permute(0, 3, 1, 2).contiguous().cuda().float().div_(255.0)
@@ -256,10 +219,10 @@ def train(root, pilot, scale, seed):
         opt.load_state_dict(state["optimizer"])
         sch.load_state_dict(state["scheduler"])
         losses, completed, rates = state["loss"], state["epoch"], state["learning_rates"]
-        require(len(rates) == completed, last)
+        require(0 <= completed <= plan["epochs"] and len(rates) == completed, last)
         require(
-            len(losses) == 500 * completed
-            and all(int(v["step"]) == 500 * completed for v in opt.state.values()),
+            len(losses) == per_epoch * completed
+            and all(int(v["step"]) == per_epoch * completed for v in opt.state.values()),
             last,
         )
         torch.set_rng_state(state["cpu_rng"])
@@ -279,7 +242,7 @@ def train(root, pilot, scale, seed):
             opt.step()
             epoch_losses.append(loss.detach())
         values = torch.stack(epoch_losses).cpu().tolist()
-        require(len(values) == 500 and np.isfinite(values).all(), "Nonfinite training loss")
+        require(len(values) == per_epoch and np.isfinite(values).all(), "Nonfinite training loss")
         losses.extend(values)
         finish_epoch(plan, opt, sch, epoch + 1)
         atomic_save(
@@ -317,9 +280,9 @@ def train(root, pilot, scale, seed):
             flush=True,
         )
     require(
-        len(losses) == 10000
+        len(losses) == plan["steps"]
         and len(opt.state) > 0
-        and all(int(v["step"]) == 10000 for v in opt.state.values()),
+        and all(int(v["step"]) == plan["steps"] for v in opt.state.values()),
         "Incomplete optimizer",
     )
     check_schedule(plan, opt, sch, plan["epochs"])
@@ -357,8 +320,8 @@ def main():
     deterministic()
     if torch.cuda.device_count() != 1:
         raise RuntimeError("Expose one GPU per worker")
-    plan = read(args.root / "protocol.json")
-    jobs = [(s, k) for k in plan["seeds"] for s in SCALES]
+    plan = bank_plan(args.root / "protocol.json")
+    jobs = [(s, k) for k in plan["seeds"] for s in plan["scales"]]
     locks = args.root / "locks"
     locks.mkdir(exist_ok=True)
     for scale, seed in jobs[args.worker :: 2] + jobs[1 - args.worker :: 2]:

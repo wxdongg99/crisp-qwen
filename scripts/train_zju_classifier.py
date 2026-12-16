@@ -1,34 +1,25 @@
-"""Fixed-final 5-seed pattern classification. Each worker requires one visible GPU."""
+"""Fixed-final multi-seed pattern classification. Each worker requires one visible GPU."""
 
 import argparse
 import fcntl
 import gc
 import json
 import math
-from pathlib import Path
 import time
+from pathlib import Path
 
 import numpy as np
 import torch
 
-from zju_full_bank import require, read
-from zju_full_detector import deterministic, atomic_save
-from zju_maskbank import digest
-from zju_classification import test_groups, class_metrics, learning_rate
-from zju_cls_engine import Classifier, check_input, pretrained, normalized, model_hash
-
-
-@torch.no_grad()
-def predict(net, images):
-    net.eval()
-    # Keep the former 48-image split in its own batch for the secondary endpoint.
-    return torch.cat([net(v.permute(0, 3, 1, 2)) for v in images.split([48, 36, 36])]).cpu().numpy()
+from zju_cls_data import class_metrics, test_groups
+from zju_cls_engine import Classifier, check_input, model_hash, normalized, predict, pretrained
+from zju_common import atomic_save, deterministic, digest, read, require
+from zju_protocol import CLASSES, classifier_run, learning_rate
 
 
 def evaluate(scores, rows):
-    require(scores.shape == (120, 4) and np.isfinite(scores).all(), "Invalid logits")
-    classes = ["pattern16", "pattern17", "pattern18", "pattern19"]
-    y = np.array([classes.index(r["label"]) for r in rows])
+    require(scores.shape == (len(rows), len(CLASSES)) and np.isfinite(scores).all(), "Invalid logits")
+    y = np.array([CLASSES.index(r["label"]) for r in rows])
     pred = scores.argmax(1)
     sections = test_groups(rows)
     result = {k: class_metrics(y[ids], pred[ids]) for k, ids in sections.items()}
@@ -41,16 +32,13 @@ def evaluate(scores, rows):
 
 
 def train(root, weights, seed, method, use_graph):
-    plan = read(root / "protocol.json")
-    require(
-        plan["selection"].startswith("final only") and plan["repeat"] == 5 and plan["steps"] == 50000,
-        "Incorrect classification protocol",
-    )
+    plan = classifier_run(root)
+    require(method in plan["methods"] and seed in plan["seeds"], "Unknown method or seed")
     dest = root / "runs" / method / str(seed)
     dest.mkdir(parents=True, exist_ok=True)
     data = check_input(root, method + ".npy")
     images = normalized(np.load(data, allow_pickle=False))
-    require(images.shape == (2000, 256, 256, 3), method)
+    require(images.shape == (plan["input_rows"], 256, 256, 3), method)
     cl = Classifier(images, plan, weights, seed, use_graph)
     if (root / "legacy_check.json").exists():
         require(
@@ -73,6 +61,7 @@ def train(root, weights, seed, method, use_graph):
         state = torch.load(last, map_location="cpu", weights_only=True)
         require(
             state["signature"] == signature
+            and len(state["history"]) <= plan["epochs"]
             and state["steps"] == len(state["history"]) * plan["steps_per_epoch"],
             last,
         )
@@ -94,8 +83,11 @@ def train(root, weights, seed, method, use_graph):
         lr = cl.set_epoch(epoch)
         require(math.isclose(float(cl.lr), lr, rel_tol=1e-6), "Learning rate not applied")
         stats = torch.stack([cl.step(ids) for ids in cl.order[epoch].unbind()]).cpu().numpy()
-        require(stats.shape == (1250, 2) and np.isfinite(stats).all(), f"Failed at {method} {seed} {epoch}")
-        count = (epoch + 1) * 1250
+        require(
+            stats.shape == (plan["steps_per_epoch"], 2) and np.isfinite(stats).all(),
+            f"Failed at {method} {seed} {epoch}",
+        )
+        count = (epoch + 1) * plan["steps_per_epoch"]
         cl.check_steps(count)
         loss, acc = stats.mean(axis=0, dtype=np.float64)
         history.append(
@@ -108,7 +100,7 @@ def train(root, weights, seed, method, use_graph):
                 seconds=time.monotonic() - start,
             )
         )
-        if (epoch + 1) % 5 == 0 or epoch == 0:
+        if (epoch + 1) % plan["save_every"] == 0 or epoch in (0, plan["epochs"] - 1):
             atomic_save(
                 dict(
                     signature=signature,
@@ -139,17 +131,17 @@ def train(root, weights, seed, method, use_graph):
             flush=True,
         )
     require(
-        len(history) == 40
-        and history[-1]["steps"] == 50000
+        len(history) == plan["epochs"]
+        and history[-1]["steps"] == plan["steps"]
         and all(r["lr"] == learning_rate(plan, i) for i, r in enumerate(history)),
         last,
     )
-    cl.check_steps(50000)
+    cl.check_steps(plan["steps"])
     final = dest / "final.pt"
     atomic_save(cl.net.state_dict(), final)
     rows = read(check_input(root, "test_rows.json"))
     test = normalized(np.load(check_input(root, "test.npy"), allow_pickle=False))
-    scores = predict(cl.net, test)
+    scores = predict(cl.net, test, rows)
     np.save(dest / "logits.npy", scores)
     results = evaluate(scores, rows)
     receipt = dict(
@@ -165,7 +157,9 @@ def train(root, weights, seed, method, use_graph):
     tmp = dest / "result.tmp"
     tmp.write_text(json.dumps(receipt, indent=2))
     tmp.replace(dest / "result.json")
-    print("DONE", method, seed, {name: results[name]["correct"] for name in test_groups(rows)}, flush=True)
+    print(
+        "DONE", method, seed, {name: results[name]["correct"] for name in test_groups(rows)}, flush=True
+    )
 
 
 def main():
@@ -177,7 +171,7 @@ def main():
     a = ap.parse_args()
     deterministic()
     require(torch.cuda.device_count() == 1, "Exactly one GPU must be visible")
-    cfg = read(a.root / "protocol.json")
+    cfg = classifier_run(a.root)
     weights = pretrained(a.root, a.weights)
     methods = cfg["methods"]
     queue = []

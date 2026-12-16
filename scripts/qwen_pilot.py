@@ -4,12 +4,14 @@ import argparse
 import gc
 import hashlib
 import json
-from pathlib import Path
 import time
+from pathlib import Path
 
 import torch
 from diffusers import QwenImage21Pipeline
 from PIL import Image
+
+from zju_protocol import PILOT_RENDER_STEPS, RENDER_SEEDS
 
 
 class CachedEdit(QwenImage21Pipeline):
@@ -71,8 +73,8 @@ def main():
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--adapter", type=Path)
     source.add_argument("--tokens", type=Path)
-    p.add_argument("--steps", type=int, default=40)
-    p.add_argument("--seeds", nargs="+", type=int, default=[42, 43])
+    p.add_argument("--steps", type=int, default=PILOT_RENDER_STEPS)
+    p.add_argument("--seeds", nargs="+", type=int, default=list(RENDER_SEEDS))
     p.add_argument("--resume", action="store_true")
     p.add_argument("--only-lora", action="store_true", help="Generate only the adapted arm")
     a = p.parse_args()
@@ -100,7 +102,7 @@ def main():
     pipe.text_encoder.to(device).eval()
     token_bank = None
     if a.tokens:
-        from train_zju_tokens import FabricTokens
+        from zju_tokens import FabricTokens
 
         token_bank = FabricTokens(pipe, a.tokens)
     cached = {}

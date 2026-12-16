@@ -50,7 +50,7 @@ for part in probe bank; do
   for gpu in 0 1; do
     CUDA_VISIBLE_DEVICES="$gpu" "$PY" -u scripts/zju_cfg.py \
       --data "$F/inputs/${part}${gpu}" --dest "$F/${part}${gpu}" --adapter "$W" \
-      --full --scales 3 4 5 --batch 4 --steps 40 &
+      --full --protocol "$F/protocol.json" &
     pids[$gpu]=$!
   done
   wait "${pids[0]}"

@@ -1,36 +1,25 @@
 """Verify a full CFG study and separate edit diagnostics from real localization AP."""
 
 import argparse
-import csv
+import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from statistics import mean, stdev
-import json
 
 import numpy as np
 import torch
-from sklearn.metrics import roc_auc_score
 from PIL import Image
+from sklearn.metrics import roc_auc_score
 
-from score_zju_edits import diagnostics, pixels
-from verify_zju_pilot import pixel_ap
-from zju_localization_probe import test_data, DiscriminativeSubNetwork
-from zju_full_bank import read, require, SCALES
-from zju_full_detector import make_schedule, hash_bytes, deterministic
-from zju_maskbank import digest
+from zju_common import deterministic, digest, hash_bytes, pixel_ap, read, require, write_csv
+from zju_edit_metrics import diagnostics, pixels
+from zju_loc_data import check_test, tensor, test_data
+from zju_maskbank import validate_rotation
 from zju_pairs import CLASSES
+from zju_protocol import HOLDOUT, bank_plan, learning_rate, make_schedule
 
 
-def write_csv(path, records):
-    temp = path.with_suffix(".new")
-    with temp.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(records[0]))
-        w.writeheader()
-        w.writerows(records)
-    temp.replace(path)
-
-
-def verify_manifest(root):
+def verify_manifest(root, plan):
     manifest = root / "sets/manifest.json"
     summary = read(root / "sets/verified.json")
     require(
@@ -39,14 +28,15 @@ def verify_manifest(root):
         manifest,
     )
     rows = read(manifest)
-    require(len(rows) == 2000 and len({r["key"] for r in rows}) == 2000, "Incorrect bank size")
+    validate_rotation(rows, plan["ids_per_pattern"])
+    require(len(rows) == len({r["key"] for r in rows}) == plan["positives"], "Incorrect bank size")
     return rows
 
 
 def edit_for_key(job):
-    root, m = job
+    root, m, scales = job
     outputs = []
-    for s in SCALES:
+    for s in scales:
         d = root / "sets" / f"cfg-{s}" / "fabric" / m["label"]
         name = str(m["number"]) + ".png"
         image = d / "image" / name
@@ -55,7 +45,8 @@ def edit_for_key(job):
         ref, _ = pixels(d / "ori" / name)
         mask = np.asarray(Image.open(d / "mask" / name)) > 0
         require(
-            hash_bytes(ref.astype("uint8")) == m["base_sha"] and hash_bytes(mask) == m["mask_sha"], m["key"]
+            hash_bytes(ref.astype("uint8")) == m["base_sha"] and hash_bytes(mask) == m["mask_sha"],
+            m["key"],
         )
         scores = diagnostics(x, alpha, ref, mask)
         require(all(np.isfinite(v) for v in scores.values()), m["key"])
@@ -74,16 +65,21 @@ def edit_for_key(job):
 
 
 def edit_scores(root, workers):
-    rows = verify_manifest(root)
+    plan = bank_plan(root / "protocol.json")
+    rows = verify_manifest(root, plan)
     with ProcessPoolExecutor(max_workers=workers) as pool:
         records = [
-            rec for batch in pool.map(edit_for_key, ((root, r) for r in rows), chunksize=8) for rec in batch
+            rec
+            for batch in pool.map(edit_for_key, ((root, r, plan["scales"]) for r in rows), chunksize=8)
+            for rec in batch
         ]
     summary = []
     for label in ["all", *CLASSES]:
-        for scale in SCALES:
+        for scale in plan["scales"]:
             part = [r for r in records if r["cfg"] == scale and (r["label"] == label or label == "all")]
-            require(len(part) == (2000 if label == "all" else 500), label)
+            require(
+                len(part) == (plan["positives"] if label == "all" else plan["ids_per_pattern"]), label
+            )
             row = dict(label=label, cfg=scale, n=len(part))
             for field in ["inside", "outside", "far", "gain", "edit_ap", "pink_fraction", "tint", "area"]:
                 row[field] = mean(r[field] for r in part)
@@ -98,23 +94,20 @@ def edit_scores(root, workers):
 
 
 def localization(root, pilot, replay):
-    rows = verify_manifest(root)
-    plan = read(root / "protocol.json")
+    plan = bank_plan(root / "protocol.json")
+    rows = verify_manifest(root, plan)
     meta = read(root / "sets/verified.json")
     images, gt, labels = test_data(pilot)
     test_hashes = [hash_bytes(x) for x in images]
+    check_test(test_hashes, gt)
     gt_hashes = {hash_bytes(m) for m in gt if m.any()}
-    require(
-        len(set(test_hashes)) == 72 and gt.shape == (72, 256, 256) and int(gt.any((1, 2)).sum()) == 36,
-        "Test denominator",
-    )
     for r in rows:
         require(r["mask_sha"] not in gt_hashes and r["base_sha"] not in test_hashes, r["key"])
         require(not any(v["rgb_sha"] in test_hashes for v in r["renders"].values()), r["key"])
     areas = gt.mean((1, 2))
     small = areas <= 0.2
     large = (areas > 0.2) | (areas == 0)
-    require(small.sum() == 67 and large.sum() == 41, "Area grouping")
+    require(small.sum() + large.sum() == len(gt) + HOLDOUT, "Area grouping")
     denom = {
         label: dict(
             anomalous=int(((labels == label) & (areas > 0)).sum()),
@@ -126,17 +119,19 @@ def localization(root, pilot, replay):
     init = {}
     records = []
     if replay:
-        from zju_localization_probe import tensor
+        from unet_utils.model_unet import DiscriminativeSubNetwork
 
         deterministic()
         test = tensor(images)
-    for s in SCALES:
+    for s in plan["scales"]:
         for seed in plan["seeds"]:
             d = root / "localization" / f"cfg-{s}" / str(seed)
             stats = read(d / "result.json")
             require(stats["deterministic"] and stats["resize_backward"] == "separable_fp32", d)
             require(
-                (stats["scale"], stats["seed"], stats["steps"], stats["epoch"]) == (s, seed, 10000, 20), d
+                (stats["scale"], stats["seed"], stats["steps"], stats["epoch"])
+                == (s, seed, plan["steps"], plan["epochs"]),
+                d,
             )
             require(stats["test_sha"] == test_hashes and stats["gt_sha"] == hash_bytes(gt), d)
             require(
@@ -144,7 +139,13 @@ def localization(root, pilot, replay):
                 and stats["protocol_sha"] == meta["protocol_sha"],
                 d,
             )
-            require(stats["schedule_sha"] == hash_bytes(make_schedule(2000, 20, seed)), d)
+            require(
+                stats["schedule_sha"]
+                == hash_bytes(
+                    make_schedule(plan["positives"], plan["epochs"], seed, plan["positives_per_batch"])
+                ),
+                d,
+            )
             common = (stats["full_init"], stats["pair_sha"], stats["schedule_sha"])
             require(init.setdefault(seed, common) == common, "Initialization or exposure mismatch")
             for name, k in [
@@ -155,15 +156,22 @@ def localization(root, pilot, replay):
                 require(digest(d / name) == stats[k], d / name)
             ck = torch.load(d / "last.pt", map_location="cpu", weights_only=True)
             require(all(stats[k] == v for k, v in ck["signature"].items()), d)
-            require(ck["epoch"] == 20 and len(ck["loss"]) == 10000 and np.isfinite(ck["loss"]).all(), d)
             require(
-                ck["scheduler"]["last_epoch"] == 20 and stats["learning_rates"] == ck["learning_rates"], d
+                ck["epoch"] == plan["epochs"]
+                and len(ck["loss"]) == plan["steps"]
+                and np.isfinite(ck["loss"]).all(),
+                d,
+            )
+            require(
+                ck["scheduler"]["last_epoch"] == plan["epochs"]
+                and stats["learning_rates"] == ck["learning_rates"],
+                d,
             )
             np.testing.assert_allclose(
-                ck["learning_rates"], [1e-4] * 16 + [2e-5] * 2 + [4e-6] * 2, rtol=1e-12
+                ck["learning_rates"], [learning_rate(plan, i) for i in range(plan["epochs"])], rtol=1e-12
             )
             state = ck["optimizer"]["state"]
-            require(len(state) > 0 and all(int(v["step"]) == 10000 for v in state.values()), d)
+            require(len(state) > 0 and all(int(v["step"]) == plan["steps"] for v in state.values()), d)
             final = torch.load(d / "final.pt", map_location="cpu", weights_only=True)
             require(
                 final.keys() == ck["model"].keys()
@@ -191,7 +199,9 @@ def localization(root, pilot, replay):
                 and abs(roc_auc_score(gt.ravel(), scores.ravel()) - metrics["auroc_p"]) < 1e-10,
                 d,
             )
-            by_label = {label: pixel_ap(gt[labels == label], scores[labels == label]) for label in CLASSES}
+            by_label = {
+                label: pixel_ap(gt[labels == label], scores[labels == label]) for label in CLASSES
+            }
             require(all(abs(by_label[k] - metrics["class_ap"][k]) < 1e-10 for k in CLASSES), d)
             records.append(
                 dict(
@@ -207,11 +217,19 @@ def localization(root, pilot, replay):
             )
             print("verified", s, seed, "AP", round(ap * 100, 3), "max score difference", err, flush=True)
     summary = []
-    for s in SCALES:
+    for s in plan["scales"]:
         subset = [r for r in records if r["cfg"] == s]
         for field in ["ap_p", "auroc_p", "f1_p", "pro", "auroc_i", "small_ap", "large_ap", *CLASSES]:
             v = [r[field] for r in subset]
-            summary.append(dict(cfg=s, metric=field, mean=mean(v), sample_sd=stdev(v), n=len(v)))
+            summary.append(
+                dict(
+                    cfg=s,
+                    metric=field,
+                    mean=mean(v),
+                    sample_sd=stdev(v) if len(v) > 1 else None,
+                    n=len(v),
+                )
+            )
     write_csv(root / "localization.csv", records)
     write_csv(root / "localization_summary.csv", summary)
     result = dict(

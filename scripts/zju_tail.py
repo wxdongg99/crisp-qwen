@@ -1,12 +1,12 @@
 """Qwen 2.1 last-two-block adaptation and target-only spatial conditioning."""
 
-from contextlib import contextmanager
 import math
+from contextlib import contextmanager
 
 import torch
 from safetensors.torch import load_file, save_file
 
-from zju_lfp import digest
+from zju_common import digest
 
 PROMPT = "a photo of sks defect"
 FIRST = 30

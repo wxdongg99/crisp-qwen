@@ -3,5 +3,5 @@
   "parent": "protocol.json",
   "variant": "gate",
   "rule": "if at least half of the unedited base pixels have mean RGB intensity below 12/255, use the matched LDM candidate; otherwise use Qwen LoRA. No output score or label is used for routing.",
-  "budget": "same 240 updates and three seeds"
+  "budget": "Use the detector schedule and seeds in protocol.json"
 }

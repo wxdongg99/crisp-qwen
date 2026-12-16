@@ -1,0 +1,182 @@
+"""Shared detector cohorts, initialization and evaluation utilities."""
+
+import json
+from collections import Counter
+
+import numpy as np
+import torch
+from PIL import Image
+from scipy.ndimage import distance_transform_edt
+from sklearn.metrics import average_precision_score, roc_auc_score
+from torch import nn
+
+from zju_common import digest as sha
+from zju_common import hash_bytes as pixel_hash
+from zju_common import require
+from zju_protocol import CLASSES, HOLDOUT, REAL_IDS, RENDER_SEEDS, SPLITS, TRAIN
+
+PRIMARY = ("real", "ldm", "qwen", "lora", "tokens", "mix")
+PROTOCOLS = {
+    "gate": "gate",
+    "real_ldm": "supplement",
+    "real_lora": "supplement",
+    "local_ldm": "blend",
+    "local_lora": "blend",
+    "size_gate": "size",
+}
+
+
+def rgb(path):
+    with Image.open(path) as im:
+        assert im.size == (256, 256)
+        return np.asarray(im.convert("RGB"))
+
+
+def mask(path):
+    return np.asarray(Image.open(path).convert("L")) > 0
+
+
+def local_edit(generated, base, region):
+    # A smooth margin avoids pasting a binary mask edge into the training image.
+    distance = distance_transform_edt(~region)
+    weight = (0.5 + 0.5 * np.cos(np.pi * np.minimum(distance / 8.0, 1.0)))[..., None]
+    return np.rint(generated * weight + base * (1 - weight)).astype(np.uint8)
+
+
+def training_data(root, mode):
+    d = root / "probe"
+    support = json.loads((d / "manifest.json").read_text())
+    assert len(support) == TRAIN
+    material, clean, labels, records = [], [], [], []
+    sources = {
+        "ldm": "ldm_control",
+        "qwen": "qwen_control",
+        "lora": "qwen_control",
+        "tokens": "ti_control",
+    }
+    for idx, r in enumerate(support):
+        key = r["key"]
+        assert REAL_IDS[key] == "train" and r["split"] == "support"
+        m = mask(d / f"pairs/{key}/mask.png")
+        b = rgb(d / f"pairs/{key}/base.png")
+        assert pixel_hash(b) == r["base_sha256"] and pixel_hash(m) == r["mask_sha256"]
+        for rep, seed in enumerate(RENDER_SEEDS):
+            source = mode if mode != "mix" else (("ldm", "lora")[(idx + rep) % 2])
+            if mode == "size_gate":
+                source = "ldm" if m.mean() > 0.2 else "lora"
+            if mode == "gate":
+                source = "ldm" if (b.mean(2) < 12).mean() >= 0.5 else "lora"
+            if mode in ("real_ldm", "real_lora"):
+                source = "real" if (idx + rep) % 2 == 0 else mode[5:]
+            if mode in ("local_ldm", "local_lora"):
+                source = mode[6:]
+            path = (
+                root / f"data/pairs/{key}/target.png"
+                if source == "real"
+                else d / sources[source] / source / str(seed) / (key + ".png")
+            )
+            mat = rgb(path)
+            if mode in ("local_ldm", "local_lora"):
+                mat = local_edit(mat, b, m)
+            material.append(mat)
+            clean.append(b)
+            labels.append(m)
+            records.append(
+                dict(
+                    key=key,
+                    source=source,
+                    render_seed=seed if source != "real" else None,
+                    file_sha256=sha(path),
+                    image_sha=pixel_hash(mat),
+                    base_sha=pixel_hash(b),
+                    label_sha=pixel_hash(m),
+                )
+            )
+    return material, clean, labels, records
+
+
+def test_data(root):
+    anomalous = [
+        r for r in json.loads((root / "data/manifest.json").read_text()) if r["split"] == "holdout"
+    ]
+    normal = json.loads((root / "probe/test_normal.json").read_text())
+    require(len(anomalous) == len(normal) == HOLDOUT, "Incorrect test size")
+    require(
+        {r["key"] for r in anomalous} == {k for k, v in REAL_IDS.items() if v == "holdout"},
+        "Incorrect held-out IDs",
+    )
+    for group in (anomalous, normal):
+        require(
+            Counter(r["label"] for r in group) == {k: len(SPLITS["holdout"]) for k in CLASSES},
+            "Unbalanced test labels",
+        )
+    imgs = []
+    gt = []
+    classes = []
+    for r in anomalous:
+        d = root / "data/pairs" / r["key"]
+        image = rgb(d / "target.png")
+        m = mask(d / "mask.png")
+        assert r["rgb_sha256"] == pixel_hash(image) and r["mask_sha256"] == pixel_hash(m)
+        imgs.append(image)
+        gt.append(m)
+        classes.append(r["label"])
+    for r in normal:
+        image = rgb(root / "probe/test_normal" / (r["base_id"] + ".png"))
+        assert r["base_sha256"] == pixel_hash(image) and r["origin"] == "normal/test"
+        imgs.append(image)
+        gt.append(np.zeros((256, 256), bool))
+        classes.append(r["label"])
+    return imgs, np.stack(gt), np.array(classes)
+
+
+def init(module):
+    if isinstance(module, nn.Conv2d):
+        nn.init.normal_(module.weight, 0, 0.02)
+    if isinstance(module, nn.BatchNorm2d):
+        nn.init.normal_(module.weight, 1, 0.02)
+        nn.init.zeros_(module.bias)
+
+
+def tensor(imgs):
+    return torch.from_numpy(np.stack(imgs)).permute(0, 3, 1, 2).contiguous().cuda().float() / 255.0
+
+
+@torch.no_grad()
+def evaluate(model, images, gt, classes, out):
+    from unet_utils.au_pro_util import calculate_au_pro
+
+    model.eval()
+    test = tensor(images)
+    probs = torch.cat([model(x).softmax(dim=1)[:, 1:] for x in test.split(4)])
+    image_pred = nn.functional.avg_pool2d(probs, 21, stride=1, padding=10).amax((1, 2, 3)).cpu().numpy()
+    scores = probs[:, 0].cpu().numpy()
+    assert np.isfinite(scores).all()
+    np.save(out / "scores.npy", scores)
+    y = gt.ravel()
+    s = scores.ravel()
+    f1 = []
+    for threshold in np.arange(0.0, 1.001, 0.05):
+        pred = s > threshold
+        f1.append(float(2 * (pred & y).sum() / max(1, pred.sum() + y.sum())))
+    return dict(
+        auroc_p=float(roc_auc_score(y, s)),
+        ap_p=float(average_precision_score(y, s)),
+        f1_p=max(f1),
+        pro=float(calculate_au_pro(list(gt), list(scores))[0]),
+        auroc_i=float(roc_auc_score(gt.any((1, 2)), image_pred)),
+        class_ap={
+            c: float(average_precision_score(gt[classes == c].ravel(), scores[classes == c].ravel()))
+            for c in sorted(set(classes))
+        },
+    )
+
+
+def check_test(hashes, gt):
+    require(
+        len(hashes) == len(set(hashes)) == 2 * HOLDOUT
+        and gt.shape == (len(hashes), 256, 256)
+        and gt[:HOLDOUT].any((1, 2)).all()
+        and not gt[HOLDOUT:].any(),
+        "Invalid localization cohort",
+    )

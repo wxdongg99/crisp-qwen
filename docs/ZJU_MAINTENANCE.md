@@ -1,0 +1,60 @@
+# ZJU 实验配置和回归检查
+
+## 把分类训练改成 20 轮
+
+在新实验的 [zju_classification.json](../configs/zju_classification.json) 中只改 `epochs`，然后按[分类步骤](ZJU_CLASSIFICATION.md)准备输入。也可以先把模板复制到一个新的分类目录，单独改该目录的 `protocol.json`。生成缓存后该协议的 SHA-256 会写入清单，修改旧实验的协议会导致断点和输入核验失败。分类器默认仍为 40 轮。
+
+|输入行数|重复次数|批大小|轮数|每轮更新|总更新|完成多少轮后衰减|
+|---:|---:|---:|---:|---:|---:|---|
+|2,000|5|8|40|1,250|50,000|32、36|
+|2,000|5|8|20|1,250|25,000|16、18|
+
+- 分类训练的输入行数来自核验过的生成清单。每轮步数为行数乘以重复次数再除以批大小。每个方法必须使用相同的行数，类别连续且均衡。最后一轮一定存盘，支持不整除保存间隔的训练轮数。
+- 定位训练的每个正样本与一张正常图组成一对，每轮步数为正样本数除以半个批大小。批大小需为偶数，两个任务都拒绝不能整除的批次。
+- 新模板中的 `lr_drop_fractions` 乘以轮数后向下取整、去重并去掉 0。旧协议继续使用原来的绝对里程碑，旧文件中已保存的更新计数必须与推导值一致。模板改动不会重写旧协议。
+- 训练、恢复和回放都依赖同一份协议。已有分类输入可在仓库根目录用下面的命令查看实际训练预算。
+
+```bash
+PYTHONPATH=scripts "$LPY" - "$CL" <<'PY'
+import sys
+from pathlib import Path
+from zju_protocol import classifier_run
+p = classifier_run(Path(sys.argv[1]))
+print({k: p[k] for k in ("input_rows", "epochs", "steps_per_epoch", "steps", "milestones")})
+PY
+```
+
+## 文件分工
+
+|维护点|位置|
+|---|---|
+|读 JSON、流式 SHA-256、原子保存、CSV、确定性设置、像素 AP|[zju_common.py](../scripts/zju_common.py)|
+|真实样本编号、训练与验证划分、步数、学习率和定位采样|[zju_protocol.py](../scripts/zju_protocol.py)|
+|分类输入、分组、标签、测试批次与指标|[zju_cls_data.py](../scripts/zju_cls_data.py)|
+|定位输入、网络初始化、真实测试图、定位指标|[zju_loc_data.py](../scripts/zju_loc_data.py)|
+|批量图像编辑、文本向量、变化指标|[zju_edit.py](../scripts/zju_edit.py)、[zju_tokens.py](../scripts/zju_tokens.py)、[zju_edit_metrics.py](../scripts/zju_edit_metrics.py)|
+|各布种掩膜数、生成参数、定位训练预算|[zju_cfg345.json](../configs/zju_cfg345.json)|
+|早期定位对照的训练预算|[pilot protocol](../configs/zju_pilot/protocol.json)|
+|LoRA 与 DiT 的保存节点、验证时间索引、Muon 回放节点|[zju_lfp_8k.json](../configs/zju_lfp_8k.json) 的 `schedule`|
+|历史分析源码与恢复|[归档说明](../analysis/README.md)|
+
+当前代码仍沿用 256 × 256 图像、四个布种和固定的真实样本划分。改动掩膜数或 CFG 需要重建对应输入和预览，复用同编号基准时要保留第一档 CFG 的同条件参考。为减少手抄参数，全量渲染可传 `--protocol "$F/protocol.json"`。定位协议的生成步数和训练轮数互相独立。
+
+## 环境和校验
+
+[requirements.txt](../requirements.txt) 将 diffusers 固定到与[第三方源码](../third_party/diffusers/UPSTREAM.md)匹配的提交。Qwen 训练环境用 Python 3.11。升级时同步核对固定版本、内置官方示例来源和 Qwen 的私有接口，重跑 [DiT 的等比例 CFG 对照](ZJU_DIT.md) 与训练前向校验。CRISP 的训练、分类和定位仍在独立环境中运行。
+
+```bash
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$PY" -m unittest discover -s tests
+python analysis/restore.py
+```
+
+2026-12-16 在本机做了以下回归。回放写到独立目录，原始实验文件保持不变。
+
+|项目|核验结果|
+|---|---|
+|历史 40 轮分类，4 方法 × 5 种子|GPU logits 最大差值 0，CPU 与 GPU 的 2 处标签差异与原记录一致。5 份 CSV 与核验 JSON 逐字节一致|
+|新 20 轮分类，CFG 3、seed 0|2,000 张输入，25,000 次更新，GPU logits 最大差值 0，CPU 和 GPU 标签一致。仅用于回归|
+|全量定位，3 档 CFG × 3 种子|最终模型预测最大差值 0，汇总文件一致。6,000 张图的编辑诊断明细与汇总一致|
+|早期定位、LFP 和 DiT|早期 36 个定位器的结果、LFP 两组 8k 验证表、DiT 画廊及明细与原件一致|
+|历史分析|52 个文件在空目录恢复并逐个核验哈希。抽测分类基准，CUDA Graph 和 eager 参数差、续训差值均为 0|

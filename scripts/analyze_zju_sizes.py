@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from verify_zju_pilot import pixel_ap
-from zju_localization_probe import test_data
+from zju_common import pixel_ap
+from zju_loc_data import test_data
 
 
 def analyze(root):

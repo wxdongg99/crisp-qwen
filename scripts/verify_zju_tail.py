@@ -9,13 +9,9 @@ import torch
 from diffusers import QwenImage21Transformer2DModel
 from safetensors.torch import load_file
 
+from zju_common import digest, read
 from zju_flow import METRICS, FlowInputs, FlowStep, validate_flow
-from zju_lfp import digest
 from zju_tail import FIRST, WEIGHTS, add_coverage, configure_tail, load_tail
-
-
-def read(path):
-    return json.loads(path.read_text())
 
 
 @torch.no_grad()

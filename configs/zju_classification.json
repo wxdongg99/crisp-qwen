@@ -1,23 +1,39 @@
 {
   "question": "Do the complete AdamW 2k CFG 3, 4 and 5 sets transfer to the ZJU fabric classifier?",
-  "methods": ["cfg-3","cfg-4","cfg-5","base"],
-  "classes": ["pattern16","pattern17","pattern18","pattern19"],
+  "methods": [
+    "cfg-3",
+    "cfg-4",
+    "cfg-5",
+    "base"
+  ],
+  "classes": [
+    "pattern16",
+    "pattern17",
+    "pattern18",
+    "pattern19"
+  ],
   "primary": "Final epoch top-1 on real anomalous 010..018 per pattern, 36 images. Report mean and sample standard deviation over matched seeds.",
   "secondary": "Macro F1, per-pattern recall, confusion counts. Also report fixed final on legacy 007..018 (48, includes 12 generator validation images).",
-  "controls": "Train with only the unedited normal bases mapped to the same 2000 slots and class labels. Test all models on 36 separate normal/test images and the 36 primary images with GT regions replaced by interpolation. These are diagnostic only.",
+  "controls": "Train with only the unedited normal bases mapped to the same generated slots and class labels. Test all models on 36 separate normal/test images and the 36 primary images with GT regions replaced by interpolation. These are diagnostic only.",
   "classifier": "ImageNet ResNet34, replace fc with 4 outputs, full fine-tuning, raw 256px RGB/255, no extra normalization or augmentation.",
   "weights_sha256": "b627a593bcbe140c234610266fe4f8ae95ea42fc881d091c9b6052e6b1d0590f",
-  "seeds": [0,1,7,19,42],
-  "input_rows": 2000,
+  "seeds": [
+    0,
+    1,
+    7,
+    19,
+    42
+  ],
   "repeat": 5,
   "epochs": 40,
   "batch_size": 8,
-  "steps_per_epoch": 1250,
   "optimizer": "Adam",
   "weight_decay": 0,
   "lr": 0.0001,
-  "milestones": [32,36],
   "gamma": 0.2,
-  "steps": 50000,
-  "selection": "final only. No test use in training, model selection or early stopping."
+  "selection": "final only. No test use in training, model selection or early stopping.",
+  "lr_drop_fractions": [
+    0.8,
+    0.9
+  ]
 }
