@@ -12,6 +12,7 @@ from PIL import Image
 from zju_common import digest, save_features
 from zju_pairs import mark
 from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS
+from zju_vae import add_vae, pipeline, resolve_vae
 
 
 @torch.no_grad()
@@ -24,10 +25,10 @@ def build(args):
         raise ValueError("Views changed")
     if args.output.exists():
         raise FileExistsError(args.output)
-    p = QwenImage21Pipeline.from_pretrained(
-        args.model, transformer=None, torch_dtype=torch.bfloat16, local_files_only=True
-    )
-    p.text_encoder.to("cuda:1").eval()
+    vae = resolve_vae(args.model, args.vae)
+    p = pipeline(QwenImage21Pipeline, args.model, vae, torch.bfloat16, transformer=None)
+    text_device = "cuda:1" if torch.cuda.device_count() > 1 else "cuda:0"
+    p.text_encoder.to(text_device).requires_grad_(False).eval()
     p.vae.to("cuda:0").eval()
     mean = torch.tensor(p.vae.config.latents_mean, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
     inv = 1 / torch.tensor(p.vae.config.latents_std, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
@@ -61,7 +62,7 @@ def build(args):
         targets.append(encode([im.convert("RGBA") for im in imgs], True))
         refs.append(encode(guides, False))
         for r, guide in zip(rows[j : j + 4], guides):
-            e, a, b = p.encode_prompt(r["caption"], image=[guide], device="cuda:1")
+            e, a, b = p.encode_prompt(r["caption"], image=[guide], device=text_device)
             if a is not None or int(b.sum()) != GUIDE_SLOTS:
                 raise ValueError("Unexpected prompt padding or condition size")
             if pad is None:
@@ -78,12 +79,21 @@ def build(args):
         mask=coverage,
         img_mask=torch.cat([pad, pad.new_ones((1, GUIDE_SLOTS))], 1),
     )
-    save_features(args.output, bank, dict(views_sha=digest(src / "views.json"), model=str(args.model)))
+    save_features(
+        args.output,
+        bank,
+        dict(
+            views_sha=digest(src / "views.json"),
+            model=str(args.model),
+            vae=json.dumps(vae.identity, sort_keys=True),
+        ),
+    )
     print("cache", digest(args.output))
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    add_vae(p)
     p.add_argument("--inputs", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--model", default="models/Qwen-Image-2.1")

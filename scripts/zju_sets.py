@@ -15,7 +15,7 @@ from zju_common import atomic_json, digest, hash_bytes, read, require, staged_di
 from zju_maskbank import validate_rotation, validate_source
 from zju_pairs import fingerprint
 from zju_protocol import CLASSES, DEFAULT_BANK, IMAGE_SIZE, bank_plan
-from zju_run import verified_records
+from zju_run import render_kind, verified_records
 
 
 def setting_name(setting):
@@ -199,7 +199,7 @@ def build(
     ldm=None,
     ori_index=None,
     protocol=DEFAULT_BANK,
-    base_policy="source",
+    base_policy="standard",
 ):
     require(base_policy in ("source", "standard"), "Invalid negative policy")
     name = dest.name
@@ -215,9 +215,9 @@ def build(
         require(setting and ori_index is None, "Provide a guidance directory such as cfg-3-1")
         spec = read(render[0] / "launch.json")
         source = dict(
-            kind=(
-                "tail" if isinstance(spec["scales"], dict) else "tokens" if spec.get("tokens") else "lora"
-            ),
+            kind=render_kind(spec)[0],
+            guidance=render_kind(spec)[1],
+            vae=spec.get("vae", {"kind": "original"}),
             setting=setting,
             runs=[
                 dict(
@@ -285,7 +285,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--base-policy",
         choices=("source", "standard"),
-        default="source",
-        help="Verify source originals before optionally using the canonical negatives",
+        default="standard",
+        help="Verify source originals and use canonical negatives by default",
     )
     build(**vars(parser.parse_args()))

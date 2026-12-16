@@ -13,6 +13,15 @@ def identify(root, kind, identity, legacy=None, resume=False):
     """Preserve old receipts. Validate the frozen identity before adopting a legacy run."""
     path = root / "run.json"
     spec = dict(version=1, kind=kind, identity=identity)
+    if kind == "render" and "adapter_kind" in identity:
+        spec.update(
+            version=2,
+            adapter=identity["adapter_kind"],
+            guidance=identity["guidance"],
+            vae=identity["vae"],
+        )
+    if kind == "train" and "vae" in identity:
+        spec.update(version=2, adapter=identity["tune"], vae=identity["vae"])
     if legacy:
         old = root / legacy
         if resume:
@@ -113,6 +122,15 @@ class ImageRun:
             os.fsync(f.fileno())
         self.done.add(rel)
 
+    def parity(self, target, diff):
+        path = self.root / "parity.json"
+        parity = dict(max_abs=diff, steps=2, scale=3)
+        if target is not None:
+            checked = read(path).get("targets", {}) if path.exists() else {}
+            checked[target] = diff
+            parity.update(targets=checked, max_abs=max(checked.values()))
+        atomic_json(path, parity)
+
     def finish(self):
         require(self.done == self.expected.keys(), "Missing render slots")
         atomic_json(
@@ -122,7 +140,9 @@ class ImageRun:
 
 def image_path(row):
     key = row["key"]
-    if "mode" in row:
+    if "setting" in row:
+        part = Path(row["setting"])
+    elif "mode" in row:
         part = Path(row["mode"]) / str(row["seed"])
     else:
         part = Path(row["cfg"] if "cfg" in row else f"cfg-{row['scale']:g}")
@@ -133,18 +153,43 @@ def image_path(row):
     return part / (key + ".png")
 
 
+def render_kind(spec):
+    """Only v1 receipts use structural type inference."""
+    if "adapter_kind" in spec:
+        require(spec["guidance"] in ("global", "regional"), "Unsupported guidance")
+        return spec["adapter_kind"], spec["guidance"]
+    if isinstance(spec["scales"], dict):
+        return "tail", "regional"
+    return ("tokens" if spec.get("tokens") else "lora"), "global"
+
+
 def verified_records(root, spec, by_key):
     """Validate paired inputs, sampler calls, routing, ledger coverage and PNG bytes."""
     ledger = root / "records.jsonl"
+    if "adapter_kind" in spec:
+        header = read(root / "run.json")
+        require(
+            header["adapter"] == spec["adapter_kind"]
+            and header["guidance"] == spec["guidance"]
+            and header["vae"] == spec["vae"],
+            "Inconsistent typed render metadata",
+        )
+        require(
+            read(root / "result.json")["count"] == len(spec["keys"]) * len(spec["scales"]),
+            "Incomplete render",
+        )
     if (root / "run.json").is_file():
         header = read(root / "run.json")
         require(
-            header["version"] == 1 and header["kind"] == "render" and header["identity"] == spec,
+            header["version"] == (2 if "adapter_kind" in spec else 1)
+            and header["kind"] == "render"
+            and header["identity"] == spec,
             "Incompatible render header",
         )
     if (root / "result.json").exists():
         require(read(root / "result.json")["records_sha"] == digest(ledger), "Changed render ledger")
-    regional = isinstance(spec["scales"], dict)
+    _, guidance = render_kind(spec)
+    regional = guidance == "regional"
     settings = set(spec["scales"]) if regional else {f"cfg-{s:g}" for s in spec["scales"]}
     expected = {(k, s) for k in spec["keys"] for s in settings}
     require(len(expected) == len(spec["keys"]) * len(spec["scales"]) > 0, "Invalid launch slots")
@@ -153,6 +198,11 @@ def verified_records(root, spec, by_key):
         require(parity["max_abs"] == 0, "Regional sampler mismatch")
     for line in ledger.read_text().splitlines():
         rec = json.loads(line)
+        if "adapter_kind" in spec:
+            require(
+                rec.get("setting") == (rec["cfg"] if regional else f"cfg-{rec['scale']:g}"),
+                "Setting mismatch",
+            )
         key, rel = rec["key"], image_path(rec)
         slot = key, rel.parent.name
         require(slot in expected and key in by_key, f"Duplicate or unexpected slot {slot}")
@@ -168,7 +218,7 @@ def verified_records(root, spec, by_key):
         if "routes" in spec:
             target = row["label"]
             require(
-                parity["targets"].get(target) == 0
+                (not regional or parity["targets"].get(target) == 0)
                 and rec["pattern"] == target
                 and rec["weight_sha"] == spec["routes"][target]["weight_sha"],
                 "Wrong pattern route",

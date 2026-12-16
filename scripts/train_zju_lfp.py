@@ -4,6 +4,7 @@ import argparse
 import math
 import os
 import time
+import uuid
 from pathlib import Path
 
 import torch
@@ -19,6 +20,7 @@ from zju_pattern import schedule_sha, training_schedule
 from zju_protocol import CLASSES, LATENT_CHANNELS, TARGET_TOKENS, VALIDATION
 from zju_run import identify, restore, snapshot
 from zju_tail import adamw_parameters
+from zju_vae import add_vae, resolve_vae
 
 
 def run(a):
@@ -59,7 +61,9 @@ def train(a, out, adapter):
     rows = views["rows"]
     n = validate_views(rows, views["views"])
     features = root / "features.safetensors"
+    vae = resolve_vae(a.model, a.vae)
     with safe_open(features, framework="pt") as f:
+        vae.check_cache(f.metadata())
         if f.metadata()["views_sha"] != digest(viewpath) or f.metadata()["model"] != a.model:
             raise ValueError("Cache and source mismatch")
         caption = f.metadata().get("prompt")
@@ -101,9 +105,13 @@ def train(a, out, adapter):
         noise="torch.cuda.Generator seed=10000000*seed+zero_based_step",
         validation_indices=FLOW["validation_indices"],
         torch_version=str(torch.__version__),
-        eager=a.eager,
+        eager=adapter.eager,
     )
     config.update(settings)
+    if adapter.base is not None:
+        config["run_id"] = read(out / "config.json")["run_id"] if a.resume else uuid.uuid4().hex
+    if not a.resume or "vae" in read(out / "config.json"):
+        config.update(vae=vae.identity, tune=a.tune)
     if a.optimizer == "muon":
         config["muon"] = {
             k: opt.defaults[k] for k in ("momentum", "nesterov", "ns_steps", "adjust_lr_fn")
@@ -168,6 +176,7 @@ def train(a, out, adapter):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    add_vae(p)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--name", help="Run folder, defaults to the pattern for per-class runs")
     p.add_argument("--model", default="models/Qwen-Image-2.1")

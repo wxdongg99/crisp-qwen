@@ -54,6 +54,13 @@ def compare(a):
     with patch.object(zju_render, "decode", both):
         render_zju_tail.run(
             SimpleNamespace(
+                vae="original",
+                model="models/Qwen-Image-2.1",
+                tokens=None,
+                checkpoint=None,
+                limit=None,
+                scales=None,
+                negative="",
                 pattern_root=a.patterns / "inference",
                 pattern_step=2000,
                 bank=a.patterns / "bank.npz",
@@ -69,7 +76,12 @@ def compare(a):
                 protocol=None,
             )
         )
-    require(read(dest / "launch.json") == read(reference / "launch.json"), "Protocol changed")
+    launch = read(dest / "launch.json")
+    require(
+        launch["vae"]["kind"] == "original"
+        and all(launch[k] == v for k, v in read(reference / "launch.json").items()),
+        "Protocol changed",
+    )
     rows = [json.loads(line) for line in (dest / "records.jsonl").read_text().splitlines()]
     require(len(rows) == len(residuals) == len(original) == 32, "Incomplete latent capture")
     out = a.root / "fixed" / cfg

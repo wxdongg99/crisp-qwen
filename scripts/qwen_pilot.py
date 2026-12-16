@@ -1,12 +1,16 @@
 """Preserve the original paired-seed pilot layout with the shared renderer."""
 
 import argparse
+import hashlib
 from pathlib import Path
 
+from PIL import Image
+
 from zju_common import digest, read
-from zju_protocol import PILOT_RENDER_STEPS, RENDER_SEEDS
-from zju_render import pilot_batches, render
+from zju_protocol import GUIDE_SLOTS, PILOT_RENDER_STEPS, RENDER_SEEDS
+from zju_render import Batch, RenderSpec, render
 from zju_run import identify
+from zju_vae import add_vae, resolve_vae
 
 
 def modes_for(tokens, only_lora):
@@ -41,8 +45,37 @@ def check_launch(args):
     identify(args.dest, "render", spec, "launch.json", args.resume)
 
 
+def condition(data, row):
+    name = "guide.png" if row["split"] == "val" else "base_guide.png"
+    with Image.open(data / "pairs" / row["key"] / name) as f:
+        return f.convert("RGBA")
+
+
+def pilot_batches(data, rows, seeds, modes, steps):
+    for mode in modes:
+        for i, row in enumerate(rows):
+            sha = hashlib.sha256(condition(data, row).tobytes()).hexdigest()
+            records = [
+                dict(
+                    mode=mode,
+                    setting=f"{mode}/{seed}",
+                    key=row["key"],
+                    split=row["split"],
+                    seed=seed,
+                    actual_seed=seed * 1000 + i,
+                    steps=steps,
+                    slots=GUIDE_SLOTS,
+                    prompt=row["caption"],
+                    condition_sha=sha,
+                )
+                for seed in seeds
+            ]
+            yield Batch(mode, [row], [(1.0, records)])
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    add_vae(p)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--dest", type=Path, required=True)
@@ -57,13 +90,20 @@ def main():
     modes = modes_for(a.tokens, a.only_lora)
     manifest = read(a.data / "manifest.json")
     rows = [r for split in ("val", "holdout", "support") for r in manifest if r["split"] == split]
-    render(
-        a,
-        launch_spec(a),
-        pilot_batches(a.data, rows, a.seeds, modes, a.steps),
+    info = launch_spec(a)
+    spec = RenderSpec(
+        a.data,
+        a.dest,
         a.model,
-        lambda row: (row["caption"],),
+        resolve_vae(a.model, a.vae),
+        info["method"],
+        "global",
+        a.steps,
+        resume=a.resume,
+        weights=a.tokens or a.adapter,
+        guide=condition,
     )
+    render(spec, info, pilot_batches(a.data, rows, a.seeds, modes, a.steps))
 
 
 if __name__ == "__main__":

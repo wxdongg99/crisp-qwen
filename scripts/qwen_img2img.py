@@ -12,11 +12,17 @@ import torch
 from diffusers import QwenImage21Pipeline
 from diffusers.utils import load_image
 
+from zju_vae import add_vae, pipeline, resolve_vae
+
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", default="models/Qwen-Image-2.1",
-                   help="Local model directory or locally cached model ID.")
+    add_vae(p)
+    p.add_argument(
+        "--model",
+        default="models/Qwen-Image-2.1",
+        help="Local model directory or locally cached model ID.",
+    )
     p.add_argument("--image", required=True, help="Input image for editing.")
     p.add_argument("--prompt", required=True, help="Editing instruction.")
     p.add_argument("--negative-prompt", default=None)
@@ -27,19 +33,24 @@ def parse_args():
     p.add_argument("--width", type=int, default=None)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16", "float32"])
-    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu",
-                   choices=["cuda", "cpu"])
-    p.add_argument("--output-resolution", type=int, default=1024,
-                   help="Qwen-Image-2.1 image-editing output resolution.")
+    p.add_argument(
+        "--device", default="cuda" if torch.cuda.is_available() else "cpu", choices=["cuda", "cpu"]
+    )
+    p.add_argument(
+        "--output-resolution",
+        type=int,
+        default=1024,
+        help="Qwen-Image-2.1 image-editing output resolution.",
+    )
     p.add_argument("--cpu-offload", action="store_true")
     return p.parse_args()
 
 
 def main():
     args = parse_args()
-    dtype = {"bfloat16": torch.bfloat16, "float16": torch.float16,
-             "float32": torch.float32}[args.dtype]
-    pipe = QwenImage21Pipeline.from_pretrained(args.model, torch_dtype=dtype, local_files_only=True)
+    dtype = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}[args.dtype]
+    vae = resolve_vae(args.model, args.vae)
+    pipe = pipeline(QwenImage21Pipeline, args.model, vae, dtype)
     if args.device == "cpu":
         pipe.to("cpu")
     elif args.cpu_offload:

@@ -42,6 +42,7 @@ def resolve_routes(root, step=None):
         "spatial",
         "views_sha",
         "cache_sha",
+        "vae",
         "storage",
     ):
         require(all(c.get(key) == first.get(key) for c in configs.values()), f"Incompatible {key}")

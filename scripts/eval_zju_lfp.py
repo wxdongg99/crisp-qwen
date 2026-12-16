@@ -82,6 +82,8 @@ def generate(a, sub, folder, ckpt, weights):
             "--adapter",
             ckpt,
             "--only-lora",
+            "--vae",
+            read(ckpt.parent / "config.json").get("vae", {}).get("kind", "original"),
             "--dest",
             dest,
             "--model",

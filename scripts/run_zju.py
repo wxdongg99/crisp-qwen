@@ -9,6 +9,7 @@ from PIL import Image
 from zju_common import guidance_kwargs
 from zju_pairs import CLASSES, mark, prompt_for
 from zju_protocol import bank_plan
+from zju_vae import add_vae, pipeline, resolve_vae
 
 
 def prepare_condition(image, mask=None):
@@ -24,6 +25,7 @@ def prepare_condition(image, mask=None):
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
+    add_vae(p)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
     p.add_argument("--image", required=True)
     p.add_argument("--mask", help="Opaque magenta region, white denotes the edit area")
@@ -60,9 +62,8 @@ def main():
     cfg = guidance_kwargs(args.true_cfg_scale, args.negative_prompt)
     image = prepare_condition(load_image(args.image), Image.open(args.mask) if args.mask else None)
     prompt = args.prompt or prompt_for(args.label)
-    pipe = QwenImage21Pipeline.from_pretrained(
-        args.model, torch_dtype=getattr(torch, args.dtype), local_files_only=True
-    )
+    vae = resolve_vae(args.model, args.vae)
+    pipe = pipeline(QwenImage21Pipeline, args.model, vae, getattr(torch, args.dtype))
     if args.adapter:
         pipe.load_lora_weights(str(args.adapter), local_files_only=True)
     if args.tokens:

@@ -12,6 +12,7 @@ import torch
 
 from zju_common import atomic_json
 from zju_protocol import SIZE
+from zju_vae import add_vae, resolve_vae
 
 TRAINER = (
     Path(__file__).resolve().parents[1]
@@ -51,6 +52,7 @@ def route_encoder(trainer, text_device):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    add_vae(p)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
     p.add_argument("--pairs", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
@@ -68,6 +70,11 @@ def main():
     tr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tr)
     route_encoder(tr, torch.device(a.text_device))
+    vae = resolve_vae(a.model, a.vae)
+    # Replace the trainer module's local loader only, never the global Diffusers class.
+    from types import SimpleNamespace
+
+    tr.AutoencoderKLQwenImage21 = SimpleNamespace(from_pretrained=lambda *args, **kwargs: vae.load())
     opts = [
         "--pretrained_model_name_or_path",
         str(a.model),
@@ -118,6 +125,7 @@ def main():
     tr.args = tr.parse_args(opts)
     a.out.mkdir(parents=True, exist_ok=False)
     metadata = {
+        "vae": vae.identity,
         "args": opts,
         "text_device": a.text_device,
         "torch": torch.__version__,

@@ -21,6 +21,7 @@ from torch import nn
 from zju_pairs import CLASSES
 from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
 from zju_tokens import FabricTokens
+from zju_vae import add_vae, pipeline, resolve_vae
 
 
 def pixel_tensor(im):
@@ -34,7 +35,8 @@ def train(a):
     a.out.mkdir(parents=True, exist_ok=False)
     torch.manual_seed(a.seed)
     rng = random.Random(a.seed)
-    pipe = QwenImage21Pipeline.from_pretrained(a.model, torch_dtype=torch.bfloat16, local_files_only=True)
+    vae = resolve_vae(a.model, a.vae)
+    pipe = pipeline(QwenImage21Pipeline, a.model, vae, torch.bfloat16)
     pipe.text_encoder.to("cuda:1").eval().requires_grad_(False)
     pipe.vae.to("cuda:0").eval().requires_grad_(False)
     pipe.transformer.to("cuda:0").eval().requires_grad_(False)
@@ -136,6 +138,7 @@ def train(a):
     updates = {k: float((v.detach() - tokens.initial).norm()) for k, v in tokens.bank.items()}
     assert all(x > 0 for x in updates.values())
     result = dict(
+        vae=vae.identity,
         steps=step,
         seed=a.seed,
         lr=a.lr,
@@ -152,6 +155,7 @@ def train(a):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    add_vae(p)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)

@@ -14,6 +14,7 @@ from zju_lfp import validate_views
 from zju_pairs import mark
 from zju_protocol import GUIDE_SLOTS
 from zju_tail import PROMPT
+from zju_vae import add_vae, resolve_vae
 
 
 def text_positions(pipe, guide, caption, pad):
@@ -41,6 +42,7 @@ def build(a):
 
     views = a.source / "inputs/views.json"
     arrays = views.with_suffix(".npz")
+    vae = resolve_vae(a.model, a.vae)
     old = a.source / "features.safetensors"
     cfg = json.loads(views.read_text())
     validate_views(cfg["rows"], cfg["views"])
@@ -51,6 +53,7 @@ def build(a):
     with safe_open(old, framework="pt") as f:
         if f.metadata()["views_sha"] != digest(views) or f.metadata()["model"] != a.model:
             raise ValueError("Source cache mismatch")
+        vae.check_cache(f.metadata())
         bank = {k: f.get_tensor(k) for k in ("target", "condition", "mask")}
     with np.load(arrays) as data:
         x, masks = data["target"], data["mask"]
@@ -79,7 +82,13 @@ def build(a):
     train = [r["split"] == "train" for r in cfg["rows"]]
     tokens = bank["prompt"][train][:, bank["text_positions"][0]].float()
     rms = tokens.square().mean(-1).sqrt()
-    meta = dict(views_sha=digest(views), model=a.model, prompt=PROMPT, source_sha=digest(old))
+    meta = dict(
+        views_sha=digest(views),
+        model=a.model,
+        prompt=PROMPT,
+        source_sha=digest(old),
+        vae=json.dumps(vae.identity, sort_keys=True),
+    )
     save_features(a.output, bank, meta)
     print(
         "cache",
@@ -95,6 +104,7 @@ def build(a):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    add_vae(p)
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
