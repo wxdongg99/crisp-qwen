@@ -8,7 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import mean
 
-from zju_common import digest, read
+from zju_common import digest, read, require
 from zju_common import write_csv as write_rows
 from zju_lfp import FLOW, snapshot_steps
 from zju_protocol import LATENT_CHANNELS, TARGET_TOKENS, TRAIN, VALIDATION
@@ -86,7 +86,7 @@ def compare(a):
         cfg = setup(a.adamw, a.muon, arm)
         keys = {r["key"] for r in read(a.muon / "inputs/views.json")["rows"] if r["split"] == "val"}
         slots = {(k, i) for k in keys for i in cfg["validation_indices"]}
-        assert len(slots) == 48
+        require(len(slots) == 48, "Unexpected validation slots")
         logs = [
             (root / arm / f"step-{a.through:05}/train.jsonl").read_text().splitlines()
             for root in (a.adamw, a.muon)
@@ -125,7 +125,7 @@ def replay(a):
     rows = read(a.muon / "inputs/views.json")["rows"]
     train = [i for i, r in enumerate(rows) if r["split"] == "train" and r["view"] == 0]
     val = [i for i, r in enumerate(rows) if r["split"] == "val"]
-    assert len(train) == TRAIN and len(val) == VALIDATION
+    require(len(train) == TRAIN and len(val) == VALIDATION, "Incorrect training or validation split")
     bank = load_file(a.muon / "features.safetensors")
     torch.use_deterministic_algorithms(True)
     torch.utils.deterministic.fill_uninitialized_memory = False
@@ -148,8 +148,14 @@ def replay(a):
             if digest(d / "state.pt") != read(d / "validation.json")["state_sha"]:
                 raise ValueError("Corrupt training state")
             state = torch.load(d / "state.pt", map_location="cpu", weights_only=True)
-            assert state["config"] == read(root / arm / "config.json") and state["step"] == step
-            assert state["config"]["optimizer"] == method and state["trainable"].keys() == params.keys()
+            require(
+                state["config"] == read(root / arm / "config.json") and state["step"] == step,
+                "Checkpoint configuration or step mismatch",
+            )
+            require(
+                state["config"]["optimizer"] == method and state["trainable"].keys() == params.keys(),
+                "Optimizer or weight keys changed",
+            )
             with torch.no_grad():
                 for k, p in params.items():
                     p.copy_(state["trainable"][k])
@@ -214,8 +220,6 @@ def replay(a):
 
 
 if __name__ == "__main__":
-    if not __debug__:
-        raise RuntimeError("Assertions required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adamw", type=Path, required=True)
     parser.add_argument("--muon", type=Path, required=True)

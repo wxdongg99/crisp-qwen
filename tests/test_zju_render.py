@@ -1,5 +1,10 @@
 """Exercise the real render loop, image ledger and recovery without GPU or downloads."""
 
+from tests import require_qwen
+
+require_qwen()
+
+
 import tempfile
 import unittest
 from dataclasses import replace

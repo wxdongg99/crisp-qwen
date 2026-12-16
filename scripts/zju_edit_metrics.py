@@ -2,20 +2,22 @@
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import maximum_filter
-from sklearn.metrics import average_precision_score
 
+from zju_common import require
 from zju_protocol import SIZE
 
 
 def pixels(p):
     with Image.open(p) as im:
         rgba = np.asarray(im.convert("RGBA")).astype("float32")
-    assert rgba.shape == (SIZE, SIZE, 4)
+    require(rgba.shape == (SIZE, SIZE, 4), "Incorrect image dimensions")
     return rgba[:, :, :3], rgba[:, :, 3]
 
 
 def diagnostics(image, alpha, src, mask, target=None):
+    from scipy.ndimage import maximum_filter
+    from sklearn.metrics import average_precision_score
+
     def gray(x):
         return x.mean(2)
 

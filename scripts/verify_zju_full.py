@@ -8,7 +8,6 @@ from statistics import mean, stdev
 import numpy as np
 import torch
 from PIL import Image
-from sklearn.metrics import roc_auc_score
 
 from zju_common import atomic_json, deterministic, digest, hash_bytes, pixel_ap, read, require, write_csv
 from zju_edit_metrics import diagnostics, pixels
@@ -82,6 +81,8 @@ def edit_scores(root, workers):
 
 
 def localization(root, pilot, replay):
+    from sklearn.metrics import roc_auc_score
+
     plan = bank_plan(root / "protocol.json")
     data_set = GeneratedSet.for_run(root, plan)
     rows = data_set.rows

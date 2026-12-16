@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from zju_common import require
 from zju_pairs import CLASSES, fingerprint, mark
 from zju_protocol import CONFIGS, HOLDOUT, IMAGE_SIZE, SPLITS, TRAIN
 
@@ -33,7 +34,7 @@ def build(data, raw, small, dest):
                 set(ids[split]) - exclude,
                 key=lambda x: hashlib.sha256(f"loc/23/{label}/{x}".encode()).hexdigest(),
             )[:count]
-            assert len(choices) == count
+            require(len(choices) == count, "Insufficient eligible backgrounds")
             for i, num in enumerate(choices):
                 x = (
                     Image.open(raw / f"Images/{num}.jpg")
@@ -41,7 +42,9 @@ def build(data, raw, small, dest):
                     .resize(IMAGE_SIZE, Image.Resampling.BICUBIC)
                 )
                 rec = dict(base_id=num, base_sha256=fingerprint(x), label=label, origin="normal/" + split)
-                assert rec["base_sha256"] not in seen and num not in exclude
+                require(
+                    rec["base_sha256"] not in seen and num not in exclude, "Duplicate or excluded normal"
+                )
                 seen.add(rec["base_sha256"])
                 exclude.add(num)
                 if split == "test":
@@ -61,7 +64,7 @@ def build(data, raw, small, dest):
                     split="support", key=r["key"], mask_sha256=r["mask_sha256"], caption=r["caption"]
                 )
                 support.append(rec)
-    assert len(support) == TRAIN and len(test_normal) == HOLDOUT
+    require(len(support) == TRAIN and len(test_normal) == HOLDOUT, "Wrong support or normal test count")
     (dest / "manifest.json").write_text(json.dumps(support, indent=2) + "\n")
     (dest / "test_normal.json").write_text(json.dumps(test_normal, indent=2) + "\n")
 

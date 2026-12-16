@@ -5,12 +5,16 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from zju_common import digest, require
+from zju_common import default_path, digest, require
 
 DEFAULT = "texture-fix"
 FIX_REPO = "texture-fix-vae-for-qwen-image-2.1"
 FIX_SHA = "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8"
 FILE = "diffusion_pytorch_model.safetensors"
+
+
+def default_model():
+    return default_path("models/Qwen-Image-2.1")
 
 
 def add_vae(parser):
@@ -51,7 +55,7 @@ def resolve_vae(model, kind=DEFAULT):
     path = (
         original
         if kind == "original"
-        else Path(os.environ.get("TEXTURE_FIX_VAE", Path("models") / FIX_REPO))
+        else Path(os.environ.get("TEXTURE_FIX_VAE", default_path("models/" + FIX_REPO)))
     )
     if not (path / FILE).is_file():
         raise FileNotFoundError(f"Missing {kind} VAE at {path}. See docs/MODEL.md. No fallback.")

@@ -14,7 +14,7 @@ from zju_lfp import validate_views
 from zju_pairs import mark
 from zju_protocol import GUIDE_SLOTS
 from zju_tail import PROMPT
-from zju_vae import add_vae, resolve_vae
+from zju_vae import add_vae, default_model, resolve_vae
 
 
 def text_positions(pipe, guide, caption, pad):
@@ -107,5 +107,5 @@ if __name__ == "__main__":
     add_vae(p)
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    p.add_argument("--model", default=default_model())
     build(p.parse_args())

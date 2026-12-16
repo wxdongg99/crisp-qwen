@@ -31,10 +31,13 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(x["recall"], [1.0, 0.0, 0.0, 0.0])
 
     def test_real_and_diagnostic_denominators(self):
-        rows = [dict(split=s) for s in ["holdout"] * 36 + ["val"] * 12 + ["normal"] * 36 + ["filled"] * 36]
+        rows = [
+            dict(split=s) for s in ["holdout"] * 36 + ["val"] * 12 + ["normal"] * 36 + ["filled"] * 36
+        ]
         parts = groups(rows)
         self.assertEqual(
-            {k: len(v) for k, v in parts.items()}, {"primary": 36, "legacy": 48, "normal": 36, "filled": 36}
+            {k: len(v) for k, v in parts.items()},
+            {"primary": 36, "legacy": 48, "normal": 36, "filled": 36},
         )
         self.assertTrue(set(parts["primary"]).issubset(set(parts["legacy"])))
         self.assertFalse(set(parts["primary"]) & set(parts["normal"]))

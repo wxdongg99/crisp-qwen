@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Edit one image with Qwen-Image-2.1 using an optional opaque region guide."""
+
 import argparse
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from zju_common import guidance_kwargs
+from zju_common import default_path, guidance_kwargs
 from zju_pairs import CLASSES, mark, prompt_for
 from zju_protocol import bank_plan
-from zju_vae import add_vae, pipeline, resolve_vae
+from zju_vae import add_vae, default_model, pipeline, resolve_vae
 
 
 def prepare_condition(image, mask=None):
@@ -26,7 +27,7 @@ def prepare_condition(image, mask=None):
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     add_vae(p)
-    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    p.add_argument("--model", default=default_model())
     p.add_argument("--image", required=True)
     p.add_argument("--mask", help="Opaque magenta region, white denotes the edit area")
     p.add_argument("--prompt", help="With a mask, describe what should replace the magenta area")
@@ -34,7 +35,7 @@ def parse_args():
     source = p.add_mutually_exclusive_group()
     source.add_argument("--adapter", type=Path, help="Saved LoRA directory")
     source.add_argument("--tokens", type=Path, help="Token bank from train_zju_tokens.py")
-    p.add_argument("--output", type=Path, default="outputs/zju_edit.png")
+    p.add_argument("--output", type=Path, default=default_path("outputs/zju_edit.png"))
     p.add_argument("--steps", type=int, default=bank_plan()["render_steps"])
     p.add_argument("--true-cfg-scale", type=float, default=1.0)
     p.add_argument("--negative-prompt", help="Defaults to an empty prompt when guidance is on")

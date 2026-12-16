@@ -7,10 +7,10 @@ from pathlib import Path
 
 import torch
 from diffusers import QwenImage21Pipeline, QwenImage21Transformer2DModel
-from diffusers.training_utils import _collate_lora_metadata
 from peft import get_peft_model_state_dict
 from safetensors.torch import load_file
 
+from qwen_compat import collate_lora_metadata
 from zju_common import digest, require
 from zju_compact import DELTA, reference, save_delta
 from zju_flow import model_with_lora
@@ -147,7 +147,7 @@ class LoRA(Inference):
         QwenImage21Pipeline.save_lora_weights(
             save_directory=str(path.parent),
             transformer_lora_layers=layers,
-            **_collate_lora_metadata({"transformer": net}),
+            **collate_lora_metadata({"transformer": net}),
         )
         canonical_lora(path)
         exported = load_file(str(path))

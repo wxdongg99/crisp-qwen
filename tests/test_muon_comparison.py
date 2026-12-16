@@ -24,7 +24,12 @@ class PairingTests(unittest.TestCase):
 
     def test_only_optimizer_can_differ(self):
         a = dict(
-            optimizer="AdamW", seed=23, cache_sha="abc", schedule_sha="def", objective="global", smoke=False
+            optimizer="AdamW",
+            seed=23,
+            cache_sha="abc",
+            schedule_sha="def",
+            objective="global",
+            smoke=False,
         )
         b = dict(
             a,

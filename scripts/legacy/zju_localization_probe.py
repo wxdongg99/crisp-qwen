@@ -8,12 +8,10 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from unet_utils.loss import FocalLoss
-from unet_utils.model_unet import DiscriminativeSubNetwork
 
 from zju_common import digest as sha
 from zju_common import hash_bytes as pixel_hash
-from zju_common import read
+from zju_common import read, require
 from zju_loc_data import PRIMARY, PROTOCOLS, check_test, evaluate, init
 from zju_loc_data import mask as mask
 from zju_loc_data import rgb as rgb
@@ -24,6 +22,9 @@ __all__ = ["run", "init", "rgb", "mask", "tensor", "evaluate", "training_data", 
 
 
 def run(root, mode, seed):
+    from unet_utils.loss import FocalLoss
+    from unet_utils.model_unet import DiscriminativeSubNetwork
+
     out = root / "probe/results" / mode / str(seed)
     if (out / "result.json").is_file():
         raise FileExistsError(out)
@@ -33,7 +34,10 @@ def run(root, mode, seed):
     check_test([pixel_hash(x) for x in images], gt)
     plan = detector_plan(read(root / "probe/protocol.json"), len(pos))
     half = plan["positives_per_batch"]
-    assert all(r["image_sha"] not in test_sha and r["base_sha"] not in test_sha for r in records)
+    require(
+        all(r["image_sha"] not in test_sha and r["base_sha"] not in test_sha for r in records),
+        "Test pixels found in training",
+    )
     out.mkdir(parents=True, exist_ok=False)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
@@ -71,7 +75,10 @@ def run(root, mode, seed):
         if epoch in (0, plan["epochs"] // 2 - 1, plan["epochs"] - 1):
             print(mode, seed, epoch + 1, len(losses), float(losses[-1]), flush=True)
     train_loss = torch.stack(losses).cpu().tolist()
-    assert len(train_loss) == plan["steps"] and np.isfinite(train_loss).all()
+    require(
+        len(train_loss) == plan["steps"] and np.isfinite(train_loss).all(),
+        "Missing or nonfinite training losses",
+    )
     torch.save(model.state_dict(), out / "final.pt")
     metrics = evaluate(model, images, gt, classes, out)
     summary = dict(

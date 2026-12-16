@@ -36,7 +36,7 @@ def collect(folder, rows, source_sha, steps, reference=False):
         if not isinstance(run["scales"], list) or val["adapter_sha"] != run["weight_sha"]:
             raise ValueError("Changed LoRA reference")
         step = val["step"]
-        tag = f"{step//1000}k" if step % 1000 == 0 else str(step)
+        tag = f"{step // 1000}k" if step % 1000 == 0 else str(step)
         tags = {f"cfg-{s:g}": f"LoRA {tag} · {s:g}/{s:g}" for s in run["scales"]}
     else:
         parity = load(folder / "parity.json")

@@ -10,6 +10,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def default_path(relative):
+    """Resolve CLI defaults outside the repo without changing historical root-relative receipts."""
+    return relative if Path.cwd() == ROOT else str(ROOT / relative)
+
 
 def read(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))

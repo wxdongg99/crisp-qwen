@@ -6,8 +6,6 @@ from collections import Counter
 import numpy as np
 import torch
 from PIL import Image
-from scipy.ndimage import distance_transform_edt
-from sklearn.metrics import average_precision_score, roc_auc_score
 from torch import nn
 
 from zju_common import digest as sha
@@ -28,7 +26,7 @@ PROTOCOLS = {
 
 def rgb(path):
     with Image.open(path) as im:
-        assert im.size == IMAGE_SIZE
+        require(im.size == IMAGE_SIZE, "Wrong localization image dimensions")
         return np.asarray(im.convert("RGB"))
 
 
@@ -37,6 +35,8 @@ def mask(path):
 
 
 def local_edit(generated, base, region):
+    from scipy.ndimage import distance_transform_edt
+
     # A smooth margin avoids pasting a binary mask edge into the training image.
     distance = distance_transform_edt(~region)
     weight = (0.5 + 0.5 * np.cos(np.pi * np.minimum(distance / 8.0, 1.0)))[..., None]
@@ -46,7 +46,7 @@ def local_edit(generated, base, region):
 def training_data(root, mode):
     d = root / "probe"
     support = json.loads((d / "manifest.json").read_text())
-    assert len(support) == TRAIN
+    require(len(support) == TRAIN, "Incomplete support cohort")
     material, clean, labels, records = [], [], [], []
     sources = {
         "ldm": "ldm_control",
@@ -56,10 +56,15 @@ def training_data(root, mode):
     }
     for idx, r in enumerate(support):
         key = r["key"]
-        assert REAL_IDS[key] == "train" and r["split"] == "support"
+        require(
+            REAL_IDS[key] == "train" and r["split"] == "support", "Support must come from training IDs"
+        )
         m = mask(d / f"pairs/{key}/mask.png")
         b = rgb(d / f"pairs/{key}/base.png")
-        assert pixel_hash(b) == r["base_sha256"] and pixel_hash(m) == r["mask_sha256"]
+        require(
+            pixel_hash(b) == r["base_sha256"] and pixel_hash(m) == r["mask_sha256"],
+            "Changed support pixels or mask",
+        )
         for rep, seed in enumerate(RENDER_SEEDS):
             source = mode if mode != "mix" else (("ldm", "lora")[(idx + rep) % 2])
             if mode == "size_gate":
@@ -117,13 +122,19 @@ def test_data(root):
         d = root / "data/pairs" / r["key"]
         image = rgb(d / "target.png")
         m = mask(d / "mask.png")
-        assert r["rgb_sha256"] == pixel_hash(image) and r["mask_sha256"] == pixel_hash(m)
+        require(
+            r["rgb_sha256"] == pixel_hash(image) and r["mask_sha256"] == pixel_hash(m),
+            "Changed held-out pixels or mask",
+        )
         imgs.append(image)
         gt.append(m)
         classes.append(r["label"])
     for r in normal:
         image = rgb(root / "probe/test_normal" / (r["base_id"] + ".png"))
-        assert r["base_sha256"] == pixel_hash(image) and r["origin"] == "normal/test"
+        require(
+            r["base_sha256"] == pixel_hash(image) and r["origin"] == "normal/test",
+            "Wrong normal test source or pixels",
+        )
         imgs.append(image)
         gt.append(np.zeros(IMAGE_SIZE, bool))
         classes.append(r["label"])
@@ -144,6 +155,7 @@ def tensor(imgs):
 
 @torch.no_grad()
 def evaluate(model, images, gt, classes, out):
+    from sklearn.metrics import average_precision_score, roc_auc_score
     from unet_utils.au_pro_util import calculate_au_pro
 
     model.eval()
@@ -151,7 +163,7 @@ def evaluate(model, images, gt, classes, out):
     probs = torch.cat([model(x).softmax(dim=1)[:, 1:] for x in test.split(4)])
     image_pred = nn.functional.avg_pool2d(probs, 21, stride=1, padding=10).amax((1, 2, 3)).cpu().numpy()
     scores = probs[:, 0].cpu().numpy()
-    assert np.isfinite(scores).all()
+    require(np.isfinite(scores).all(), "Nonfinite localization scores")
     np.save(out / "scores.npy", scores)
     y = gt.ravel()
     s = scores.ravel()

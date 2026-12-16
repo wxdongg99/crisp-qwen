@@ -5,6 +5,7 @@ The generation call follows the official README image-editing example:
 QwenImage21Pipeline(prompt=..., image=..., num_inference_steps=...).
 No model internals are modified here.
 """
+
 import argparse
 from pathlib import Path
 
@@ -12,7 +13,8 @@ import torch
 from diffusers import QwenImage21Pipeline
 from diffusers.utils import load_image
 
-from zju_vae import add_vae, pipeline, resolve_vae
+from zju_common import default_path
+from zju_vae import add_vae, default_model, pipeline, resolve_vae
 
 
 def parse_args():
@@ -20,13 +22,13 @@ def parse_args():
     add_vae(p)
     p.add_argument(
         "--model",
-        default="models/Qwen-Image-2.1",
+        default=default_model(),
         help="Local model directory or locally cached model ID.",
     )
     p.add_argument("--image", required=True, help="Input image for editing.")
     p.add_argument("--prompt", required=True, help="Editing instruction.")
     p.add_argument("--negative-prompt", default=None)
-    p.add_argument("--output", default="outputs/edit.png")
+    p.add_argument("--output", default=default_path("outputs/edit.png"))
     p.add_argument("--steps", type=int, default=40)
     p.add_argument("--true-cfg-scale", type=float, default=None)
     p.add_argument("--height", type=int, default=None)

@@ -12,7 +12,7 @@ from PIL import Image
 from zju_common import digest, save_features
 from zju_pairs import mark
 from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS
-from zju_vae import add_vae, pipeline, resolve_vae
+from zju_vae import add_vae, default_model, pipeline, resolve_vae
 
 
 @torch.no_grad()
@@ -96,5 +96,5 @@ if __name__ == "__main__":
     add_vae(p)
     p.add_argument("--inputs", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    p.add_argument("--model", default=default_model())
     build(p.parse_args())

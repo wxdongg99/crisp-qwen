@@ -13,7 +13,7 @@ from PIL import Image
 
 from zju_common import digest as sha
 from zju_common import hash_bytes as pixel_hash
-from zju_common import pixel_ap, read
+from zju_common import pixel_ap, read, require
 from zju_loc_data import PRIMARY, PROTOCOLS, test_data, training_data
 from zju_pairs import CLASSES, fingerprint, mark
 from zju_protocol import (
@@ -36,34 +36,62 @@ def verify_inputs(root):
     s = read(probe / "manifest.json")
     normals = read(probe / "test_normal.json")
     expected = REAL_IDS
-    assert len(rows) == len(expected) and {r["key"]: r["split"] for r in rows} == expected
-    assert len(s) == TRAIN and {r["key"] for r in s} == {k for k, v in expected.items() if v == "train"}
+    require(
+        len(rows) == len(expected) and {r["key"]: r["split"] for r in rows} == expected,
+        "Real split mismatch",
+    )
+    require(
+        len(s) == TRAIN and {r["key"] for r in s} == {k for k, v in expected.items() if v == "train"},
+        "Unexpected support IDs",
+    )
     bases = [r for r in rows if "base_id" in r] + s + normals
-    assert len(bases) == len({r["base_id"] for r in bases}) == len(REAL_IDS) + HOLDOUT
-    assert len({r["rgb_sha256"] for r in rows} | {r["base_sha256"] for r in bases}) == len(
-        REAL_IDS
-    ) + len(bases)
+    require(
+        len(bases) == len({r["base_id"] for r in bases}) == len(REAL_IDS) + HOLDOUT,
+        "Duplicate or missing normal IDs",
+    )
+    require(
+        len({r["rgb_sha256"] for r in rows} | {r["base_sha256"] for r in bases})
+        == len(REAL_IDS) + len(bases),
+        "Duplicate image pixels across cohorts",
+    )
     for manifest, base in [(rows, data), (s, probe)]:
         for r in manifest:
             d = base / "pairs" / r["key"]
             m = np.asarray(Image.open(d / "mask.png"))
-            assert set(np.unique(m)) == {0, 255} and pixel_hash(m > 0) == r["mask_sha256"]
+            require(
+                set(np.unique(m)) == {0, 255} and pixel_hash(m > 0) == r["mask_sha256"],
+                "Nonbinary or changed mask",
+            )
             if base == data:
                 tgt = Image.open(d / "target.png")
-                assert fingerprint(tgt) == r["rgb_sha256"]
-                assert fingerprint(mark(tgt, m > 0)) == fingerprint(Image.open(d / "guide.png"))
+                require(fingerprint(tgt) == r["rgb_sha256"], "Target digest mismatch")
+                require(
+                    fingerprint(mark(tgt, m > 0)) == fingerprint(Image.open(d / "guide.png")),
+                    "Guide changed",
+                )
             if "base_id" in r:
                 x = Image.open(d / "base.png")
-                assert fingerprint(x) == r["base_sha256"]
-                assert fingerprint(mark(x, m > 0)) == fingerprint(Image.open(d / "base_guide.png"))
+                require(fingerprint(x) == r["base_sha256"], "Background digest mismatch")
+                require(
+                    fingerprint(mark(x, m > 0)) == fingerprint(Image.open(d / "base_guide.png")),
+                    "Background guide changed",
+                )
     train = read(root / "adapter/launch.json")
-    assert train["pairs_sha256"] == sha(data / "train/train.parquet")
-    assert read(root / "adapter/train_receipt.json")["adapter_sha256"] == sha(
-        root / "adapter/pytorch_lora_weights.safetensors"
+    require(train["pairs_sha256"] == sha(data / "train/train.parquet"), "Training pairs changed")
+    require(
+        read(root / "adapter/train_receipt.json")["adapter_sha256"]
+        == sha(root / "adapter/pytorch_lora_weights.safetensors"),
+        "LoRA export changed",
     )
-    assert read(root / "ti/train_receipt.json")["sha256"] == sha(root / "ti/tokens.safetensors")
+    require(
+        read(root / "ti/train_receipt.json")["sha256"] == sha(root / "ti/tokens.safetensors"),
+        "Token export changed",
+    )
     steps = [json.loads(line) for line in (root / "ti/steps.jsonl").read_text().splitlines()]
-    assert Counter(t["key"] for t in steps) == Counter({r["key"]: 5 for r in s})
+    require(
+        Counter(t["key"] for t in steps) == Counter({r["key"]: 5 for r in s}),
+        "Unexpected token training schedule",
+    )
     total = 0
     for dest, src, manifest in ((root, data, rows), (probe, probe, s)):
         inputs = {r["key"]: r for r in manifest if r["split"] != "train"}
@@ -75,63 +103,84 @@ def verify_inputs(root):
                 key, seed = receipt["key"], receipt["seed"]
                 remaining.remove((mode, key, seed))
                 r = inputs[key]
-                assert receipt["split"] == r["split"]
+                require(receipt["split"] == r["split"], "Wrong render split")
                 if "condition_sha" in receipt:
                     guide = "guide.png" if r["split"] == "val" else "base_guide.png"
                     x = Image.open(src / "pairs" / key / guide).convert("RGBA")
-                    assert hashlib.sha256(x.tobytes()).hexdigest() == receipt["condition_sha"]
-                    assert (
+                    require(
+                        hashlib.sha256(x.tobytes()).hexdigest() == receipt["condition_sha"],
+                        "Condition digest mismatch",
+                    )
+                    require(
                         receipt["prompt"] == r["caption"]
                         and receipt["steps"] == PILOT_RENDER_STEPS
-                        and receipt["slots"] == GUIDE_SLOTS
+                        and receipt["slots"] == GUIDE_SLOTS,
+                        "Wrong sampler receipt",
                     )
                 else:
-                    assert receipt["checkpoint"] == 20000
-                assert sha(dest / group / mode / str(seed) / (key + ".png")) == receipt["sha256"]
+                    require(receipt["checkpoint"] == 20000, "Unexpected LDM checkpoint")
+                require(
+                    sha(dest / group / mode / str(seed) / (key + ".png")) == receipt["sha256"],
+                    "Output image digest mismatch",
+                )
                 total += 1
-            assert not remaining
+            require(not remaining, "Unmatched render records")
     return total
 
 
 def verify(root):
-    if not __debug__:
-        raise RuntimeError("Verification requires assertions")
     total = verify_inputs(root)
     print("Verified images", total, flush=True)
     probe = root / "probe"
     images, gt, _ = test_data(root)
     test = sorted(pixel_hash(x) for x in images)
-    assert len(test) == len(set(test)) == 2 * HOLDOUT
+    require(len(test) == len(set(test)) == 2 * HOLDOUT, "Incorrect test count or duplicate test images")
     plan = detector_plan(read(probe / "protocol.json"), TRAIN * len(RENDER_SEEDS))
-    assert plan["training_positive_sources"] == list(PRIMARY) and plan["seeds"]
+    require(
+        plan["training_positive_sources"] == list(PRIMARY) and plan["seeds"],
+        "Unrecognized training sources or missing seeds",
+    )
     records = []
     common = {}
     summary = {}
     for mode in plan["training_positive_sources"] + list(PROTOCOLS):
         expected_records = training_data(root, mode)[3]
-        assert len(expected_records) == plan["positives"]
-        assert not any(r[k] in test for r in expected_records for k in ["base_sha", "image_sha"])
+        require(len(expected_records) == plan["positives"], "Incorrect positive count")
+        require(
+            not any(r[k] in test for r in expected_records for k in ["base_sha", "image_sha"]),
+            "Training overlaps test pixels",
+        )
         for seed in plan["seeds"]:
             d = probe / "results" / mode / str(seed)
             run = read(d / "result.json")
-            assert (run["mode"], run["seed"], run["steps"]) == (mode, seed, plan["steps"])
-            assert len(run["loss"]) == plan["steps"] and np.isfinite(run["loss"]).all()
-            assert run["protocol_sha"] == sha(probe / "protocol.json")
+            require(
+                (run["mode"], run["seed"], run["steps"]) == (mode, seed, plan["steps"]),
+                "Unexpected run identity",
+            )
+            require(
+                len(run["loss"]) == plan["steps"] and np.isfinite(run["loss"]).all(),
+                "Incomplete or nonfinite detector losses",
+            )
+            require(run["protocol_sha"] == sha(probe / "protocol.json"), "Detector protocol changed")
             if mode in PROTOCOLS:
                 kind = PROTOCOLS[mode] + "_protocol"
-                assert run[kind + "_sha"] == sha(probe / (kind + ".json"))
-            assert run["records"] == expected_records and run["test_sha"] == test
+                require(run[kind + "_sha"] == sha(probe / (kind + ".json")), "Changed detector manifest")
+            require(
+                run["records"] == expected_records and run["test_sha"] == test,
+                "Changed records or test order",
+            )
             shared = (run["init"], run["schedule_sha"])
-            assert common.setdefault(seed, shared) == shared
-            assert (
+            require(common.setdefault(seed, shared) == shared, "Unpaired initial state or test cohort")
+            require(
                 sha(d / "final.pt") == run["checkpoint_sha"]
-                and sha(d / "scores.npy") == run["prediction_sha"]
+                and sha(d / "scores.npy") == run["prediction_sha"],
+                "Changed checkpoint or scores",
             )
             scores = np.load(d / "scores.npy", allow_pickle=False)
-            assert scores.shape == gt.shape and np.isfinite(scores).all()
+            require(scores.shape == gt.shape and np.isfinite(scores).all(), "Invalid detector score map")
             ap = pixel_ap(gt, scores)
             metrics = run["metrics"]
-            assert abs(metrics["ap_p"] - ap) < 1e-10
+            require(abs(metrics["ap_p"] - ap) < 1e-10, "Recomputed pixel AP differs")
             row = dict(mode=mode, seed=seed, recomputed_ap=ap, **metrics.pop("class_ap"), **metrics)
             records.append(row)
         summary[mode] = {}

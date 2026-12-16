@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from zju_common import read
+from zju_common import read, require
 from zju_edit_metrics import diagnostics, pixels
 from zju_protocol import PILOT_RENDER_STEPS, RENDER_SEEDS
 
@@ -33,7 +33,7 @@ def score(root, include_ti=True, only_lora=False):
                 raise ValueError(f"Duplicate {key} {slot}")
             index[slot] = obj
         if len(index) != len(manifest) * len(RENDER_SEEDS):
-            raise ValueError(f"Incomplete {key}: {len(index)}/{len(manifest)*len(RENDER_SEEDS)}")
+            raise ValueError(f"Incomplete {key}: {len(index)}/{len(manifest) * len(RENDER_SEEDS)}")
         for r in manifest:
             split = r["split"]
             d = root / "data/pairs" / r["key"]
@@ -51,8 +51,14 @@ def score(root, include_ti=True, only_lora=False):
                     img = Image.open(
                         d / ("base_guide.png" if split == "holdout" else "guide.png")
                     ).convert("RGBA")
-                    assert hashlib.sha256(img.tobytes()).hexdigest() == receipt["condition_sha"]
-                    assert receipt["steps"] == PILOT_RENDER_STEPS and receipt["prompt"] == r["caption"]
+                    require(
+                        hashlib.sha256(img.tobytes()).hexdigest() == receipt["condition_sha"],
+                        "Changed editing condition",
+                    )
+                    require(
+                        receipt["steps"] == PILOT_RENDER_STEPS and receipt["prompt"] == r["caption"],
+                        "Prompt or step count changed",
+                    )
                 x, a = pixels(p)
                 imgs.append(x)
                 records.append(

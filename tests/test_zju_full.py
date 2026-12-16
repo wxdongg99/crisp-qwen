@@ -26,7 +26,8 @@ class FullProtocolTests(unittest.TestCase):
         for v in chunks.values():
             for i in range(0, len(v), 4):
                 self.assertEqual(
-                    [x["label"] for x in v[i : i + 4]], ["pattern16", "pattern17", "pattern18", "pattern19"]
+                    [x["label"] for x in v[i : i + 4]],
+                    ["pattern16", "pattern17", "pattern18", "pattern19"],
                 )
         with self.assertRaises(ValueError):
             partition(rows, preview + [preview[0]])
@@ -96,7 +97,9 @@ class LearningRateTest(unittest.TestCase):
             if epoch == 16:
                 a, b = opt.state_dict(), sch.state_dict()
                 opt = torch.optim.Adam([par], lr=plan["lr"])
-                sch = torch.optim.lr_scheduler.MultiStepLR(opt, plan["lr_milestones"], gamma=plan["gamma"])
+                sch = torch.optim.lr_scheduler.MultiStepLR(
+                    opt, plan["lr_milestones"], gamma=plan["gamma"]
+                )
                 opt.load_state_dict(a)
                 sch.load_state_dict(b)
         self.assertEqual(sch.last_epoch, 20)

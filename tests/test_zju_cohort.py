@@ -15,7 +15,7 @@ from zju_common import atomic_json, digest, hash_bytes, read, write_csv
 from zju_maskbank import generation_seed
 from zju_pairs import fingerprint, mark, prompt_for
 from zju_protocol import CLASSES, DEFAULT_BANK, IMAGE_SIZE, NORMAL_POOL, NORMALS_PER_PATTERN
-from zju_sets import GeneratedSet, build
+from zju_sets import GeneratedSet, bind_detector, build
 
 
 class CohortTests(unittest.TestCase):
@@ -126,3 +126,76 @@ class CohortTests(unittest.TestCase):
         self.assertEqual(read(self.root / "paired_summary.json")["arm"]["accuracy"]["sample_sd"], 0.5)
         with (self.root / "paired_seeds.csv").open() as f:
             self.assertEqual(len(list(csv.DictReader(f))), 3)
+
+
+class GeneratedSetTests(unittest.TestCase):
+    """Small metadata-only cases. Pixel integrity is covered by the import test above."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.data = self.root / "shared"
+        self.out = self.root / "localization"
+        self.data.mkdir()
+        self.rows = [
+            dict(
+                key=f"{label}_{i:03}",
+                base=f"{i}.jpg",
+                base_sha=f"rgb{i}",
+                label=label,
+                number=i,
+                base_mode="mixed",
+                base_pattern=CLASSES[i // NORMALS_PER_PATTERN],
+                renders={"shared": {}},
+            )
+            for label in CLASSES
+            for i in range(NORMAL_POOL)
+        ]
+        self.write()
+
+    def write(self):
+        path = self.data / "manifest.json"
+        atomic_json(path, self.rows)
+        atomic_json(
+            self.data / "verified.json",
+            dict(
+                name="shared",
+                version=1,
+                source={"kind": "test"},
+                manifest_sha=digest(path),
+                conditions=len(self.rows),
+                total=len(self.rows),
+            ),
+        )
+
+    def test_bind_and_reopen_frozen_plan(self):
+        dataset = bind_detector(self.out, self.data)
+        self.assertEqual(dataset.per, NORMAL_POOL)
+        plan = self.out / "protocol.json"
+        saved = plan.read_bytes()
+        self.assertEqual(read(plan)["scales"], ["shared"])
+        self.assertEqual(bind_detector(self.out, self.data).sha, dataset.sha)
+        self.assertEqual(plan.read_bytes(), saved)
+
+    def test_changed_manifest_requires_a_new_evaluation(self):
+        bind_detector(self.out, self.data)
+        self.rows[0]["renders"]["shared"]["rgb_sha"] = "changed"
+        atomic_json(self.data / "manifest.json", self.rows)
+        with self.assertRaisesRegex(ValueError, "Changed image index"):
+            GeneratedSet(self.data)
+        self.write()
+        with self.assertRaisesRegex(ValueError, "already bound"):
+            bind_detector(self.out, self.data)
+
+    def test_missing_setting_or_reordered_rows_cannot_be_bound(self):
+        self.rows[0]["renders"] = {}
+        self.write()
+        with self.assertRaisesRegex(ValueError, "Incomplete settings"):
+            bind_detector(self.out, self.data)
+        self.rows[0]["renders"] = {"shared": {}}
+        self.rows.reverse()
+        self.write()
+        with self.assertRaisesRegex(ValueError, "ordering"):
+            bind_detector(self.out, self.data)
+        self.assertFalse((self.out / "protocol.json").exists())

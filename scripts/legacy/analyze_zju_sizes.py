@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from zju_common import pixel_ap
+from zju_common import pixel_ap, require
 from zju_loc_data import test_data
 from zju_protocol import HOLDOUT
 
@@ -16,7 +16,9 @@ def analyze(root):
     _, gt, classes = test_data(root)
     areas = gt.mean((1, 2))
     tests = {"le20": areas <= 0.2, "gt20": (areas > 0.2) | (areas == 0)}
-    assert (areas[:HOLDOUT] > 0).all() and (areas[HOLDOUT:] == 0).all()
+    require(
+        (areas[:HOLDOUT] > 0).all() and (areas[HOLDOUT:] == 0).all(), "Anomalies must precede normals"
+    )
     with (root / "localization.csv").open() as f:
         runs = list(csv.DictReader(f))
     rows = []
@@ -42,16 +44,22 @@ def analyze(root):
     with (root / "edits.csv").open() as f:
         rendered = [r for r in csv.DictReader(f) if r["split"] == "holdout"]
     names = sorted({r["key"] for r in rendered})
-    assert len(names) == 36 and [k.split("_")[0] for k in names] == list(classes[:36])
+    require(
+        len(names) == 36 and [k.split("_")[0] for k in names] == list(classes[:36]),
+        "Mismatch between filenames and classes",
+    )
     results = {}
     for mode in ("ldm", "lora", "tokens", "qwen", "recon"):
         data = sorted((r for r in rendered if r["mode"] == mode), key=lambda r: (r["key"], r["seed"]))
-        assert [(r["key"], r["seed"]) for r in data] == [(k, s) for k in names for s in ("42", "43")]
+        require(
+            [(r["key"], r["seed"]) for r in data] == [(k, s) for k in names for s in ("42", "43")],
+            "Unpaired generation seeds",
+        )
         results[mode] = {
             k: np.array([float(r[k]) for r in data]).reshape(36, 2)
             for k in ["area", "edit_ap", "far", "inside"]
         }
-        assert np.allclose(results[mode]["area"], areas[:36, None])
+        require(np.allclose(results[mode]["area"], areas[:36, None]), "Inconsistent mask areas")
     rng = np.random.default_rng(23)
     report = {}
     for key, ids in dict(all=np.ones(36, bool), le20=tests["le20"][:36], gt20=tests["gt20"][:36]).items():

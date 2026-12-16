@@ -60,5 +60,7 @@ class OptimizerTest(unittest.TestCase):
         opt.step()
         restarted.step()
         self.assertTrue(torch.equal(p, q))
-        self.assertTrue(torch.equal(opt.state[p]["momentum_buffer"], restarted.state[q]["momentum_buffer"]))
+        self.assertTrue(
+            torch.equal(opt.state[p]["momentum_buffer"], restarted.state[q]["momentum_buffer"])
+        )
         self.assertEqual(restarted.state[q]["step"], 2)

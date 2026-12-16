@@ -1,12 +1,23 @@
 """CPU integration tests for the pinned Qwen API. No weights or network access."""
 
+from tests import require_qwen
+
+require_qwen()
+
+
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import torch
 from diffusers import QwenImage21Pipeline, QwenImage21Transformer2DModel
-from diffusers.models.transformers.transformer_qwenimage21 import QwenImage21KVCache
+from qwen_compat import (
+    QwenImage21KVCache,
+    calculate_shift,
+    collate_lora_metadata,
+    prefix_segments,
+    retrieve_timesteps,
+)
 from PIL import Image
 
 from zju_edit import BatchEdit, stack
@@ -34,6 +45,31 @@ class QwenContracts(unittest.TestCase):
             img_mask=torch.tensor([[False, *([True] * GUIDE_SLOTS), False, *([True] * GUIDE_SLOTS)]]),
             prompt=torch.randn(1, GUIDE_SLOTS + 2, 32),
         )
+
+    def test_prefix_segments_do_not_consume_target_tokens(self):
+        ids = torch.tensor([-1, -1, 0, 0, -1, 1, 1, 1])
+        self.assertEqual(prefix_segments(ids, 5), [(0, 2, True), (2, 4, False), (4, 5, True)])
+        self.assertEqual(prefix_segments(ids, 0), [])
+
+    def test_shift_and_custom_scheduler_timesteps(self):
+        from diffusers import FlowMatchEulerDiscreteScheduler
+
+        self.assertAlmostEqual(calculate_shift(256), 0.5)
+        self.assertAlmostEqual(calculate_shift(4096), 1.15)
+        scheduler = FlowMatchEulerDiscreteScheduler(use_dynamic_shifting=True)
+        times, count = retrieve_timesteps(scheduler, 3, "cpu", sigmas=[1.0, 0.5, 0.25], mu=0.0)
+        self.assertEqual(count, 3)
+        torch.testing.assert_close(times, torch.tensor([1000.0, 500.0, 250.0]))
+        with self.assertRaises(ValueError):
+            retrieve_timesteps(scheduler, 3, "cpu", timesteps=[2, 1], sigmas=[1.0, 0.5])
+
+    def test_lora_metadata_roundtrip_fields(self):
+        net, _ = configure_lora(self.net)
+        data = collate_lora_metadata({"transformer": net, "text_encoder": None})
+        self.assertEqual(set(data), {"transformer_lora_adapter_metadata"})
+        cfg = data["transformer_lora_adapter_metadata"]
+        self.assertEqual((cfg["r"], cfg["lora_alpha"]), (8, 8))
+        self.assertEqual(set(cfg["target_modules"]), {"to_q", "to_k", "to_v", "to_out.0"})
 
     def test_lora_static_matches_reference_forward_and_backward(self):
         net, params = configure_lora(self.net)

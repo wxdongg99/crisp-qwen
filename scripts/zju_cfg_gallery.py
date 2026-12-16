@@ -11,7 +11,7 @@ from PIL import Image
 from zju_common import atomic_json, atomic_text, data_url
 from zju_common import digest as sha
 from zju_common import read as load
-from zju_common import write_csv
+from zju_common import require, write_csv
 from zju_edit_metrics import diagnostics, pixels
 from zju_maskbank import normal_owners, validate_rotation
 from zju_pairs import fingerprint, mark
@@ -32,22 +32,40 @@ def verify_inputs(root, masks, small, raw):
         key = r["key"]
         label = r["label"]
         i = r["number"]
-        assert key == f"{label}_{i:03d}" and key not in keys and 0 <= i < plan["ids_per_pattern"]
+        require(
+            key == f"{label}_{i:03d}" and key not in keys and 0 <= i < plan["ids_per_pattern"],
+            "Invalid or repeated case ID",
+        )
         keys.add(key)
         d = data / "pairs" / key
         mask = masks / "fabric" / label / f"{i}.jpg"
         base = small / "fabric/train/good/all" / r["base"]
-        assert owners[r["base"]] == r.get("base_pattern", label) and r["mask"] == mask.name
-        assert sha(base) == r["base_file_sha"] and sha(mask) == r["mask_file_sha"]
+        require(
+            owners[r["base"]] == r.get("base_pattern", label) and r["mask"] == mask.name,
+            "Wrong background or mask assignment",
+        )
+        require(
+            sha(base) == r["base_file_sha"] and sha(mask) == r["mask_file_sha"],
+            "Source image or mask changed",
+        )
         m = np.asarray(Image.open(mask).convert("L")) >= 128
-        assert np.array_equal(m, np.asarray(Image.open(d / "mask.png")) > 0)
-        assert int(m.sum()) == r["area"] and hashlib.sha256(m.tobytes()).hexdigest() == r["mask_sha"]
+        require(np.array_equal(m, np.asarray(Image.open(d / "mask.png")) > 0), "Mask pixels differ")
+        require(
+            int(m.sum()) == r["area"] and hashlib.sha256(m.tobytes()).hexdigest() == r["mask_sha"],
+            "Incorrect mask area or digest",
+        )
         x = Image.open(base).convert("RGB")
-        assert fingerprint(x) == r["base_sha"] == fingerprint(Image.open(d / "base.png"))
-        assert fingerprint(mark(x, m)) == r["guide_sha"] == fingerprint(Image.open(d / "guide.png"))
+        require(
+            fingerprint(x) == r["base_sha"] == fingerprint(Image.open(d / "base.png")),
+            "Wrong background pixels",
+        )
+        require(
+            fingerprint(mark(x, m)) == r["guide_sha"] == fingerprint(Image.open(d / "guide.png")),
+            "Wrong guide pixels",
+        )
         masks_seen.add(r["mask_sha"])
         by_pattern.setdefault(label, set()).add(r["mask_sha"])
-    assert len(keys) == plan["positives"]
+    require(len(keys) == plan["positives"], "Incomplete case bank")
     return dict(
         mask_files=len(keys),
         base_mode=mode,
@@ -57,8 +75,6 @@ def verify_inputs(root, masks, small, raw):
 
 
 def publish(a):
-    if not __debug__:
-        raise RuntimeError("Verification requires assertions")
     plan = bank_plan()
     root = a.root
     audit = verify_inputs(root, a.masks, a.small, a.raw)
@@ -69,7 +85,7 @@ def publish(a):
     cases = {}
     for row in entries:
         key = row["key"]
-        assert row == master[key] and key not in cases
+        require(row == master[key] and key not in cases, "Unknown or repeated preview case")
         folder = data / "pairs" / key
         sources = {k: data_url(folder / f"{k}.png") for k in ("base", "guide", "mask")}
         cases[key] = dict(
@@ -100,7 +116,7 @@ def publish(a):
         image, alpha = pixels(path)
         base, _ = pixels(folder / "base.png")
         diag = diagnostics(image, alpha, base, m)
-        assert np.isfinite(list(diag.values())).all()
+        require(np.isfinite(list(diag.values())).all(), "Nonfinite edit statistics")
         stats.append(
             dict(
                 method=tag,
@@ -127,32 +143,47 @@ def publish(a):
                 r = json.loads(line)
                 if r["kind"] != "ldm":
                     continue
-                assert r["checkpoint"] == 20000 and r["seed"] == 42 and r["key"] not in seen
+                require(
+                    r["checkpoint"] == 20000 and r["seed"] == 42 and r["key"] not in seen,
+                    "Wrong LDM version, seed or case",
+                )
                 key = r["key"]
                 path = root / "ldm_control/ldm/42" / (key + ".png")
-                assert sha(path) == r["sha256"]
+                require(sha(path) == r["sha256"], "LDM image changed")
                 add(tag, 3, key, path)
                 seen.add(key)
-            assert seen == set(cases)
+            require(seen == set(cases), "Incomplete LDM comparison")
             continue
         d = root / folder_name
         spec = load(d / "launch.json")
-        assert spec["input_sha"] == sha(data / "preview.json") and spec["keys"] == list(cases)
-        assert (
+        require(
+            spec["input_sha"] == sha(data / "preview.json") and spec["keys"] == list(cases),
+            "Wrong preview inputs",
+        )
+        require(
             spec["steps"] == plan["render_steps"]
             and sorted(spec["scales"]) == scales
-            and spec["negative"] == ""
+            and spec["negative"] == "",
+            "Wrong sampler settings",
         )
         weight = Path(spec["adapter"])
-        assert spec["weight_sha"] == sha(weight / "pytorch_lora_weights.safetensors")
+        require(
+            spec["weight_sha"] == sha(weight / "pytorch_lora_weights.safetensors"),
+            "Wrong LoRA checkpoint",
+        )
         cfg = load(weight.parent / "config.json")
-        assert cfg["optimizer"] == ("Muon" if tag.startswith("muon") else "AdamW")
-        assert cfg["objective"] == ("lfp" if tag.endswith("lfp") else "global")
+        require(cfg["optimizer"] == ("Muon" if tag.startswith("muon") else "AdamW"), "Wrong optimizer")
+        require(
+            cfg["objective"] == ("lfp" if tag.endswith("lfp") else "global"), "Wrong training objective"
+        )
         receipt = load(weight / "validation.json")
-        assert receipt["step"] == (plan["generator_step"] if tag.endswith("2k") else cfg["steps"])
-        assert receipt["adapter_sha"] == spec["weight_sha"]
+        require(
+            receipt["step"] == (plan["generator_step"] if tag.endswith("2k") else cfg["steps"]),
+            "Unexpected checkpoint step",
+        )
+        require(receipt["adapter_sha"] == spec["weight_sha"], "Checkpoint digest mismatch")
         if tag in audit["weights"]:
-            assert audit["weights"][tag] == spec["weight_sha"]
+            require(audit["weights"][tag] == spec["weight_sha"], "Weight differs from audited version")
         audit["weights"][tag] = spec["weight_sha"]
         for record, path in verified_records(d, spec, master):
             scale = record["scale"]
@@ -163,7 +194,7 @@ def publish(a):
     for method in dict.fromkeys(r["method"] for r in stats):
         for s in sorted({r["cfg"] for r in stats if r["method"] == method}):
             rows = [r for r in stats if r["method"] == method and r["cfg"] == s]
-            assert len(rows) == len(entries)
+            require(len(rows) == len(entries), "Incomplete preview panel")
             summary.append(
                 dict(
                     method=method,

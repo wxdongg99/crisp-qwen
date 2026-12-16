@@ -24,7 +24,7 @@ from legacy.score_zju_edits import score
 from legacy.zju_localization_probe import run
 from zju_common import atomic_json
 from zju_common import digest as sha
-from zju_common import pixel_ap, read
+from zju_common import pixel_ap, read, require
 from zju_lfp import FLOW
 from zju_loc_data import test_data, training_data
 from zju_protocol import (
@@ -41,31 +41,47 @@ from zju_protocol import (
 
 def check_render(dest, data, weights, expected):
     launch = read(dest / "launch.json")
-    assert launch["sha256"] == weights and launch["steps"] == PILOT_RENDER_STEPS and launch["only_lora"]
-    assert launch["manifest_sha256"] == sha(data / "manifest.json") and launch["seeds"] == list(
-        RENDER_SEEDS
+    require(
+        launch["sha256"] == weights and launch["steps"] == PILOT_RENDER_STEPS and launch["only_lora"],
+        "Wrong LoRA weights, steps or mode",
+    )
+    require(
+        launch["manifest_sha256"] == sha(data / "manifest.json")
+        and launch["seeds"] == list(RENDER_SEEDS),
+        "Changed seed list or source manifest",
     )
     manifest = read(data / "manifest.json")
     rows = [r for split in ("val", "holdout", "support") for r in manifest if r["split"] == split]
     records = [json.loads(line) for line in (dest / "records.jsonl").read_text().splitlines()]
     seen = {(z["key"], z["seed"]): z for z in records}
-    assert len(seen) == len(records) == len(rows) * len(RENDER_SEEDS) == expected
+    require(
+        len(seen) == len(records) == len(rows) * len(RENDER_SEEDS) == expected,
+        "Unexpected or duplicate control records",
+    )
     for i, r in enumerate(rows):
         key = r["key"]
         guide = "guide.png" if r["split"] == "val" else "base_guide.png"
         pixels = Image.open(data / "pairs" / key / guide).convert("RGBA").tobytes()
         for seed in RENDER_SEEDS:
             z = seen[key, seed]
-            assert (
-                z["prompt"] == r["caption"] and z["condition_sha"] == hashlib.sha256(pixels).hexdigest()
+            require(
+                z["prompt"] == r["caption"] and z["condition_sha"] == hashlib.sha256(pixels).hexdigest(),
+                "Changed prompt or condition",
             )
-            assert (z["actual_seed"], z["steps"], z["slots"], z["mode"]) == (
-                seed * 1000 + i,
-                PILOT_RENDER_STEPS,
-                GUIDE_SLOTS,
-                "lora",
+            require(
+                (z["actual_seed"], z["steps"], z["slots"], z["mode"])
+                == (
+                    seed * 1000 + i,
+                    PILOT_RENDER_STEPS,
+                    GUIDE_SLOTS,
+                    "lora",
+                ),
+                "Changed seed, mode or image slots",
             )
-            assert sha(dest / "lora" / str(seed) / (key + ".png")) == z["sha256"]
+            require(
+                sha(dest / "lora" / str(seed) / (key + ".png")) == z["sha256"],
+                "Changed LoRA control image",
+            )
 
 
 def generate(a, sub, folder, ckpt, weights):
@@ -120,26 +136,34 @@ def verify_detector(folder, pilot, seed, gt):
     here = folder / f"probe/results/lora/{seed}"
     result = read(here / "result.json")
     plan = detector_plan(read(folder / "probe/protocol.json"), TRAIN * len(RENDER_SEEDS))
-    assert (result["seed"], result["steps"], result["mode"]) == (seed, plan["steps"], "lora")
-    assert len(result["loss"]) == plan["steps"] and np.isfinite(result["loss"]).all()
-    assert sha(here / "final.pt") == result["checkpoint_sha"]
-    assert sha(here / "scores.npy") == result["prediction_sha"]
+    require(
+        (result["seed"], result["steps"], result["mode"]) == (seed, plan["steps"], "lora"),
+        "Detector run does not match the plan",
+    )
+    require(
+        len(result["loss"]) == plan["steps"] and np.isfinite(result["loss"]).all(),
+        "Incomplete or nonfinite loss history",
+    )
+    require(sha(here / "final.pt") == result["checkpoint_sha"], "Detector checkpoint changed")
+    require(sha(here / "scores.npy") == result["prediction_sha"], "Detector scores changed")
     for key in ("init", "schedule_sha", "test_sha", "protocol_sha"):
-        assert result[key] == base[key]
-    assert sha(folder / "probe/protocol.json") == result["protocol_sha"]
-    assert result["records"] == training_data(folder, "lora")[3]
-    assert len(result["records"]) == len(base["records"]) == plan["positives"]
+        require(result[key] == base[key], "Detector baseline settings differ")
+    require(sha(folder / "probe/protocol.json") == result["protocol_sha"], "Detector protocol changed")
+    require(result["records"] == training_data(folder, "lora")[3], "Different training records")
+    require(
+        len(result["records"]) == len(base["records"]) == plan["positives"], "Unexpected positive count"
+    )
     for a, b in zip(result["records"], base["records"]):
         for k in ("base_sha", "label_sha", "key", "render_seed"):
-            assert a[k] == b[k]
+            require(a[k] == b[k], "Inconsistent matched records")
     scores = np.load(here / "scores.npy", allow_pickle=False)
-    assert gt.shape == scores.shape == (2 * HOLDOUT, SIZE, SIZE)
+    require(gt.shape == scores.shape == (2 * HOLDOUT, SIZE, SIZE), "Incorrect score shape")
     metrics = result["metrics"]
     ap = pixel_ap(gt, scores)
-    assert abs(ap - metrics["ap_p"]) < 1e-10
+    require(abs(ap - metrics["ap_p"]) < 1e-10, "Recomputed AP does not match")
     areas = gt.mean((1, 2))
     ids = areas <= 0.2
-    assert (areas > 0).sum() == HOLDOUT and ids.sum() > HOLDOUT
+    require((areas > 0).sum() == HOLDOUT and ids.sum() > HOLDOUT, "Incorrect evaluation area split")
     large = (~ids) | (areas == 0)
     out = {k: v for k, v in metrics.items() if k != "class_ap"}
     out.update(metrics["class_ap"])
@@ -153,15 +177,16 @@ def verify_detector(folder, pilot, seed, gt):
 
 
 def evaluate(a):
-    if not __debug__:
-        raise RuntimeError("Assertions required")
     ckpt = a.root / a.arm / f"step-{a.step:05}"
     info = read(ckpt / "validation.json")
-    assert info["step"] == a.step
-    assert info["adapter_sha"] == sha(ckpt / "pytorch_lora_weights.safetensors")
-    assert info["state_sha"] == sha(ckpt / "state.pt")
-    assert read(ckpt.parent / "config.json")["objective"] == a.arm
-    assert read(a.root / "inputs/views.json")["source_sha256"] == sha(a.pilot / "data/manifest.json")
+    require(info["step"] == a.step, "Wrong checkpoint step")
+    require(info["adapter_sha"] == sha(ckpt / "pytorch_lora_weights.safetensors"), "LoRA digest mismatch")
+    require(info["state_sha"] == sha(ckpt / "state.pt"), "Resume state digest mismatch")
+    require(read(ckpt.parent / "config.json")["objective"] == a.arm, "Wrong objective")
+    require(
+        read(a.root / "inputs/views.json")["source_sha256"] == sha(a.pilot / "data/manifest.json"),
+        "Views belong to a different pilot",
+    )
     folder = a.root / "eval" / f"{a.arm}-{a.step}"
     identity = dict(
         arm=a.arm,
@@ -173,7 +198,7 @@ def evaluate(a):
     prepare(folder, a.pilot, identity)
     generate(a, "probe", folder, ckpt, info["adapter_sha"])
     _, gt, _ = test_data(folder)
-    assert np.array_equal(gt, test_data(a.pilot)[1])
+    require(np.array_equal(gt, test_data(a.pilot)[1]), "Evaluation masks differ from pilot")
     checks = []
     for seed in read(folder / "probe/protocol.json")["seeds"]:
         if not (folder / f"probe/results/lora/{seed}/result.json").exists():
@@ -192,10 +217,14 @@ def evaluate(a):
         torch.cuda.empty_cache()
         generate(a, "data", folder, ckpt, info["adapter_sha"])
         rendered = score(folder, only_lora=True)
-        assert Counter(r["split"] for r in rendered) == {
-            "val": VALIDATION * len(RENDER_SEEDS),
-            "holdout": HOLDOUT * len(RENDER_SEEDS),
-        }
+        require(
+            Counter(r["split"] for r in rendered)
+            == {
+                "val": VALIDATION * len(RENDER_SEEDS),
+                "holdout": HOLDOUT * len(RENDER_SEEDS),
+            },
+            "Unexpected split counts",
+        )
         with (folder / "edits.csv").open("w") as f:
             writer = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for row in rendered for k in row)))
             writer.writeheader()

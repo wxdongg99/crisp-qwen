@@ -163,8 +163,12 @@ def generated(mixed, directory, tag, setting):
         )
         base = data / "pairs" / key / "base.png"
         require(digest_pixels(base) == row["base_sha"], key)
-        rgb = lambda p: np.asarray(Image.open(p).convert("RGB"), dtype=float).mean(2)
-        yield dict(model=tag, key=key, label=row["label"], **measure(rgb(base), rgb(path)))
+        yield dict(model=tag, key=key, label=row["label"], **measure(mean_rgb(base), mean_rgb(path)))
+
+
+def mean_rgb(path):
+    with Image.open(path) as image:
+        return np.asarray(image.convert("RGB"), dtype=float).mean(2)
 
 
 def digest_pixels(path):

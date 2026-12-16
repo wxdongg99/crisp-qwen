@@ -40,6 +40,13 @@ def grayscale(path):
         return np.array(im.convert("L"))
 
 
+def thumbnail_rmse(left, right):
+    def down(array):
+        return np.asarray(Image.fromarray(array).resize((48, 48), Image.Resampling.BOX), dtype=float)
+
+    return float(np.sqrt(np.mean((down(left) - down(right)) ** 2)))
+
+
 def prepare(dest, pilot, raw):
     rows = read(pilot / "manifest.json")
     require(
@@ -78,8 +85,6 @@ def prepare(dest, pilot, raw):
             y = grayscale(raw / "Images" / (native + ".jpg"))
             mask = grayscale(raw / "Annotations/masks" / (native + ".png")) > 0
             require(y.shape == mask.shape == (512, 512) and mask.any(), native)
-            difference = lambda a, b: float(np.sqrt(np.mean((a.astype(float) - b) ** 2)))
-            down = lambda a: np.asarray(Image.fromarray(a).resize((48, 48), Image.Resampling.BOX))
             mapping[key] = dict(
                 key=key,
                 label=label,
@@ -87,7 +92,7 @@ def prepare(dest, pilot, raw):
                 native=native,
                 area256=int(m.sum()),
                 area512=int(mask.sum()),
-                thumbnail_rmse=difference(down(x), down(y)),
+                thumbnail_rmse=thumbnail_rmse(x, y),
                 **{k: hash_bytes(v) for k, v in dict(x256=x, m256=m, x512=y, m512=mask).items()},
             )
             np.savez(dest / (key + ".npz"), x256=x, m256=m, x512=y, m512=mask)

@@ -3,7 +3,8 @@ torchvision>=0.21
 transformers>=5.17
 diffusers @ git+https://github.com/huggingface/diffusers.git@94af227f2421bd8547ad8a3c52f33e1b170a078a
 accelerate
-pillow
+numpy
+pillow>=9.1
 modelscope
 safetensors
 sentencepiece
@@ -11,3 +12,5 @@ peft>=0.11.1
 datasets
 ftfy
 tensorboard
+
+# Optional evaluation and lint dependencies are declared in pyproject.toml.

@@ -10,7 +10,7 @@ from zju_common import digest, read
 from zju_protocol import GUIDE_SLOTS, PILOT_RENDER_STEPS, RENDER_SEEDS
 from zju_render import Batch, RenderSpec, render
 from zju_run import identify
-from zju_vae import add_vae, resolve_vae
+from zju_vae import add_vae, default_model, resolve_vae
 
 
 def modes_for(tokens, only_lora):
@@ -76,7 +76,7 @@ def pilot_batches(data, rows, seeds, modes, steps):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     add_vae(p)
-    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    p.add_argument("--model", default=default_model())
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--dest", type=Path, required=True)
     source = p.add_mutually_exclusive_group(required=True)

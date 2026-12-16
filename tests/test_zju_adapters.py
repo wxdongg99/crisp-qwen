@@ -1,5 +1,10 @@
 """Adapter dispatch, export and recovery against tiny CPU-only Qwen blocks."""
 
+from tests import require_qwen
+
+require_qwen()
+
+
 import tempfile
 import unittest
 from pathlib import Path

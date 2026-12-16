@@ -1,5 +1,10 @@
 """CPU invariants for the tail, mask-conditioned inference and prompt noise."""
 
+from tests import require_qwen
+
+require_qwen()
+
+
 from pathlib import Path
 import tempfile
 import unittest

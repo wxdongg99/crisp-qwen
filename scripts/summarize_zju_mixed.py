@@ -120,7 +120,7 @@ def report(root, rows):
             stats[metric] = dict(mean=mean(values), sample_sd=stdev(values), seeds=len(values))
         summary[method] = stats
         text = [
-            f"{stats[k]['mean']*100:.2f} ± {stats[k]['sample_sd']*100:.2f}" if k in stats else "—"
+            f"{stats[k]['mean'] * 100:.2f} ± {stats[k]['sample_sd'] * 100:.2f}" if k in stats else "—"
             for k in metrics
         ]
         lines.append("|" + "|".join([method, *text]) + "|")

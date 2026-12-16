@@ -1,9 +1,15 @@
 """Check independent schedules, class routing, BF16 exports and safe rolling resumes on CPU."""
 
+from tests import require_qwen
+
+require_qwen()
+
+
 import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -142,12 +148,10 @@ class DeltaTests(unittest.TestCase):
             tune="tail", pattern=CLASSES[0], run_id="xyz", storage="compact", initial=initial_sha(params)
         )
         base = reference(params)
-        with (
-            TemporaryDirectory() as tmp,
-            patch("torch.cuda.get_rng_state", return_value=torch.zeros(1)),
-            patch("torch.cuda.set_rng_state"),
-            patch("torch.cuda.max_memory_allocated", return_value=0),
-        ):
+        with TemporaryDirectory() as tmp, ExitStack() as mocks:
+            mocks.enter_context(patch("torch.cuda.get_rng_state", return_value=torch.zeros(1)))
+            mocks.enter_context(patch("torch.cuda.set_rng_state"))
+            mocks.enter_context(patch("torch.cuda.max_memory_allocated", return_value=0))
             root = Path(tmp)
             history = []
             for step in (1, 2):

@@ -8,7 +8,6 @@ from statistics import mean, stdev
 
 import numpy as np
 import torch
-from sklearn.metrics import confusion_matrix, f1_score
 from torchvision.models import resnet34
 
 from zju_cls_data import class_order, method_scale, real_data, test_batches, test_groups
@@ -136,6 +135,8 @@ def replay(model, x, sizes=None):
 
 
 def aggregate(root, pilot, also_cpu):
+    from sklearn.metrics import confusion_matrix, f1_score
+
     deterministic()
     protocol, rows, test = validate(root, pilot)
     test_gpu = normalized(test)
@@ -206,7 +207,7 @@ def aggregate(root, pilot, also_cpu):
                         accuracy=accuracy,
                         macro_f1=macro,
                         **dict(zip(labels, recall)),
-                        unchanged_after_fill=n_match / len(primary) if group == "primary" else ""
+                        unchanged_after_fill=n_match / len(primary) if group == "primary" else "",
                     )
                 )
                 for i, name in enumerate(labels):
@@ -216,7 +217,7 @@ def aggregate(root, pilot, also_cpu):
                             seed=seed,
                             group=group,
                             truth=name,
-                            **dict(zip(labels, matrix[i]))
+                            **dict(zip(labels, matrix[i])),
                         )
                     )
             for i, r in enumerate(rows):
@@ -230,7 +231,7 @@ def aggregate(root, pilot, also_cpu):
                         prediction=labels[predicted[i]],
                         correct=int(predicted[i] == truth[i]),
                         cpu_prediction=labels[cpu_pred[i]] if also_cpu else "",
-                        **{"logit_" + k: float(v) for k, v in zip(labels, logits[i])}
+                        **{"logit_" + k: float(v) for k, v in zip(labels, logits[i])},
                     )
                 )
             print(

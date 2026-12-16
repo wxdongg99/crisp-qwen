@@ -4,9 +4,8 @@ import math
 
 import numpy as np
 import torch
-from diffusers.models.transformers.transformer_qwenimage21 import QwenImage21KVCache
-from diffusers.pipelines.qwenimage21.pipeline_qwenimage21 import calculate_shift, retrieve_timesteps
 
+from qwen_compat import QwenImage21KVCache, calculate_shift, retrieve_timesteps
 from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
 from zju_tail import spatial_condition
 

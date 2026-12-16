@@ -1,5 +1,10 @@
 """Check that a LoRA-only evaluation cannot silently resume a different run."""
 
+from tests import require_qwen
+
+require_qwen()
+
+
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory

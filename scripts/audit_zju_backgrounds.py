@@ -32,7 +32,9 @@ def audit(small, raw, generated, output):
         hashes[key] = (owners[path.stem], path.stem)
     rows = []
     for label in CLASSES:
-        originals = sorted((generated / "fabric" / label / "ori").glob("*.jpg"), key=lambda p: int(p.stem))
+        originals = sorted(
+            (generated / "fabric" / label / "ori").glob("*.jpg"), key=lambda p: int(p.stem)
+        )
         if not originals:
             raise ValueError(f"Missing originals for {label}")
         for p in originals:

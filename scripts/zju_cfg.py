@@ -15,7 +15,7 @@ from zju_pattern import pattern_batches
 from zju_protocol import TARGET_TOKENS, bank_plan
 from zju_render import Batch, RenderSpec, render
 from zju_routes import resolve_routes, route_info
-from zju_vae import add_vae, resolve_vae
+from zju_vae import add_vae, default_model, resolve_vae
 
 
 def scales(value):
@@ -181,7 +181,7 @@ def run(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     add_vae(p)
-    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    p.add_argument("--model", default=default_model())
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--checkpoint", "--adapter", type=Path)
     source.add_argument("--tokens", type=Path)

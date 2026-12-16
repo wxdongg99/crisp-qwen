@@ -20,7 +20,7 @@ from zju_pattern import schedule_sha, training_schedule
 from zju_protocol import CLASSES, LATENT_CHANNELS, TARGET_TOKENS, VALIDATION
 from zju_run import identify, restore, snapshot
 from zju_tail import adamw_parameters
-from zju_vae import add_vae, resolve_vae
+from zju_vae import add_vae, default_model, resolve_vae
 
 
 def run(a):
@@ -179,7 +179,7 @@ if __name__ == "__main__":
     add_vae(p)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--name", help="Run folder, defaults to the pattern for per-class runs")
-    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    p.add_argument("--model", default=default_model())
     p.add_argument("--objective", choices=["global", "lfp"], required=True)
     p.add_argument("--steps", type=int, default=FLOW["steps"])
     p.add_argument("--optimizer", choices=("adamw", "muon"), default="adamw")

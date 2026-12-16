@@ -18,10 +18,11 @@ from diffusers import QwenImage21Pipeline
 from PIL import Image
 from torch import nn
 
+from zju_common import require
 from zju_pairs import CLASSES
 from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
 from zju_tokens import FabricTokens
-from zju_vae import add_vae, pipeline, resolve_vae
+from zju_vae import add_vae, default_model, pipeline, resolve_vae
 
 
 def pixel_tensor(im):
@@ -61,12 +62,12 @@ def train(a):
             state = pipe.vae.encode(pixel_tensor(target)).latent_dist.sample()
             ref = pipe.vae.encode(pixel_tensor(cond)).latent_dist.mode()
             cached.append((cond, ((ref - mean) * invstd).to(dtype), ((state - mean) * invstd).to(dtype)))
-        assert state.shape == (1, LATENT_CHANNELS, 1, GRID, GRID)
+        require(state.shape == (1, LATENT_CHANNELS, 1, GRID, GRID), "Unexpected latent shape")
         orig = pipe.encode_prompt(rows[0]["caption"], image=[cached[0][0]], device="cuda:1")[0]
         tokens.label = rows[0]["label"]
         same = pipe.encode_prompt(rows[0]["caption"], image=[cached[0][0]], device="cuda:1")[0]
         init_diff = (orig - same).abs().max().item()
-        assert init_diff == 0
+        require(init_diff == 0, "Initial token differs from the original embedding")
     pipe.vae.to("cpu")
     torch.cuda.empty_cache()
     start = time.monotonic()
@@ -82,7 +83,10 @@ def train(a):
             tokens.label = r["label"]
             optimizer.zero_grad(set_to_none=True)
             e, m, pad = pipe.encode_prompt(r["caption"], image=[cond], device="cuda:1")
-            assert e.requires_grad and int(pad.sum()) == GUIDE_SLOTS
+            require(
+                e.requires_grad and int(pad.sum()) == GUIDE_SLOTS,
+                "Missing prompt gradient or invalid guide slots",
+            )
             noise = torch.randn_like(x)
             idx = int(torch.rand(1).item() * pipe.scheduler.config.num_train_timesteps)
             t = pipe.scheduler.timesteps[idx : idx + 1].to("cuda:0")
@@ -106,7 +110,7 @@ def train(a):
             loss = (velocity.float() - (noise - x).float()).square().mean()
             loss.backward()
             grad = nn.utils.clip_grad_norm_(tokens.bank.parameters(), 1.0, error_if_nonfinite=True)
-            assert grad.item() > 0 and loss.isfinite()
+            require(grad.item() > 0 and loss.isfinite(), "Invalid loss or token gradient")
             optimizer.step()
             step += 1
             with (a.out / "steps.jsonl").open("a") as fh:
@@ -132,11 +136,14 @@ def train(a):
                     flush=True,
                 )
     for module in [pipe.transformer, pipe.text_encoder, pipe.vae]:
-        assert not any(p.grad is not None or p.requires_grad for p in module.parameters())
+        require(
+            not any(p.grad is not None or p.requires_grad for p in module.parameters()),
+            "Frozen base received gradients",
+        )
     path = a.out / "tokens.safetensors"
     tokens.save(path)
     updates = {k: float((v.detach() - tokens.initial).norm()) for k, v in tokens.bank.items()}
-    assert all(x > 0 for x in updates.values())
+    require(all(x > 0 for x in updates.values()), "One or more tokens did not change")
     result = dict(
         vae=vae.identity,
         steps=step,
@@ -156,7 +163,7 @@ def train(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     add_vae(p)
-    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    p.add_argument("--model", default=default_model())
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--seed", type=int, default=23)

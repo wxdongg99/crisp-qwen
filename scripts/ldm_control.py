@@ -3,16 +3,15 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import random
+from pathlib import Path
 
 import numpy as np
-from omegaconf import OmegaConf
-from PIL import Image
 import torch
+from PIL import Image
 from torch.utils.data import default_collate
-from ldm.util import instantiate_from_config
-from ldm.data.personalized import imagenet_templates_small
+
+from zju_common import require
 
 
 @torch.no_grad()
@@ -24,6 +23,10 @@ def main():
     p.add_argument("--checkpoint", type=Path, required=True)
     p.add_argument("--seeds", nargs="+", type=int, default=[42, 43])
     args = p.parse_args()
+    from ldm.data.personalized import imagenet_templates_small
+    from ldm.util import instantiate_from_config
+    from omegaconf import OmegaConf
+
     rows = json.loads((args.data / "manifest.json").read_text())
     args.dest.mkdir(parents=True, exist_ok=False)
     cfg = OmegaConf.load(args.config)
@@ -74,7 +77,7 @@ def main():
                 )
                 for kind, col in [("ldm", "samples_inpainting"), ("recon", "reconstruction")]:
                     arr = images[col].permute(0, 2, 3, 1)
-                    assert arr.isfinite().all()
+                    require(arr.isfinite().all(), "Nonfinite LDM pixels")
                     arr = ((arr + 1) * 127.5).round().clamp(0, 255).byte().cpu().numpy()
                     for i, r in enumerate(ids):
                         sub = args.dest / kind / str(seed)

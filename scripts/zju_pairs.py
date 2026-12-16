@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from zju_common import require
 from zju_protocol import CLASSES as CLASSES
 from zju_protocol import IMAGE_SIZE, REAL_IDS, SPLITS
 
@@ -118,7 +119,7 @@ def export(small, raw, dest):
                 cols["caption"].append(row["caption"])
             else:
                 proxy = interpolate(tgt, mask)
-                assert mark(proxy, mask).tobytes() == guide.tobytes()
+                require(mark(proxy, mask).tobytes() == guide.tobytes(), "Proxy changes visible pixels")
                 proxy.save(folder / "proxy.png")
                 identifier = ids[i - len(SPLITS["train"])]
                 base = (
@@ -139,10 +140,13 @@ def export(small, raw, dest):
     )
     Dataset.from_dict(cols, features=features).to_parquet(str(dest / "train/train.parquet"))
     real = load_dataset(str(dest / "train"), split="train")
-    assert len(real) == len(CLASSES) * len(SPLITS["train"])
+    require(len(real) == len(CLASSES) * len(SPLITS["train"]), "Wrong training pair count")
     for j, r in enumerate(real):
-        assert fingerprint(r["image"]) == fingerprint(cols["image"][j])
-        assert fingerprint(r["condition"]) == fingerprint(cols["condition"][j])
+        require(fingerprint(r["image"]) == fingerprint(cols["image"][j]), "Parquet changed target pixels")
+        require(
+            fingerprint(r["condition"]) == fingerprint(cols["condition"][j]),
+            "Parquet changed guide pixels",
+        )
     (dest / "manifest.json").write_text(json.dumps(records, indent=2) + "\n")
     print({s: sum(r["split"] == s for r in records) for s in ("train", "val", "holdout")})
     print(

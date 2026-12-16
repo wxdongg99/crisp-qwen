@@ -2,9 +2,10 @@
 
 import torch
 from diffusers import FlowMatchEulerDiscreteScheduler, QwenImage21Transformer2DModel
-from diffusers.models.transformers.transformer_qwenimage21 import _qwenimage21_prefix_segments
 from peft import LoraConfig
 
+from qwen_compat import prefix_segments
+from zju_common import require
 from zju_lfp import region_losses
 from zju_pattern import validation_rows
 from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, TARGET_TOKENS, VALIDATION
@@ -34,7 +35,7 @@ def configure_lora(net):
     if len(params) != count or sum(p.numel() for p in params.values()) != count * net.inner_dim * 8:
         raise ValueError("Unexpected LoRA targets")
     for name, p in params.items():
-        assert "lora_" in name
+        require("lora_" in name, "Unexpected trainable parameter")
         p.data = p.data.float()
     return net.train(), params
 
@@ -99,7 +100,10 @@ class FlowStep:
         self.lfp = objective == "lfp"
         device = next(model.parameters()).device
         self.img_mask = bank["img_mask"].to(device)
-        assert model.config.causal_condition and self.img_mask.sum() == 2 * GUIDE_SLOTS
+        require(
+            model.config.causal_condition and self.img_mask.sum() == 2 * GUIDE_SLOTS,
+            "Expected a causal layout with two guide spans",
+        )
         # Same operations as QwenImage21Transformer2DModel.forward, with indices
         # and positions created once outside CUDA graph capture.
         mask = self.img_mask[0]
@@ -108,7 +112,7 @@ class FlowStep:
         self.positions = layout.nonzero(as_tuple=True)[0]
         self.rotary = model.pos_embed(self.shapes, layout, device=layout.device)
         ids, self.is_target = model.build_token_metadata(layout, self.shapes)
-        self.segments = _qwenimage21_prefix_segments(ids, int((~self.is_target).sum()))
+        self.segments = prefix_segments(ids, int((~self.is_target).sum()))
         self.fixed = [
             torch.empty_like(bank[k][:1], device=device)
             for k in ("condition", "target", "prompt", "mask")

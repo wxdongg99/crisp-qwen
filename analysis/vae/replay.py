@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 import torch
-from analysis.vae.metrics import measure
+from analysis.vae.metrics import mean_rgb, measure
 from diffusers import AutoencoderKLQwenImage21
 from PIL import Image
 from safetensors.torch import save_file
@@ -92,12 +92,11 @@ def compare(a):
         require(row["sha256"] == digest(reference / cfg / (key + ".png")), f"Stock PNG differs: {key}")
         other.save(out / (key + ".png"))
         d = a.mixed / "data/pairs" / key
-        rgb = lambda p: np.asarray(Image.open(p).convert("RGB"), dtype=float).mean(2)
-        base = rgb(d / "base.png")
+        base = mean_rgb(d / "base.png")
         mask = np.asarray(Image.open(d / "mask.png").convert("L")) > 0
         for name, gray in [
-            ("stock", rgb(dest / cfg / (key + ".png"))),
-            ("fix", rgb(out / (key + ".png"))),
+            ("stock", mean_rgb(dest / cfg / (key + ".png"))),
+            ("fix", mean_rgb(out / (key + ".png"))),
         ]:
             diff = np.abs(gray - base)
             results.append(

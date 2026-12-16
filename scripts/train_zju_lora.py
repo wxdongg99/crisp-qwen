@@ -10,9 +10,9 @@ from pathlib import Path
 
 import torch
 
-from zju_common import atomic_json
+from zju_common import atomic_json, require
 from zju_protocol import SIZE
-from zju_vae import add_vae, resolve_vae
+from zju_vae import add_vae, default_model, resolve_vae
 
 TRAINER = (
     Path(__file__).resolve().parents[1]
@@ -26,7 +26,7 @@ def route_encoder(trainer, text_device):
 
     @contextmanager
     def place(module, *, device, offload):
-        assert offload
+        require(offload, "Split text encoding requires offload")
         if not isinstance(module, trainer.QwenImage21Pipeline):
             module.to(device)
             yield
@@ -53,7 +53,7 @@ def route_encoder(trainer, text_device):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     add_vae(p)
-    p.add_argument("--model", default="models/Qwen-Image-2.1")
+    p.add_argument("--model", default=default_model())
     p.add_argument("--pairs", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--text-device", default="cpu", help="cpu or a second visible GPU such as cuda:1")
@@ -140,9 +140,11 @@ def main():
     from safetensors.torch import load_file
 
     weights = load_file(str(adapter))
-    assert weights and all(x.isfinite().all() for x in weights.values())
+    require(
+        weights and all(x.isfinite().all() for x in weights.values()), "Missing or nonfinite LoRA weights"
+    )
     b = [x for k, x in weights.items() if "lora_B" in k]
-    assert b and all(x.count_nonzero() > 0 for x in b)
+    require(b and all(x.count_nonzero() > 0 for x in b), "Missing or unchanged LoRA B matrices")
     result = {
         "elapsed_s": time.monotonic() - start,
         "adapter_sha256": hashlib.sha256(adapter.read_bytes()).hexdigest(),

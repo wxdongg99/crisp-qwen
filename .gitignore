@@ -5,3 +5,6 @@ __pycache__/
 .env
 
 /configs/paths.env
+.ruff_cache/
+*.egg-info/
+build/

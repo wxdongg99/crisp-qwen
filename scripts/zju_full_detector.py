@@ -319,8 +319,6 @@ def train(root, pilot, scale, seed):
 
 
 def main():
-    if not __debug__:
-        raise RuntimeError("Run with assertions enabled")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--pilot", type=Path, required=True)
