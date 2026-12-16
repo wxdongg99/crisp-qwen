@@ -1,7 +1,6 @@
 """Run the vendored img2img trainer with a separate frozen text encoder device."""
 
 import argparse
-import hashlib
 import importlib.util
 import os
 import time
@@ -10,7 +9,7 @@ from pathlib import Path
 
 import torch
 
-from zju_common import atomic_json, require
+from zju_common import atomic_json, digest, require
 from zju_protocol import SIZE
 from zju_vae import add_vae, default_model, resolve_vae
 
@@ -50,31 +49,7 @@ def route_encoder(trainer, text_device):
     trainer.offload_models = place
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    add_vae(p)
-    p.add_argument("--model", default=default_model())
-    p.add_argument("--pairs", type=Path, required=True)
-    p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--text-device", default="cpu", help="cpu or a second visible GPU such as cuda:1")
-    p.add_argument("--steps", type=int, default=120)
-    p.add_argument("--rank", type=int, default=8)
-    p.add_argument("--lr", type=float, default=1e-4)
-    p.add_argument("--seed", type=int, default=23)
-    a = p.parse_args()
-    if a.out.exists():
-        p.error("Use a new output directory to preserve prior runs")
-    # The vendored trainer initializes its own Hub clients on import.
-    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_DATASETS_OFFLINE="1")
-    spec = importlib.util.spec_from_file_location("upstream_qwen21", TRAINER)
-    tr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tr)
-    route_encoder(tr, torch.device(a.text_device))
-    vae = resolve_vae(a.model, a.vae)
-    # Replace the trainer module's local loader only, never the global Diffusers class.
-    from types import SimpleNamespace
-
-    tr.AutoencoderKLQwenImage21 = SimpleNamespace(from_pretrained=lambda *args, **kwargs: vae.load())
+def trainer_options(a):
     opts = [
         "--pretrained_model_name_or_path",
         str(a.model),
@@ -122,6 +97,35 @@ def main():
         "--report_to",
         "tensorboard",
     ]
+    return opts
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    add_vae(p)
+    p.add_argument("--model", default=default_model())
+    p.add_argument("--pairs", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--text-device", default="cpu", help="cpu or a second visible GPU such as cuda:1")
+    p.add_argument("--steps", type=int, default=120)
+    p.add_argument("--rank", type=int, default=8)
+    p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--seed", type=int, default=23)
+    a = p.parse_args()
+    if a.out.exists():
+        p.error("Use a new output directory to preserve prior runs")
+    # The vendored trainer initializes its own Hub clients on import.
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_DATASETS_OFFLINE="1")
+    spec = importlib.util.spec_from_file_location("upstream_qwen21", TRAINER)
+    tr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tr)
+    route_encoder(tr, torch.device(a.text_device))
+    vae = resolve_vae(a.model, a.vae)
+    # Replace the trainer module's local loader only, never the global Diffusers class.
+    from types import SimpleNamespace
+
+    tr.AutoencoderKLQwenImage21 = SimpleNamespace(from_pretrained=lambda *args, **kwargs: vae.load())
+    opts = trainer_options(a)
     tr.args = tr.parse_args(opts)
     a.out.mkdir(parents=True, exist_ok=False)
     metadata = {
@@ -130,8 +134,8 @@ def main():
         "text_device": a.text_device,
         "torch": torch.__version__,
         "visible": os.environ.get("CUDA_VISIBLE_DEVICES"),
-        "trainer_sha256": hashlib.sha256(TRAINER.read_bytes()).hexdigest(),
-        "pairs_sha256": hashlib.sha256((a.pairs / "train.parquet").read_bytes()).hexdigest(),
+        "trainer_sha256": digest(TRAINER),
+        "pairs_sha256": digest(a.pairs / "train.parquet"),
     }
     atomic_json(a.out / "launch.json", metadata)
     start = time.monotonic()
@@ -147,7 +151,7 @@ def main():
     require(b and all(x.count_nonzero() > 0 for x in b), "Missing or unchanged LoRA B matrices")
     result = {
         "elapsed_s": time.monotonic() - start,
-        "adapter_sha256": hashlib.sha256(adapter.read_bytes()).hexdigest(),
+        "adapter_sha256": digest(adapter),
         "tensors": len(weights),
         "nonzero_B": len(b),
         "params": sum(v.numel() for v in weights.values()),

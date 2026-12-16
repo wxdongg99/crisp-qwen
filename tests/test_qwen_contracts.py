@@ -46,6 +46,33 @@ class QwenContracts(unittest.TestCase):
             prompt=torch.randn(1, GUIDE_SLOTS + 2, 32),
         )
 
+    def test_unpatched_latents_round_trip_and_token_only_step(self):
+        from qwen_compat import pack_latents, unpack_latents
+        from train_zju_tokens import token_step
+
+        pipe = object.__new__(QwenImage21Pipeline)
+        pipe.vae_scale_factor = 16
+        batch = torch.randn(2, LATENT_CHANNELS, 1, GRID, GRID)
+        z = pack_latents(pipe, batch)
+        self.assertEqual(z.shape, (2, TARGET_TOKENS, LATENT_CHANNELS))
+        self.assertTrue(torch.equal(unpack_latents(pipe, z), batch))
+        bank = torch.nn.ParameterDict({"pattern16": torch.nn.Parameter(torch.ones(1))})
+        tokens = SimpleNamespace(bank=bank)
+        before = bank["pattern16"].detach().clone()
+        pipe.encode_prompt = lambda *a, **kw: (bank[tokens.label], None, torch.ones((1, GUIDE_SLOTS)))
+        pipe.scheduler = SimpleNamespace(
+            config=SimpleNamespace(num_train_timesteps=1),
+            timesteps=torch.ones(1),
+            sigmas=torch.tensor([0.25]),
+        )
+        pipe.transformer = lambda **kw: (kw["hidden_states"] * kw["encoder_hidden_states"],)
+        opt = torch.optim.Adam(bank.parameters(), lr=0.001)
+        sigma, loss, grad = token_step(
+            pipe, tokens, opt, dict(caption="pattern16", label="pattern16"), (None, batch[:1], batch[1:])
+        )
+        self.assertTrue(sigma == 0.25 and grad > 0 and loss.isfinite())
+        self.assertFalse(torch.equal(before, bank["pattern16"]))
+
     def test_prefix_segments_do_not_consume_target_tokens(self):
         ids = torch.tensor([-1, -1, 0, 0, -1, 1, 1, 1])
         self.assertEqual(prefix_segments(ids, 5), [(0, 2, True), (2, 4, False), (4, 5, True)])

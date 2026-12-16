@@ -36,6 +36,12 @@ def resolve_routes(root, step=None):
     for key in (
         "tune",
         "blocks",
+        "rank",
+        "alpha",
+        "objective",
+        "optimizer",
+        "lr",
+        "seed",
         "model",
         "prompt",
         "initial",

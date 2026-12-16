@@ -9,10 +9,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import torch
-from diffusers import QwenImage21Transformer2DModel
+from diffusers import QwenImage21Pipeline, QwenImage21Transformer2DModel
 from safetensors.torch import load_file
 
 from zju_adapters import LoRA, Tail, TailOptions, restore_weights
@@ -65,7 +65,33 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(sha, digest(path))
         self.assertEqual(adapter.prompt({"caption": "per pattern"}, cfg), "per pattern")
         with self.assertRaises(ValueError):
-            LoRA(TailOptions("tiny", pattern="pattern16"))
+            LoRA(TailOptions("tiny", storage="compact"))
+
+    def test_independent_lora_activates_only_target_and_checks_digest(self):
+        net, params = configure_lora(tiny())
+        routes = {}
+        for i, pattern in enumerate(("pattern16", "pattern17"), start=1):
+            LoRA(TailOptions("tiny", pattern=pattern))
+            folder = self.root / pattern
+            path = folder / LoRA.filename
+            with torch.no_grad():
+                for param in params.values():
+                    param.fill_(i)
+            LoRA.save(net, params, path, None, {})
+            routes[pattern] = dict(checkpoint=str(folder), weight_sha=digest(path))
+        pipe = QwenImage21Pipeline(None, None, None, MagicMock(), tiny())
+        spec = SimpleNamespace(routes=routes)
+        switch = LoRA.load_for_inference(pipe, spec)
+        for label in ("pattern16", "pattern17", "pattern16"):
+            switch(label)
+            self.assertEqual(pipe.get_active_adapters(), [label])
+            layer = next(
+                v for k, v in pipe.transformer.named_parameters() if "lora_A." + label + "." in k
+            )
+            self.assertTrue((layer == (1 if label == "pattern16" else 2)).all())
+        routes["pattern18"] = dict(routes["pattern16"], weight_sha="corrupt")
+        with self.assertRaises(ValueError):
+            switch("pattern18")
 
     def test_tail_switch_restores_projection_and_weights(self):
         options = TailOptions("tiny", storage="full", text_noise=0.05)

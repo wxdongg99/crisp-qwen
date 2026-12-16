@@ -9,6 +9,7 @@ import torch
 from PIL import Image
 from safetensors import safe_open
 
+from qwen_compat import prompt_ids
 from zju_common import digest, save_features
 from zju_lfp import validate_views
 from zju_pairs import mark
@@ -22,8 +23,8 @@ def text_positions(pipe, guide, caption, pad):
     tokenizer = pipe.processor.tokenizer
     template = pipe.prompt_template_ti2i.format(caption)
     tokens = pipe.processor(text=[template], images=[guide.convert("RGB")], return_tensors="pt")
-    ids = tokens.input_ids[0, pipe._drop_idx :]
-    if not torch.equal(ids == pipe._img_token_id, pad[0]):
+    ids, image_token = prompt_ids(pipe, tokens)
+    if not torch.equal(ids == image_token, pad[0]):
         raise ValueError("Encoder layout changed")
     words = tokenizer.encode(caption, add_special_tokens=False)
     hits = [i for i in range(len(ids)) if ids[i : i + len(words)].tolist() == words]

@@ -5,7 +5,7 @@ import math
 import numpy as np
 import torch
 
-from qwen_compat import QwenImage21KVCache, calculate_shift, retrieve_timesteps
+from qwen_compat import QwenImage21KVCache, calculate_shift, retrieve_timesteps, unpack_latents
 from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
 from zju_tail import spatial_condition
 
@@ -106,9 +106,10 @@ def parity_check(pipe, prompts, seeds, coverage):
     return float((candidate - ref).abs().max())
 
 
-def decode(pipe, latents):
-    z = pipe._unpack_latents(latents, SIZE, SIZE, pipe.vae_scale_factor).to(pipe.vae.dtype)
-    mean = z.new_tensor(pipe.vae.config.latents_mean).view(1, LATENT_CHANNELS, 1, 1, 1)
-    std = z.new_tensor(pipe.vae.config.latents_std).view(1, LATENT_CHANNELS, 1, 1, 1)
-    rgb = pipe.vae.decode(z * std + mean, return_dict=False)[0][:, :, 0]
+def decode(pipe, latents, vae=None):
+    vae = pipe.vae if vae is None else vae
+    z = unpack_latents(pipe, latents).to(vae.dtype)
+    mean = z.new_tensor(vae.config.latents_mean).view(1, LATENT_CHANNELS, 1, 1, 1)
+    std = z.new_tensor(vae.config.latents_std).view(1, LATENT_CHANNELS, 1, 1, 1)
+    rgb = vae.decode(z * std + mean, return_dict=False)[0][:, :, 0]
     return pipe.image_processor.postprocess(rgb, output_type="pil")

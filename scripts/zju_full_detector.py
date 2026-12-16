@@ -155,30 +155,7 @@ def finish_epoch(plan, opt, sch, completed):
     check_schedule(plan, opt, sch, completed)
 
 
-def train(root, pilot, scale, seed):
-    from unet_utils.model_unet import DiscriminativeSubNetwork
-
-    from zju_loc_data import check_test, evaluate, init, test_data
-
-    plan = bank_plan(root / "protocol.json")
-    per_epoch = plan["updates_per_epoch"]
-    require(scale in plan["scales"] and seed in plan["seeds"], "Unspecified setting")
-    dest = root / "localization" / setting_name(scale) / str(seed)
-    dest.mkdir(exist_ok=True, parents=True)
-    done = dest / "result.json"
-    if done.exists():
-        old = read(done)
-        require(
-            old["prediction_sha"] == digest(dest / "scores.npy")
-            and old["checkpoint_sha"] == digest(dest / "final.pt")
-            and old["protocol_sha"] == digest(root / "protocol.json")
-            and old["manifest_sha"] == GeneratedSet.for_run(root, plan).sha,
-            done,
-        )
-        return
-    test, gt, classes = test_data(pilot)
-    hashes = [hash_bytes(x) for x in test]
-    check_test(hashes, gt)
+def prepare_batches(root, plan, scale, seed, hashes, gt):
     data, mask, bases, manifest_sha = dataset(
         root, scale, set(hashes), {hash_bytes(x) for x in gt if x.any()}
     )
@@ -188,7 +165,19 @@ def train(root, pilot, scale, seed):
     x = torch.from_numpy(data).permute(0, 3, 1, 2).contiguous().cuda().float().div_(255.0)
     y = torch.from_numpy(mask).cuda()
     del data, mask
-    parity = check_loss("cuda")
+    return (
+        x,
+        y,
+        indices,
+        dict(schedule_sha=hash_bytes(order), pair_sha=hash_bytes(bases), manifest_sha=manifest_sha),
+    )
+
+
+def init_detector(pilot, seed, hashes):
+    from unet_utils.model_unet import DiscriminativeSubNetwork
+
+    from zju_loc_data import init
+
     torch.manual_seed(seed)
     net = DiscriminativeSubNetwork(in_channels=3, out_channels=2, base_channels=64).cuda()
     net.apply(init)
@@ -202,24 +191,11 @@ def train(root, pilot, scale, seed):
     initial = hashlib.sha256()
     for v in net.state_dict().values():
         initial.update(v.detach().cpu().numpy().tobytes())
-    signature = dict(
-        scale=scale,
-        seed=seed,
-        init=first,
-        full_init=initial.hexdigest(),
-        deterministic=torch.are_deterministic_algorithms_enabled(),
-        resize_backward="separable_fp32",
-        schedule_sha=hash_bytes(order),
-        pair_sha=hash_bytes(bases),
-        test_sha=hashes,
-        gt_sha=hash_bytes(gt),
-        manifest_sha=manifest_sha,
-        protocol_sha=digest(root / "protocol.json"),
-    )
-    opt = torch.optim.Adam(net.parameters(), lr=plan["lr"])
-    sch = torch.optim.lr_scheduler.MultiStepLR(opt, plan["lr_milestones"], gamma=plan["gamma"])
-    identify(dest, "localization", signature)
-    last = dest / "last.pt"
+    return net, first, initial.hexdigest()
+
+
+def restore_detector(last, signature, plan, net, opt, sch):
+    per_epoch = plan["updates_per_epoch"]
     losses = []
     rates = []
     completed = 0
@@ -230,30 +206,49 @@ def train(root, pilot, scale, seed):
         opt.load_state_dict(state["optimizer"])
         sch.load_state_dict(state["scheduler"])
         losses, completed, rates = state["loss"], state["epoch"], state["learning_rates"]
-        require(0 <= completed <= plan["epochs"] and len(rates) == completed, last)
+        require(0 < completed <= plan["epochs"] and len(rates) == completed, last)
+        check_schedule(plan, opt, sch, completed)
         require(
             len(losses) == per_epoch * completed
+            and np.isfinite(losses).all()
+            and len(opt.state) == sum(len(group["params"]) for group in opt.param_groups) > 0
             and all(int(v["step"]) == per_epoch * completed for v in opt.state.values()),
             last,
         )
         torch.set_rng_state(state["cpu_rng"])
         torch.cuda.set_rng_state(state["gpu_rng"])
         del state
+    return losses, rates, completed
+
+
+def run_epoch(net, opt, x, y, batches):
+    net.train()
+    epoch_losses = []
+    for ids in batches.unbind():
+        opt.zero_grad(set_to_none=True)
+        loss = gpu_focal(net(x.index_select(0, ids)), y.index_select(0, ids))
+        loss.backward()
+        opt.step()
+        epoch_losses.append(loss.detach())
+    values = torch.stack(epoch_losses).cpu().tolist()
+    require(len(values) == len(batches) and np.isfinite(values).all(), "Nonfinite training loss")
+    return values
+
+
+def train_epochs(plan, dest, net, signature, batches, parity):
+    x, y, indices = batches
+    scale, seed = signature["scale"], signature["seed"]
+    opt = torch.optim.Adam(net.parameters(), lr=plan["lr"])
+    sch = torch.optim.lr_scheduler.MultiStepLR(opt, plan["lr_milestones"], gamma=plan["gamma"])
+    identify(dest, "localization", signature)
+    last = dest / "last.pt"
+    losses, rates, completed = restore_detector(last, signature, plan, net, opt, sch)
     print("start", scale, seed, "epoch", completed, signature["full_init"][:10], parity, flush=True)
     for epoch in range(completed, plan["epochs"]):
         check_schedule(plan, opt, sch, epoch)
         rates.append(opt.param_groups[0]["lr"])
         t = time.monotonic()
-        net.train()
-        epoch_losses = []
-        for ids in indices[epoch].unbind():
-            opt.zero_grad(set_to_none=True)
-            loss = gpu_focal(net(x.index_select(0, ids)), y.index_select(0, ids))
-            loss.backward()
-            opt.step()
-            epoch_losses.append(loss.detach())
-        values = torch.stack(epoch_losses).cpu().tolist()
-        require(len(values) == per_epoch and np.isfinite(values).all(), "Nonfinite training loss")
+        values = run_epoch(net, opt, x, y, indices[epoch])
         losses.extend(values)
         finish_epoch(plan, opt, sch, epoch + 1)
         atomic_save(
@@ -297,6 +292,48 @@ def train(root, pilot, scale, seed):
         "Incomplete optimizer",
     )
     check_schedule(plan, opt, sch, plan["epochs"])
+    return last, losses, rates
+
+
+def train(root, pilot, scale, seed):
+    from zju_loc_data import check_test, evaluate, test_data
+
+    plan = bank_plan(root / "protocol.json")
+    require(scale in plan["scales"] and seed in plan["seeds"], "Unspecified setting")
+    dest = root / "localization" / setting_name(scale) / str(seed)
+    dest.mkdir(exist_ok=True, parents=True)
+    done = dest / "result.json"
+    if done.exists():
+        old = read(done)
+        require(
+            old["prediction_sha"] == digest(dest / "scores.npy")
+            and old["checkpoint_sha"] == digest(dest / "final.pt")
+            and old["protocol_sha"] == digest(root / "protocol.json")
+            and old["manifest_sha"] == GeneratedSet.for_run(root, plan).sha,
+            done,
+        )
+        return
+    test, gt, classes = test_data(pilot)
+    hashes = [hash_bytes(x) for x in test]
+    check_test(hashes, gt)
+    x, y, indices, source = prepare_batches(root, plan, scale, seed, hashes, gt)
+    parity = check_loss("cuda")
+    net, first, initial = init_detector(pilot, seed, hashes)
+    signature = dict(
+        scale=scale,
+        seed=seed,
+        init=first,
+        full_init=initial,
+        deterministic=torch.are_deterministic_algorithms_enabled(),
+        resize_backward="separable_fp32",
+        schedule_sha=source["schedule_sha"],
+        pair_sha=source["pair_sha"],
+        test_sha=hashes,
+        gt_sha=hash_bytes(gt),
+        manifest_sha=source["manifest_sha"],
+        protocol_sha=digest(root / "protocol.json"),
+    )
+    last, losses, rates = train_epochs(plan, dest, net, signature, (x, y, indices), parity)
     atomic_save(net.state_dict(), dest / "final.pt")
     metrics = evaluate(net, test, gt, classes, dest)
     require(

@@ -14,11 +14,11 @@ from safetensors import safe_open
 from safetensors.torch import load_file
 
 from zju_common import atomic_json, digest, read, require
-from zju_compact import DELTA, FORMAT, linear_matrix
+from zju_compact import FORMAT, linear_matrix
 from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_views
 from zju_pattern import schedule_sha, training_schedule, validation_rows
 from zju_protocol import LATENT_CHANNELS, TAIL_COUNT, TARGET_TOKENS, VALIDATION
-from zju_tail import PROMPT, WEIGHTS
+from zju_tail import PROMPT
 
 
 def validate_inputs(root, pilot):
@@ -82,12 +82,40 @@ def validate_inputs(root, pilot):
     )
 
 
+def check_optimizer(state, config, step):
+    groups = state["optimizer"]["param_groups"]
+    require(all(g["weight_decay"] == config["wd"] for g in groups), "Weight decay mismatch")
+    if config["optimizer"] == "Muon":
+        require(
+            all(groups[0][key] == value for key, value in config["muon"].items()),
+            "Muon hyperparameters changed",
+        )
+    else:
+        require(config["optimizer"] == "AdamW", "Unknown optimizer")
+    for entry in state["optimizer"]["state"].values():
+        require(int(entry["step"]) == step, "Optimizer step mismatch")
+        if config["optimizer"] == "Muon":
+            momentum = entry["momentum_buffer"]
+            require(
+                momentum.dtype == torch.float32 and torch.isfinite(momentum).all(),
+                "Invalid Muon momentum",
+            )
+            require(momentum.shape in ((4096, 8), (8, 4096)), "Unexpected Muon matrix shape")
+        else:
+            require(
+                torch.isfinite(entry["exp_avg"]).all() and torch.isfinite(entry["exp_avg_sq"]).all(),
+                "Nonfinite Adam moments",
+            )
+
+
 def audit_snapshot(folder, config, step):
     v = read(folder / "validation.json")
     require(v["step"] == step == v["history_length"], "Step count disagrees with snapshot history")
-    tail = config.get("tune") == "tail"
+    from zju_adapters import ADAPTERS, storage
+
+    policy = ADAPTERS[config.get("tune", "lora")]
     compact = config.get("storage") == "compact"
-    adapter = folder / (DELTA if compact else WEIGHTS if tail else "pytorch_lora_weights.safetensors")
+    adapter = folder / storage(config).filename
     require(digest(adapter) == v["adapter_sha"], "Export digest mismatch")
     state_file = folder / ("resume.pt" if compact else "state.pt")
     exported = load_file(str(adapter))
@@ -113,96 +141,8 @@ def audit_snapshot(folder, config, step):
     state = torch.load(state_file, map_location="cpu", weights_only=True, mmap=True)
     require(state["step"] == step and state["config"] == config, "Wrong state step or configuration")
     require("cuda_rng" in state and "torch_rng" in state, "Missing CPU or CUDA random state")
-    layers = state["trainable"] if compact else exported
-    groups = state["optimizer"]["param_groups"]
-    if tail:
-        require(
-            len(config["blocks"]) == TAIL_COUNT and config["optimizer"] == "AdamW",
-            "Unexpected trainable blocks or optimizer",
-        )
-        if compact:
-            require(layers.keys() == exported.keys(), "Wrong compact export keys")
-            require(
-                all(torch.equal(x, layers[k]) for k, x in exported.items() if not linear_matrix(k)),
-                "Compact nonmatrix weights differ",
-            )
-        else:
-            require(state["trainable"] is None, "Full tail duplicated in optimizer state")
-        projection = "lfp_projection.weight"
-        require((projection in layers) == config["spatial"], "Unexpected projection presence")
-        if config["spatial"]:
-            require(
-                math.isclose(
-                    layers[projection].square().mean().sqrt().item(), v["projection_rms"], rel_tol=1e-5
-                ),
-                "Projection RMS mismatch",
-            )
-        require(
-            all(
-                k == projection
-                or k.startswith(tuple(f"transformer_blocks.{i}." for i in config["blocks"]))
-                for k in layers
-            ),
-            "Unexpected trainable layer",
-        )
-        require(
-            len(layers) == len(state["optimizer"]["state"]) == 9 * TAIL_COUNT + int(config["spatial"]),
-            "Wrong tail or optimizer tensor count",
-        )
-        for block in config["blocks"]:
-            prefix = f"transformer_blocks.{block}."
-            require(len([k for k in layers if k.startswith(prefix)]) == 9, "Incomplete trainable block")
-        require(
-            sorted(tuple(p.shape) for p in layers.values())
-            == sorted(tuple(s["exp_avg"].shape) for s in state["optimizer"]["state"].values()),
-            "Optimizer moment shapes differ from weights",
-        )
-        require(
-            all(p.dtype == torch.float32 and p.isfinite().all() for p in layers.values()),
-            "Invalid tail precision or values",
-        )
-        expected = [(config["lr"], len(layers))]
-        if "projection_lr" in config:
-            expected = [(config["lr"], len(layers) - 1), (config["projection_lr"], 1)]
-        require(
-            [(g["lr"], len(g["params"])) for g in groups] == expected, "Incorrect tail learning rates"
-        )
-    else:
-        require(
-            len(layers) == len(state["trainable"]) == len(state["optimizer"]["state"]) == 256,
-            "Wrong LoRA or optimizer tensor count",
-        )
-        for key, param in state["trainable"].items():
-            require(
-                torch.isfinite(param).all() and param.dtype == torch.float32,
-                "Invalid LoRA precision or values",
-            )
-            require(param.count_nonzero(), "Empty LoRA parameter")
-            exported = layers["transformer." + key.replace(".default.weight", ".weight")]
-            require(torch.equal(exported, param.bfloat16()), "LoRA export differs from training weights")
-        require(len(groups) == 1 and groups[0]["lr"] == config["lr"], "Wrong LoRA learning rate")
-    require(all(g["weight_decay"] == config["wd"] for g in groups), "Weight decay mismatch")
-    if config["optimizer"] == "Muon":
-        require(
-            all(groups[0][key] == value for key, value in config["muon"].items()),
-            "Muon hyperparameters changed",
-        )
-    else:
-        require(config["optimizer"] == "AdamW", "Unknown optimizer")
-    for entry in state["optimizer"]["state"].values():
-        require(int(entry["step"]) == step, "Optimizer step mismatch")
-        if config["optimizer"] == "Muon":
-            momentum = entry["momentum_buffer"]
-            require(
-                momentum.dtype == torch.float32 and torch.isfinite(momentum).all(),
-                "Invalid Muon momentum",
-            )
-            require(momentum.shape in ((4096, 8), (8, 4096)), "Unexpected Muon matrix shape")
-        else:
-            require(
-                torch.isfinite(entry["exp_avg"]).all() and torch.isfinite(entry["exp_avg_sq"]).all(),
-                "Nonfinite Adam moments",
-            )
+    policy.audit_weights(config, state, exported, v)
+    check_optimizer(state, config, step)
     return v["metrics"]
 
 
@@ -222,17 +162,22 @@ def validate_stats(row, arm):
     )
 
 
-def audit(root, pilot, through, tail_runs=None):
-    info = validate_inputs(root, pilot)
-    arms = tail_runs or ["lfp", "global"]
+def audit_plans(root, arms, through, independent, require_tail=False):
     plans = [read(root / arm / "config.json") for arm in arms]
     a = plans[0]
-    if tail_runs:
+    if independent:
         require(len(set(arms)) == len(arms), "Repeated arm name")
         for cfg in plans:
+            require(not cfg["smoke"], "Smoke checkpoint")
+            if require_tail:
+                require(
+                    cfg["tune"] == "tail" and cfg["prompt"] == PROMPT, "Unexpected tail prompt or adapter"
+                )
             require(
-                cfg["tune"] == "tail" and cfg["prompt"] == PROMPT and not cfg["smoke"],
-                "Unexpected tail prompt or smoke checkpoint",
+                all(
+                    cfg.get(k) == a.get(k) for k in ("tune", "prompt", "vae", "storage", "rank", "alpha")
+                ),
+                "Mismatched adapters",
             )
             for key in (
                 "initial",
@@ -256,6 +201,91 @@ def audit(root, pilot, through, tail_runs=None):
         require(through in snapshot_steps(a["steps"]), "No snapshot at requested step")
     require(a["cache_sha"] == digest(root / "features.safetensors"), "Training cache digest mismatch")
     require(a["views_sha"] == digest(root / "inputs/views.json"), "Training views digest mismatch")
+    return plans
+
+
+def check_history(d, cfg, step, prev, stream, order, schedule, meta):
+    pattern = cfg.get("pattern")
+    log = [json.loads(line) for line in (d / "train.jsonl").read_text().splitlines()]
+    require(
+        log[: len(prev)] == prev and len(log) == step,
+        "History missing or inconsistent with prior snapshot",
+    )
+    for i in range(len(prev), len(log)):
+        row = log[i]
+        require(
+            row["step"] == i + 1 and row["view"] == order[i] and row["index"] == schedule[i],
+            "Wrong view or timestep in history",
+        )
+        if pattern:
+            require(row["source_step"] == stream[i] + 1, "Source schedule step changed")
+        require(
+            row["key"] == meta["rows"][order[i]]["key"] and math.isfinite(row["grad"]),
+            "Wrong sample key or nonfinite gradient",
+        )
+        validate_stats(row, cfg["objective"])
+    return log
+
+
+def audit_arm(root, arm, cfg, meta, through, tail_runs):
+    summary = []
+    pattern = cfg.get("pattern")
+    order, schedule, stream = training_schedule(
+        meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern
+    )
+    require(
+        schedule_sha(order, schedule, stream, pattern) == cfg["schedule_sha"],
+        "Wrong training schedule",
+    )
+    slots = [
+        (r["key"], idx)
+        for _, r in validation_rows(meta["rows"], pattern)
+        for idx in cfg["validation_indices"]
+    ]
+    prev = []
+    if tail_runs:
+        steps = sorted(int(p.name[5:]) for p in (root / arm).glob("step-[0-9]*") if p.is_dir())
+        require(
+            steps and (root / arm / "latest").read_text().strip() == f"step-{steps[-1]:05}",
+            "Latest pointer disagrees with snapshots",
+        )
+    else:
+        steps = snapshot_steps(through)
+    for step in (0, *steps):
+        d = root / arm / f"step-{step:05}"
+        if step:
+            v = audit_snapshot(d, cfg, step)
+            log = check_history(d, cfg, step, prev, stream, order, schedule, meta)
+            prev = log
+        else:
+            v = read(root / arm / "base.json")
+        require(
+            [(r["key"], r["index"]) for r in v["records"]] == slots,
+            "Validation examples or noise indices differ",
+        )
+        for row in v["records"]:
+            validate_stats(row, cfg["objective"])
+        for k in ["global", "foreground", "background", "objective"]:
+            require(
+                math.isclose(v["mean"][k], mean(r[k] for r in v["records"]), abs_tol=1e-8),
+                "Incorrect validation mean",
+            )
+        summary.append(dict(arm=arm, step=step, **v["mean"]))
+        print(
+            arm,
+            step,
+            " ".join(f"{k}={v['mean'][k]:.6f}" for k in ("global", "foreground", "background")),
+            flush=True,
+        )
+    return summary
+
+
+def audit(root, pilot, through, tail_runs=None, runs=None):
+    info = validate_inputs(root, pilot)
+    panel = tail_runs or runs
+    arms = panel or ["lfp", "global"]
+    plans = audit_plans(root, arms, through, bool(panel), require_tail=bool(tail_runs))
+    a = plans[0]
     meta = read(root / "inputs/views.json")
     summary = []
     patterns = [c.get("pattern") for c in plans]
@@ -263,72 +293,9 @@ def audit(root, pilot, through, tail_runs=None):
         require(all(patterns), "Cannot mix shared and independent panels")
     lengths = {}
     for arm, cfg in zip(arms, plans):
-        pattern = cfg.get("pattern")
-        order, schedule, stream = training_schedule(
-            meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern
-        )
-        require(
-            schedule_sha(order, schedule, stream, pattern) == cfg["schedule_sha"],
-            "Wrong training schedule",
-        )
-        slots = [
-            (r["key"], idx)
-            for _, r in validation_rows(meta["rows"], pattern)
-            for idx in cfg["validation_indices"]
-        ]
-        prev = []
-        if tail_runs:
-            steps = sorted(int(p.name[5:]) for p in (root / arm).glob("step-[0-9]*") if p.is_dir())
-            require(
-                steps and (root / arm / "latest").read_text().strip() == f"step-{steps[-1]:05}",
-                "Latest pointer disagrees with snapshots",
-            )
-        else:
-            steps = snapshot_steps(through)
-        lengths[arm] = steps[-1]
-        for step in (0, *steps):
-            d = root / arm / f"step-{step:05}"
-            if step:
-                v = audit_snapshot(d, cfg, step)
-                log = [json.loads(line) for line in (d / "train.jsonl").read_text().splitlines()]
-                require(
-                    log[: len(prev)] == prev and len(log) == step,
-                    "History missing or inconsistent with prior snapshot",
-                )
-                for i in range(len(prev), len(log)):
-                    row = log[i]
-                    require(
-                        row["step"] == i + 1 and row["view"] == order[i] and row["index"] == schedule[i],
-                        "Wrong view or timestep in history",
-                    )
-                    if pattern:
-                        require(row["source_step"] == stream[i] + 1, "Source schedule step changed")
-                    require(
-                        row["key"] == meta["rows"][order[i]]["key"] and math.isfinite(row["grad"]),
-                        "Wrong sample key or nonfinite gradient",
-                    )
-                    validate_stats(row, cfg["objective"])
-                prev = log
-            else:
-                v = read(root / arm / "base.json")
-            require(
-                [(r["key"], r["index"]) for r in v["records"]] == slots,
-                "Validation examples or noise indices differ",
-            )
-            for row in v["records"]:
-                validate_stats(row, cfg["objective"])
-            for k in ["global", "foreground", "background", "objective"]:
-                require(
-                    math.isclose(v["mean"][k], mean(r[k] for r in v["records"]), abs_tol=1e-8),
-                    "Incorrect validation mean",
-                )
-            summary.append(dict(arm=arm, step=step, **v["mean"]))
-            print(
-                arm,
-                step,
-                " ".join(f"{k}={v['mean'][k]:.6f}" for k in ("global", "foreground", "background")),
-                flush=True,
-            )
+        report = audit_arm(root, arm, cfg, meta, through, panel)
+        lengths[arm] = report[-1]["step"]
+        summary.extend(report)
     for k in ["global", "foreground", "background"]:
         for label in set(patterns):
             same = {name for name, p in zip(arms, patterns) if p == label}
@@ -337,7 +304,7 @@ def audit(root, pilot, through, tail_runs=None):
                 "Paired arms have different initial losses",
             )
     info.update(
-        steps_per_arm=lengths if tail_runs else through,
+        steps_per_arm=lengths if panel else through,
         snapshots=len(summary) - len(arms),
         cache_sha256=a["cache_sha"],
         schedule_sha256=(
@@ -347,7 +314,7 @@ def audit(root, pilot, through, tail_runs=None):
         ),
         init_sha256=a["initial"],
     )
-    tag = "tail" if tail_runs else str(through)
+    tag = "tail" if tail_runs else "runs" if runs else str(through)
     with (root / f"validation-{tag}.csv").open("w") as f:
         w = csv.DictWriter(f, fieldnames=list(summary[0]))
         w.writeheader()
@@ -361,7 +328,9 @@ if __name__ == "__main__":
     ap.add_argument("--pilot", type=Path, required=True)
     ap.add_argument("--root", type=Path, required=True)
     ap.add_argument("--through", type=int, default=FLOW["steps"])
-    ap.add_argument(
+    panels = ap.add_mutually_exclusive_group()
+    panels.add_argument("--runs", nargs="+", help="Compare matched adapters at their saved steps")
+    panels.add_argument(
         "--tail-runs", nargs="+", help="Compare matched tail runs through their latest checkpoints"
     )
     audit(**vars(ap.parse_args()))

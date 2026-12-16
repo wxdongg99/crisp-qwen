@@ -4,6 +4,7 @@ import torch
 from diffusers import QwenImage21Pipeline
 from PIL import Image
 
+from qwen_compat import execution_device
 from zju_pairs import fingerprint
 from zju_protocol import IMAGE_SIZE, SIZE
 
@@ -40,7 +41,7 @@ def guide(data, row):
 def stack(pipe, states):
     if any(a is not None or not torch.equal(mask, states[0][2]) for _, a, mask in states):
         raise ValueError("Cannot share these image token layouts")
-    e = torch.cat([x[0] for x in states]).to(pipe._execution_device)
+    e = torch.cat([x[0] for x in states]).to(execution_device(pipe))
     pipe.layouts[e] = torch.cat([x[2] for x in states]).to(e.device)
     return e
 

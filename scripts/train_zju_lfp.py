@@ -51,11 +51,8 @@ def run(a):
         train(a, out, adapter)
 
 
-def train(a, out, adapter):
+def load_cache(a):
     root = a.root
-    torch.use_deterministic_algorithms(True)
-    torch.utils.deterministic.fill_uninitialized_memory = False
-    torch.manual_seed(a.seed)
     viewpath = root / "inputs/views.json"
     views = read(viewpath)
     rows = views["rows"]
@@ -70,25 +67,16 @@ def train(a, out, adapter):
     bank = load_file(str(features))
     if tuple(bank["target"].shape) != (n + VALIDATION, TARGET_TOKENS, LATENT_CHANNELS):
         raise ValueError("Unexpected cache")
-    order, schedule, stream = training_schedule(rows, views["views"], a.steps, a.seed, a.pattern)
-    data = FlowInputs(a.model, bank)
+    return (
+        views,
+        bank,
+        caption,
+        dict(cache_sha=digest(features), views_sha=digest(viewpath), vae=vae.identity),
+    )
 
-    def train_batch(j):
-        seed = 10_000_000 * a.seed + stream[j]
-        return adapter.condition(data(order[j], schedule[j], seed), seed)
 
-    net, params, settings = adapter.attach(bank, caption)
-    trainable = list(params.values())
-    initial = initial_sha(params)
-    if a.optimizer == "muon":
-        from zju_muon import LoRAMuon
-
-        opt = LoRAMuon(trainable, lr=a.lr, weight_decay=1e-4)
-    else:
-        opt = torch.optim.AdamW(
-            adamw_parameters(params, a.projection_lr), lr=a.lr, weight_decay=1e-4, fused=True
-        )
-    flow = FlowStep(net, bank, a.objective)
+def training_config(a, out, adapter, settings, source, initial, streams, opt):
+    order, schedule, stream = streams
     config = dict(
         steps=a.steps,
         lr=a.lr,
@@ -99,8 +87,8 @@ def train(a, out, adapter):
         smoke=a.smoke,
         model=a.model,
         initial=initial,
-        cache_sha=digest(features),
-        views_sha=digest(viewpath),
+        cache_sha=source["cache_sha"],
+        views_sha=source["views_sha"],
         schedule_sha=schedule_sha(order, schedule, stream, a.pattern),
         noise="torch.cuda.Generator seed=10000000*seed+zero_based_step",
         validation_indices=FLOW["validation_indices"],
@@ -108,14 +96,62 @@ def train(a, out, adapter):
         eager=adapter.eager,
     )
     config.update(settings)
+    if a.pattern:
+        config.update(pattern=a.pattern, stream="mixed-prefix-v1")
     if adapter.base is not None:
         config["run_id"] = read(out / "config.json")["run_id"] if a.resume else uuid.uuid4().hex
     if not a.resume or "vae" in read(out / "config.json"):
-        config.update(vae=vae.identity, tune=a.tune)
+        config.update(vae=source["vae"], tune=a.tune)
     if a.optimizer == "muon":
         config["muon"] = {
             k: opt.defaults[k] for k in ("momentum", "nesterov", "ns_steps", "adjust_lr_fn")
         }
+    return config
+
+
+def log_step(history, begin, start):
+    k = len(history)
+    print(
+        "step",
+        k,
+        "mean50",
+        round(sum(x["objective"] for x in history[-50:]) / min(50, k), 6),
+        "sec/step",
+        round((time.monotonic() - begin) / (k - start), 4),
+        "MiB",
+        int(torch.cuda.max_memory_allocated() / 2**20),
+        flush=True,
+    )
+
+
+def train(a, out, adapter):
+    torch.use_deterministic_algorithms(True)
+    torch.utils.deterministic.fill_uninitialized_memory = False
+    torch.manual_seed(a.seed)
+    views, bank, caption, source = load_cache(a)
+    rows = views["rows"]
+    order, schedule, stream = training_schedule(rows, views["views"], a.steps, a.seed, a.pattern)
+    data = FlowInputs(a.model, bank)
+
+    def train_batch(j):
+        seed = 10_000_000 * a.seed + stream[j]
+        return adapter.condition(data(order[j], schedule[j], seed), seed)
+
+    net, params, settings = adapter.attach(bank, caption)
+    trainable = list(params.values())
+    initial = initial_sha(params)
+    if not a.resume or "trainable_tensors" in read(out / "config.json"):
+        settings.update(trainable_tensors=len(params))
+    if a.optimizer == "muon":
+        from zju_muon import LoRAMuon
+
+        opt = LoRAMuon(trainable, lr=a.lr, weight_decay=1e-4)
+    else:
+        opt = torch.optim.AdamW(
+            adamw_parameters(params, a.projection_lr), lr=a.lr, weight_decay=1e-4, fused=True
+        )
+    flow = FlowStep(net, bank, a.objective)
+    config = training_config(a, out, adapter, settings, source, initial, (order, schedule, stream), opt)
     identify(out, "train", config, "config.json", a.resume)
     history = restore(out, config, params, opt) if a.resume else []
     print("ready", a.name, "initial", initial[:12], "resume", len(history), flush=True)
@@ -157,17 +193,7 @@ def train(a, out, adapter):
             record["source_step"] = stream[j] + 1
         history.append(record)
         if k % 50 == 0 or k == start + 1 or k == end:
-            print(
-                "step",
-                k,
-                "mean50",
-                round(sum(x["objective"] for x in history[-50:]) / min(50, k), 6),
-                "sec/step",
-                round((time.monotonic() - begin) / (k - start), 4),
-                "MiB",
-                int(torch.cuda.max_memory_allocated() / 2**20),
-                flush=True,
-            )
+            log_step(history, begin, start)
         if k in checkpoints:
             metrics = validate() if not a.smoke else dict(mean={})
             snapshot(out, net, params, opt, k, config, metrics, history, adapter.base)
@@ -187,7 +213,7 @@ if __name__ == "__main__":
         "--pattern", choices=CLASSES, help="Train and validate one target pattern independently"
     )
     p.add_argument(
-        "--storage", choices=["compact", "full"], help="Per-pattern runs default to compact storage"
+        "--storage", choices=["compact", "full"], help="Per-pattern tail runs default to compact storage"
     )
     p.add_argument("--tune", choices=ADAPTERS, help="Default: tail for --pattern, LoRA otherwise")
     p.add_argument(

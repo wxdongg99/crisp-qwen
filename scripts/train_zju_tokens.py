@@ -6,7 +6,6 @@ No full hidden-state delta, no updates to vision, text, VAE or DiT weights.
 """
 
 import argparse
-import hashlib
 import json
 import random
 import time
@@ -18,9 +17,9 @@ from diffusers import QwenImage21Pipeline
 from PIL import Image
 from torch import nn
 
-from zju_common import require
-from zju_pairs import CLASSES
-from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
+from qwen_compat import pack_latents, unpack_latents
+from zju_common import atomic_json, digest, read, require
+from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, REAL_IDS, TARGET_TOKENS
 from zju_tokens import FabricTokens
 from zju_vae import add_vae, default_model, pipeline, resolve_vae
 
@@ -28,6 +27,98 @@ from zju_vae import add_vae, default_model, pipeline, resolve_vae
 def pixel_tensor(im):
     x = torch.from_numpy(np.array(im.convert("RGBA"))).float() / 127.5 - 1.0
     return x.permute(2, 0, 1)[None, :, None].contiguous().to("cuda:0", torch.bfloat16)
+
+
+def cache_pairs(pipe, tokens, data):
+    rows = [r for r in read(data / "manifest.json") if r["split"] == "train"]
+    expected = {key for key, split in REAL_IDS.items() if split == "train"}
+    if len(rows) != len(expected) or {r["key"] for r in rows} != expected:
+        raise ValueError("Expected the four six-shot support sets")
+    dtype = torch.bfloat16
+    mean = torch.tensor(pipe.vae.config.latents_mean, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
+    invstd = 1.0 / torch.tensor(pipe.vae.config.latents_std, device="cuda:0").view(
+        1, LATENT_CHANNELS, 1, 1, 1
+    )
+    cached = []
+    with torch.no_grad():
+        for r in rows:
+            folder = data / "pairs" / r["key"]
+            cond = Image.open(folder / "guide.png").convert("RGBA")
+            target = Image.open(folder / "target.png").convert("RGBA")
+            state = pipe.vae.encode(pixel_tensor(target)).latent_dist.sample()
+            ref = pipe.vae.encode(pixel_tensor(cond)).latent_dist.mode()
+            require(
+                state.shape == ref.shape == (1, LATENT_CHANNELS, 1, GRID, GRID), "Unexpected latent shape"
+            )
+            cached.append((cond, ((ref - mean) * invstd).to(dtype), ((state - mean) * invstd).to(dtype)))
+        orig = pipe.encode_prompt(rows[0]["caption"], image=[cached[0][0]], device="cuda:1")[0]
+        tokens.label = rows[0]["label"]
+        same = pipe.encode_prompt(rows[0]["caption"], image=[cached[0][0]], device="cuda:1")[0]
+        init_diff = (orig - same).abs().max().item()
+        require(init_diff == 0, "Initial token differs from the original embedding")
+    pipe.vae.to("cpu")
+    torch.cuda.empty_cache()
+    return rows, cached, init_diff
+
+
+def token_step(pipe, tokens, optimizer, r, cached):
+    cond, xref, x = cached
+    tokens.label = r["label"]
+    optimizer.zero_grad(set_to_none=True)
+    e, m, pad = pipe.encode_prompt(r["caption"], image=[cond], device="cuda:1")
+    require(
+        e.requires_grad and int(pad.sum()) == GUIDE_SLOTS,
+        "Missing prompt gradient or invalid guide slots",
+    )
+    noise = torch.randn_like(x)
+    idx = int(torch.rand(1).item() * pipe.scheduler.config.num_train_timesteps)
+    t = pipe.scheduler.timesteps[idx : idx + 1].to(x.device)
+    sigma = pipe.scheduler.sigmas[idx].to(x.device, x.dtype)
+    xt = (1 - sigma) * x + sigma * noise
+
+    imgmask = torch.cat([pad, pad.new_ones((1, GUIDE_SLOTS))], 1).to(x.device)
+    pred = pipe.transformer(
+        hidden_states=torch.cat([pack_latents(pipe, xref), pack_latents(pipe, xt)], 1),
+        encoder_hidden_states=e.to(x.device),
+        encoder_hidden_states_mask=None if m is None else m.to(x.device),
+        timestep=t / 1000,
+        img_shapes=[[(1, GRID, GRID), (1, GRID, GRID)]],
+        img_mask=imgmask,
+        return_dict=False,
+    )[0][:, -TARGET_TOKENS:]
+    velocity = unpack_latents(pipe, pred)
+    loss = (velocity.float() - (noise - x).float()).square().mean()
+    loss.backward()
+    grad = nn.utils.clip_grad_norm_(tokens.bank.parameters(), 1.0, error_if_nonfinite=True)
+    require(grad.item() > 0 and loss.isfinite(), "Invalid loss or token gradient")
+    optimizer.step()
+    return sigma, loss, grad
+
+
+def write_tokens(a, pipe, tokens, vae, step, init_diff):
+    for module in [pipe.transformer, pipe.text_encoder, pipe.vae]:
+        require(
+            not any(p.grad is not None or p.requires_grad for p in module.parameters()),
+            "Frozen base received gradients",
+        )
+    path = a.out / "tokens.safetensors"
+    tokens.save(path)
+    updates = {k: float((v.detach() - tokens.initial).norm()) for k, v in tokens.bank.items()}
+    require(all(x > 0 for x in updates.values()), "One or more tokens did not change")
+    result = dict(
+        vae=vae.identity,
+        steps=step,
+        seed=a.seed,
+        lr=a.lr,
+        token_id=tokens.token_id,
+        initial_embed_error=init_diff,
+        trainable=sum(p.numel() for p in tokens.bank.parameters()),
+        update_norm=updates,
+        peak_mib=[torch.cuda.max_memory_allocated(i) / 2**20 for i in range(2)],
+        sha256=digest(path),
+    )
+    atomic_json(a.out / "train_receipt.json", result)
+    print(result)
 
 
 def train(a):
@@ -44,32 +135,7 @@ def train(a):
     pipe.transformer.enable_gradient_checkpointing()
     tokens = FabricTokens(pipe)
     optimizer = torch.optim.Adam(tokens.bank.parameters(), lr=a.lr)
-    rows = [r for r in json.loads((a.data / "manifest.json").read_text()) if r["split"] == "train"]
-    expected = {f"{label}_{i:03d}" for label in CLASSES for i in range(1, 7)}
-    if len(rows) != 24 or {r["key"] for r in rows} != expected:
-        raise ValueError("Expected the four six-shot support sets")
-    dtype = torch.bfloat16
-    mean = torch.tensor(pipe.vae.config.latents_mean, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
-    invstd = 1.0 / torch.tensor(pipe.vae.config.latents_std, device="cuda:0").view(
-        1, LATENT_CHANNELS, 1, 1, 1
-    )
-    cached = []
-    with torch.no_grad():
-        for r in rows:
-            folder = a.data / "pairs" / r["key"]
-            cond = Image.open(folder / "guide.png").convert("RGBA")
-            target = Image.open(folder / "target.png").convert("RGBA")
-            state = pipe.vae.encode(pixel_tensor(target)).latent_dist.sample()
-            ref = pipe.vae.encode(pixel_tensor(cond)).latent_dist.mode()
-            cached.append((cond, ((ref - mean) * invstd).to(dtype), ((state - mean) * invstd).to(dtype)))
-        require(state.shape == (1, LATENT_CHANNELS, 1, GRID, GRID), "Unexpected latent shape")
-        orig = pipe.encode_prompt(rows[0]["caption"], image=[cached[0][0]], device="cuda:1")[0]
-        tokens.label = rows[0]["label"]
-        same = pipe.encode_prompt(rows[0]["caption"], image=[cached[0][0]], device="cuda:1")[0]
-        init_diff = (orig - same).abs().max().item()
-        require(init_diff == 0, "Initial token differs from the original embedding")
-    pipe.vae.to("cpu")
-    torch.cuda.empty_cache()
+    rows, cached, init_diff = cache_pairs(pipe, tokens, a.data)
     start = time.monotonic()
     step = 0
     for epoch in range(a.epochs):
@@ -79,39 +145,7 @@ def train(a):
         rng.shuffle(order)
         for j in order:
             r = rows[j]
-            cond, xref, x = cached[j]
-            tokens.label = r["label"]
-            optimizer.zero_grad(set_to_none=True)
-            e, m, pad = pipe.encode_prompt(r["caption"], image=[cond], device="cuda:1")
-            require(
-                e.requires_grad and int(pad.sum()) == GUIDE_SLOTS,
-                "Missing prompt gradient or invalid guide slots",
-            )
-            noise = torch.randn_like(x)
-            idx = int(torch.rand(1).item() * pipe.scheduler.config.num_train_timesteps)
-            t = pipe.scheduler.timesteps[idx : idx + 1].to("cuda:0")
-            sigma = pipe.scheduler.sigmas[idx].to("cuda:0", dtype)
-            xt = (1 - sigma) * x + sigma * noise
-
-            def pack(z):
-                return pipe._pack_latents(z, 1, LATENT_CHANNELS, GRID, GRID)
-
-            imgmask = torch.cat([pad, pad.new_ones((1, xt.shape[3] * xt.shape[4] // 4))], 1).to("cuda:0")
-            pred = pipe.transformer(
-                hidden_states=torch.cat([pack(xref), pack(xt)], 1),
-                encoder_hidden_states=e.to("cuda:0"),
-                encoder_hidden_states_mask=None if m is None else m.to("cuda:0"),
-                timestep=t / 1000,
-                img_shapes=[[(1, GRID, GRID), (1, GRID, GRID)]],
-                img_mask=imgmask,
-                return_dict=False,
-            )[0][:, -TARGET_TOKENS:]
-            velocity = pipe._unpack_latents(pred, SIZE, SIZE, 16)
-            loss = (velocity.float() - (noise - x).float()).square().mean()
-            loss.backward()
-            grad = nn.utils.clip_grad_norm_(tokens.bank.parameters(), 1.0, error_if_nonfinite=True)
-            require(grad.item() > 0 and loss.isfinite(), "Invalid loss or token gradient")
-            optimizer.step()
+            sigma, loss, grad = token_step(pipe, tokens, optimizer, r, cached[j])
             step += 1
             with (a.out / "steps.jsonl").open("a") as fh:
                 print(
@@ -135,29 +169,7 @@ def train(a):
                     round(time.monotonic() - start, 1),
                     flush=True,
                 )
-    for module in [pipe.transformer, pipe.text_encoder, pipe.vae]:
-        require(
-            not any(p.grad is not None or p.requires_grad for p in module.parameters()),
-            "Frozen base received gradients",
-        )
-    path = a.out / "tokens.safetensors"
-    tokens.save(path)
-    updates = {k: float((v.detach() - tokens.initial).norm()) for k, v in tokens.bank.items()}
-    require(all(x > 0 for x in updates.values()), "One or more tokens did not change")
-    result = dict(
-        vae=vae.identity,
-        steps=step,
-        seed=a.seed,
-        lr=a.lr,
-        token_id=tokens.token_id,
-        initial_embed_error=init_diff,
-        trainable=sum(p.numel() for p in tokens.bank.parameters()),
-        update_norm=updates,
-        peak_mib=[torch.cuda.max_memory_allocated(i) / 2**20 for i in range(2)],
-        sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-    )
-    (a.out / "train_receipt.json").write_text(json.dumps(result, indent=2))
-    print(result)
+    write_tokens(a, pipe, tokens, vae, step, init_diff)
 
 
 if __name__ == "__main__":

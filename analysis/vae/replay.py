@@ -41,14 +41,8 @@ def compare(a):
             and tuple(fixed.config.latents_std) == tuple(pipe.vae.config.latents_std),
             "Different latent scales",
         )
-        proxy = SimpleNamespace(
-            vae=fixed,
-            _unpack_latents=pipe._unpack_latents,
-            vae_scale_factor=pipe.vae_scale_factor,
-            image_processor=pipe.image_processor,
-        )
         original.extend(z.detach().cpu().clone().unbind())
-        residuals.extend(decode(proxy, z))
+        residuals.extend(decode(pipe, z, vae=fixed))
         return decode(pipe, z)
 
     with patch.object(zju_render, "decode", both):

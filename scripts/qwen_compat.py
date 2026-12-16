@@ -1,5 +1,7 @@
 """Single boundary for non-public APIs in the diffusers revision pinned in requirements.txt."""
 
+from zju_protocol import GRID, LATENT_CHANNELS, SIZE
+
 try:
     from diffusers.models.transformers.transformer_qwenimage21 import (
         QwenImage21KVCache,
@@ -21,4 +23,24 @@ __all__ = [
     "calculate_shift",
     "retrieve_timesteps",
     "collate_lora_metadata",
+    "pack_latents",
+    "unpack_latents",
+    "prompt_ids",
+    "execution_device",
 ]
+
+
+def pack_latents(pipe, latents):
+    return pipe._pack_latents(latents, len(latents), LATENT_CHANNELS, GRID, GRID)
+
+
+def unpack_latents(pipe, latents):
+    return pipe._unpack_latents(latents, SIZE, SIZE, pipe.vae_scale_factor)
+
+
+def prompt_ids(pipe, tokens):
+    return tokens.input_ids[0, pipe._drop_idx :], pipe._img_token_id
+
+
+def execution_device(pipe):
+    return pipe._execution_device

@@ -30,6 +30,92 @@ def evaluate(scores, rows):
     return result
 
 
+def restore_history(cl, last, signature):
+    plan = cl.plan
+    history = []
+    if last.exists():
+        state = torch.load(last, map_location="cpu", weights_only=True)
+        require(
+            state["signature"] == signature
+            and len(state["history"]) <= plan["epochs"]
+            and state["steps"] == len(state["history"]) * plan["steps_per_epoch"],
+            last,
+        )
+        cl.restore(state)
+        history = state["history"]
+        del state
+    return history
+
+
+def train_epochs(cl, last, signature, history):
+    plan = cl.plan
+    method, seed = signature["method"], signature["seed"]
+    for epoch in range(len(history), plan["epochs"]):
+        stats = run_epoch(cl, epoch)
+        history.append(stats)
+        count = stats["steps"]
+        if (epoch + 1) % plan["save_every"] == 0 or epoch in (0, plan["epochs"] - 1):
+            atomic_save(
+                dict(
+                    signature=signature,
+                    net=cl.net.state_dict(),
+                    opt=cl.opt.state_dict(),
+                    steps=count,
+                    history=history,
+                    cpu_rng=torch.get_rng_state(),
+                    gpu_rng=torch.cuda.get_rng_state(),
+                ),
+                last,
+            )
+        print(
+            "epoch",
+            method,
+            seed,
+            epoch + 1,
+            "steps",
+            count,
+            "lr",
+            stats["lr"],
+            "train_loss",
+            round(stats["loss"], 6),
+            "train_acc",
+            round(stats["train_acc"], 5),
+            "seconds",
+            round(history[-1]["seconds"], 2),
+            flush=True,
+        )
+    require(
+        len(history) == plan["epochs"]
+        and history[-1]["steps"] == plan["steps"]
+        and all(r["lr"] == learning_rate(plan, i) for i, r in enumerate(history)),
+        last,
+    )
+    cl.check_steps(plan["steps"])
+
+
+def run_epoch(cl, epoch):
+    plan = cl.plan
+    start = time.monotonic()
+    lr = cl.set_epoch(epoch)
+    require(math.isclose(float(cl.lr), lr, rel_tol=1e-6), "Learning rate not applied")
+    stats = torch.stack([cl.step(ids) for ids in cl.order[epoch].unbind()]).cpu().numpy()
+    require(
+        stats.shape == (plan["steps_per_epoch"], 2) and np.isfinite(stats).all(),
+        f"Invalid classifier statistics in epoch {epoch + 1}",
+    )
+    count = (epoch + 1) * plan["steps_per_epoch"]
+    cl.check_steps(count)
+    loss, acc = stats.mean(axis=0, dtype=np.float64)
+    return dict(
+        epoch=epoch + 1,
+        steps=count,
+        lr=lr,
+        loss=float(loss),
+        train_acc=float(acc),
+        seconds=time.monotonic() - start,
+    )
+
+
 def train(root, weights, seed, method, use_graph):
     plan = classifier_run(root)
     require(method in plan["methods"] and seed in plan["seeds"], "Unknown method or seed")
@@ -56,18 +142,7 @@ def train(root, weights, seed, method, use_graph):
     )
     identify(dest, "classification", signature)
     last = dest / "last.pt"
-    history = []
-    if last.exists():
-        state = torch.load(last, map_location="cpu", weights_only=True)
-        require(
-            state["signature"] == signature
-            and len(state["history"]) <= plan["epochs"]
-            and state["steps"] == len(state["history"]) * plan["steps_per_epoch"],
-            last,
-        )
-        cl.restore(state)
-        history = state["history"]
-        del state
+    history = restore_history(cl, last, signature)
     print(
         "start",
         method,
@@ -78,65 +153,7 @@ def train(root, weights, seed, method, use_graph):
         cl.schedule_sha[:12],
         flush=True,
     )
-    for epoch in range(len(history), plan["epochs"]):
-        start = time.monotonic()
-        lr = cl.set_epoch(epoch)
-        require(math.isclose(float(cl.lr), lr, rel_tol=1e-6), "Learning rate not applied")
-        stats = torch.stack([cl.step(ids) for ids in cl.order[epoch].unbind()]).cpu().numpy()
-        require(
-            stats.shape == (plan["steps_per_epoch"], 2) and np.isfinite(stats).all(),
-            f"Failed at {method} {seed} {epoch}",
-        )
-        count = (epoch + 1) * plan["steps_per_epoch"]
-        cl.check_steps(count)
-        loss, acc = stats.mean(axis=0, dtype=np.float64)
-        history.append(
-            dict(
-                epoch=epoch + 1,
-                steps=count,
-                lr=lr,
-                loss=float(loss),
-                train_acc=float(acc),
-                seconds=time.monotonic() - start,
-            )
-        )
-        if (epoch + 1) % plan["save_every"] == 0 or epoch in (0, plan["epochs"] - 1):
-            atomic_save(
-                dict(
-                    signature=signature,
-                    net=cl.net.state_dict(),
-                    opt=cl.opt.state_dict(),
-                    steps=count,
-                    history=history,
-                    cpu_rng=torch.get_rng_state(),
-                    gpu_rng=torch.cuda.get_rng_state(),
-                ),
-                last,
-            )
-        print(
-            "epoch",
-            method,
-            seed,
-            epoch + 1,
-            "steps",
-            count,
-            "lr",
-            lr,
-            "train_loss",
-            round(loss, 6),
-            "train_acc",
-            round(acc, 5),
-            "seconds",
-            round(history[-1]["seconds"], 2),
-            flush=True,
-        )
-    require(
-        len(history) == plan["epochs"]
-        and history[-1]["steps"] == plan["steps"]
-        and all(r["lr"] == learning_rate(plan, i) for i, r in enumerate(history)),
-        last,
-    )
-    cl.check_steps(plan["steps"])
+    train_epochs(cl, last, signature, history)
     final = dest / "final.pt"
     atomic_save(cl.net.state_dict(), final)
     rows = read(check_input(root, "test_rows.json"))

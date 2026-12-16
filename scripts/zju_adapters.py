@@ -1,6 +1,7 @@
 """Flow-training policies. Exports are also the deployment contracts used by the renderer."""
 
 import json
+import math
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,9 +13,9 @@ from safetensors.torch import load_file
 
 from qwen_compat import collate_lora_metadata
 from zju_common import digest, require
-from zju_compact import DELTA, reference, save_delta
+from zju_compact import DELTA, linear_matrix, reference, save_delta
 from zju_flow import model_with_lora
-from zju_protocol import GUIDE_SLOTS
+from zju_protocol import GUIDE_SLOTS, TAIL_COUNT
 from zju_tail import (
     PROMPT,
     WEIGHTS,
@@ -102,24 +103,32 @@ class LoRA(Inference):
     @staticmethod
     def validate(a):
         require(
-            not (
-                a.pattern
-                or a.storage == "compact"
-                or a.text_noise
-                or a.no_spatial
-                or a.projection_lr is not None
-            ),
-            "Pattern, compact, spatial and noise options require a DiT tail",
+            not (a.storage == "compact" or a.text_noise or a.no_spatial or a.projection_lr is not None),
+            "Compact, spatial and noise options require a DiT tail",
         )
 
-    @staticmethod
-    def load_for_inference(pipe, spec):
+    @classmethod
+    def load_for_inference(cls, pipe, spec):
+        loaded = set()
+
         def switch(target):
             if target == "qwen":
                 return
-            pipe.load_lora_weights(str(spec.weights), local_files_only=True)
+            if spec.routes:
+                route = spec.routes[target]
+                if target not in loaded:
+                    folder = Path(route["checkpoint"])
+                    require(
+                        digest(folder / cls.filename) == route["weight_sha"], "Wrong LoRA for " + target
+                    )
+                    pipe.load_lora_weights(str(folder), adapter_name=target, local_files_only=True)
+                    loaded.add(target)
+                pipe.set_adapters(target)
+                require(pipe.get_active_adapters() == [target], "Wrong pattern adapter")
+            else:
+                pipe.load_lora_weights(str(spec.weights), local_files_only=True)
+                require(len(pipe.get_active_adapters()) == 1, "Missing adapter")
             pipe.transformer.eval()
-            require(len(pipe.get_active_adapters()) == 1, "Missing adapter")
 
         return switch
 
@@ -136,6 +145,28 @@ class LoRA(Inference):
 
     def prepare(self, flow, batch, trainable):
         flow.prepare(batch, trainable, eager=self.args.eager)
+
+    @staticmethod
+    def audit_weights(config, state, exported, receipt):
+        groups = state["optimizer"]["param_groups"]
+        layers = exported
+        # Historical 32-block exports had eight factors per block.
+        expected = config.get("trainable_tensors", 256)
+        require(
+            len(layers) == len(state["trainable"]) == len(state["optimizer"]["state"]) == expected,
+            "Wrong LoRA or optimizer tensor count",
+        )
+        for key, param in state["trainable"].items():
+            require(
+                torch.isfinite(param).all() and param.dtype == torch.float32,
+                "Invalid LoRA precision or values",
+            )
+            require(param.count_nonzero(), "Empty LoRA parameter")
+            deployment = layers["transformer." + key.replace(".default.weight", ".weight")]
+            require(
+                torch.equal(deployment, param.bfloat16()), "LoRA export differs from training weights"
+            )
+        require(len(groups) == 1 and groups[0]["lr"] == config["lr"], "Wrong LoRA learning rate")
 
     @staticmethod
     def save(net, params, path, base, config):
@@ -213,8 +244,6 @@ class Tail(Inference):
         )
         if a.projection_lr is not None:
             settings["projection_lr"] = a.projection_lr
-        if a.pattern:
-            settings.update(pattern=a.pattern, stream="mixed-prefix-v1")
         if a.storage == "compact" or (a.storage is None and a.pattern):
             self.base = reference(params)
             settings.update(storage="compact")
@@ -238,6 +267,65 @@ class Tail(Inference):
                 require(flow.model.lfp_projection.weight.grad.norm().item() > 0, "Missing mask gradient")
 
         return check
+
+    @staticmethod
+    def audit_weights(config, state, exported, receipt):
+        groups = state["optimizer"]["param_groups"]
+        compact = config.get("storage") == "compact"
+        layers = state["trainable"] if compact else exported
+        require(
+            len(config["blocks"]) == TAIL_COUNT and config["optimizer"] == "AdamW",
+            "Unexpected trainable blocks or optimizer",
+        )
+        if compact:
+            require(layers.keys() == exported.keys(), "Wrong compact export keys")
+            require(
+                all(torch.equal(x, layers[k]) for k, x in exported.items() if not linear_matrix(k)),
+                "Compact nonmatrix weights differ",
+            )
+        else:
+            require(state["trainable"] is None, "Full tail duplicated in optimizer state")
+        projection = "lfp_projection.weight"
+        require((projection in layers) == config["spatial"], "Unexpected projection presence")
+        if config["spatial"]:
+            require(
+                math.isclose(
+                    layers[projection].square().mean().sqrt().item(),
+                    receipt["projection_rms"],
+                    rel_tol=1e-5,
+                ),
+                "Projection RMS mismatch",
+            )
+        require(
+            all(
+                k == projection
+                or k.startswith(tuple(f"transformer_blocks.{i}." for i in config["blocks"]))
+                for k in layers
+            ),
+            "Unexpected trainable layer",
+        )
+        require(
+            len(layers) == len(state["optimizer"]["state"]) == 9 * TAIL_COUNT + int(config["spatial"]),
+            "Wrong tail or optimizer tensor count",
+        )
+        for block in config["blocks"]:
+            prefix = f"transformer_blocks.{block}."
+            require(len([k for k in layers if k.startswith(prefix)]) == 9, "Incomplete trainable block")
+        require(
+            sorted(tuple(p.shape) for p in layers.values())
+            == sorted(tuple(s["exp_avg"].shape) for s in state["optimizer"]["state"].values()),
+            "Optimizer moment shapes differ from weights",
+        )
+        require(
+            all(p.dtype == torch.float32 and p.isfinite().all() for p in layers.values()),
+            "Invalid tail precision or values",
+        )
+        expected = [(config["lr"], len(layers))]
+        if "projection_lr" in config:
+            expected = [(config["lr"], len(layers) - 1), (config["projection_lr"], 1)]
+        require(
+            [(g["lr"], len(g["params"])) for g in groups] == expected, "Incorrect tail learning rates"
+        )
 
     @staticmethod
     def save(net, params, path, base, config):

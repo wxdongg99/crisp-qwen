@@ -80,9 +80,127 @@ def edit_scores(root, workers):
     write_csv(root / "edits_summary.csv", summary)
 
 
-def localization(root, pilot, replay):
+def verified_model(d, stats, plan):
+    for name, k in [
+        ("scores.npy", "prediction_sha"),
+        ("final.pt", "checkpoint_sha"),
+        ("last.pt", "state_sha"),
+    ]:
+        require(digest(d / name) == stats[k], d / name)
+    ck = torch.load(d / "last.pt", map_location="cpu", weights_only=True)
+    require(all(stats[k] == v for k, v in ck["signature"].items()), d)
+    require(
+        ck["epoch"] == plan["epochs"]
+        and len(ck["loss"]) == plan["steps"]
+        and np.isfinite(ck["loss"]).all(),
+        d,
+    )
+    require(
+        ck["scheduler"]["last_epoch"] == plan["epochs"]
+        and stats["learning_rates"] == ck["learning_rates"],
+        d,
+    )
+    np.testing.assert_allclose(
+        ck["learning_rates"], [learning_rate(plan, i) for i in range(plan["epochs"])], rtol=1e-12
+    )
+    state = ck["optimizer"]["state"]
+    require(len(state) > 0 and all(int(v["step"]) == plan["steps"] for v in state.values()), d)
+    final = torch.load(d / "final.pt", map_location="cpu", weights_only=True)
+    require(
+        final.keys() == ck["model"].keys()
+        and all(torch.equal(v, ck["model"][k]) for k, v in final.items()),
+        d,
+    )
+    del ck, state
+    return final
+
+
+def replay_error(d, final, test, scores):
+    from unet_utils.model_unet import DiscriminativeSubNetwork
+
+    net = DiscriminativeSubNetwork(in_channels=3, out_channels=2, base_channels=64)
+    net.load_state_dict(final, strict=True)
+    net.eval().cuda()
+    with torch.no_grad():
+        repeated = torch.cat([net(x).softmax(1)[:, 1] for x in test.split(4)]).cpu().numpy()
+    err = float(np.abs(scores - repeated).max())
+    require(err < 1e-5, f"{d} replay mismatch {err}")
+    del net, repeated
+    return err
+
+
+def score_map(d, metrics, gt, scores, labels):
     from sklearn.metrics import roc_auc_score
 
+    ap = pixel_ap(gt, scores)
+    require(
+        abs(ap - metrics["ap_p"]) < 1e-10
+        and abs(roc_auc_score(gt.ravel(), scores.ravel()) - metrics["auroc_p"]) < 1e-10,
+        d,
+    )
+    by_label = {label: pixel_ap(gt[labels == label], scores[labels == label]) for label in CLASSES}
+    require(all(abs(by_label[k] - metrics["class_ap"][k]) < 1e-10 for k in CLASSES), d)
+    return ap, by_label
+
+
+def write_localization(root, plan, records, gt, denom, replay):
+    summary = []
+    for s in plan["scales"]:
+        subset = [r for r in records if r["cfg"] == s]
+        for field in ["ap_p", "auroc_p", "f1_p", "pro", "auroc_i", "small_ap", "large_ap", *CLASSES]:
+            v = [r[field] for r in subset]
+            summary.append(
+                dict(
+                    cfg=s,
+                    metric=field,
+                    mean=mean(v),
+                    sample_sd=stdev(v) if len(v) > 1 else None,
+                    n=len(v),
+                )
+            )
+    write_csv(root / "localization.csv", records)
+    write_csv(root / "localization_summary.csv", summary)
+    result = dict(
+        runs=len(records),
+        test=len(gt),
+        test_pixels=gt.size,
+        positive_pixels=int(gt.sum()),
+        per_fabric=denom,
+        primary="ap_p",
+        test_intersections=0,
+        max_ap_delta=max(abs(r["ap_p"] - r["recomputed_ap"]) for r in records),
+        max_prediction_delta=max(r["max_replay_error"] for r in records) if replay else None,
+    )
+    atomic_json(root / "verified.json", result)
+    print(result)
+
+
+def verify_run(d, plan, s, seed, root, test_hashes, gt, data_set, init):
+    stats = read(d / "result.json")
+    require(stats["deterministic"] and stats["resize_backward"] == "separable_fp32", d)
+    require(
+        (stats["scale"], stats["seed"], stats["steps"], stats["epoch"])
+        == (s, seed, plan["steps"], plan["epochs"]),
+        d,
+    )
+    require(stats["test_sha"] == test_hashes and stats["gt_sha"] == hash_bytes(gt), d)
+    require(
+        stats["manifest_sha"] == data_set.sha and stats["protocol_sha"] == digest(root / "protocol.json"),
+        d,
+    )
+    require(
+        stats["schedule_sha"]
+        == hash_bytes(
+            make_schedule(plan["positives"], plan["epochs"], seed, plan["positives_per_batch"])
+        ),
+        d,
+    )
+    common = (stats["full_init"], stats["pair_sha"], stats["schedule_sha"])
+    require(init.setdefault(seed, common) == common, "Initialization or exposure mismatch")
+    return stats
+
+
+def localization(root, pilot, replay):
     plan = bank_plan(root / "protocol.json")
     data_set = GeneratedSet.for_run(root, plan)
     rows = data_set.rows
@@ -107,91 +225,23 @@ def localization(root, pilot, replay):
     }
     init = {}
     records = []
+    test = None
     if replay:
-        from unet_utils.model_unet import DiscriminativeSubNetwork
-
         deterministic()
         test = tensor(images)
     for s in plan["scales"]:
         for seed in plan["seeds"]:
             d = root / "localization" / setting_name(s) / str(seed)
-            stats = read(d / "result.json")
-            require(stats["deterministic"] and stats["resize_backward"] == "separable_fp32", d)
-            require(
-                (stats["scale"], stats["seed"], stats["steps"], stats["epoch"])
-                == (s, seed, plan["steps"], plan["epochs"]),
-                d,
-            )
-            require(stats["test_sha"] == test_hashes and stats["gt_sha"] == hash_bytes(gt), d)
-            require(
-                stats["manifest_sha"] == data_set.sha
-                and stats["protocol_sha"] == digest(root / "protocol.json"),
-                d,
-            )
-            require(
-                stats["schedule_sha"]
-                == hash_bytes(
-                    make_schedule(plan["positives"], plan["epochs"], seed, plan["positives_per_batch"])
-                ),
-                d,
-            )
-            common = (stats["full_init"], stats["pair_sha"], stats["schedule_sha"])
-            require(init.setdefault(seed, common) == common, "Initialization or exposure mismatch")
-            for name, k in [
-                ("scores.npy", "prediction_sha"),
-                ("final.pt", "checkpoint_sha"),
-                ("last.pt", "state_sha"),
-            ]:
-                require(digest(d / name) == stats[k], d / name)
-            ck = torch.load(d / "last.pt", map_location="cpu", weights_only=True)
-            require(all(stats[k] == v for k, v in ck["signature"].items()), d)
-            require(
-                ck["epoch"] == plan["epochs"]
-                and len(ck["loss"]) == plan["steps"]
-                and np.isfinite(ck["loss"]).all(),
-                d,
-            )
-            require(
-                ck["scheduler"]["last_epoch"] == plan["epochs"]
-                and stats["learning_rates"] == ck["learning_rates"],
-                d,
-            )
-            np.testing.assert_allclose(
-                ck["learning_rates"], [learning_rate(plan, i) for i in range(plan["epochs"])], rtol=1e-12
-            )
-            state = ck["optimizer"]["state"]
-            require(len(state) > 0 and all(int(v["step"]) == plan["steps"] for v in state.values()), d)
-            final = torch.load(d / "final.pt", map_location="cpu", weights_only=True)
-            require(
-                final.keys() == ck["model"].keys()
-                and all(torch.equal(v, ck["model"][k]) for k, v in final.items()),
-                d,
-            )
-            del ck, state
+            stats = verify_run(d, plan, s, seed, root, test_hashes, gt, data_set, init)
+            final = verified_model(d, stats, plan)
             scores = np.load(d / "scores.npy", allow_pickle=False)
             require(scores.shape == gt.shape and np.isfinite(scores).all(), d)
             if replay:
-                net = DiscriminativeSubNetwork(in_channels=3, out_channels=2, base_channels=64)
-                net.load_state_dict(final, strict=True)
-                net.eval().cuda()
-                with torch.no_grad():
-                    repeated = torch.cat([net(x).softmax(1)[:, 1] for x in test.split(4)]).cpu().numpy()
-                err = float(np.abs(scores - repeated).max())
-                require(err < 1e-5, f"{d} replay mismatch {err}")
-                del net, repeated
+                err = replay_error(d, final, test, scores)
             else:
                 err = None
             metrics = stats["metrics"]
-            ap = pixel_ap(gt, scores)
-            require(
-                abs(ap - metrics["ap_p"]) < 1e-10
-                and abs(roc_auc_score(gt.ravel(), scores.ravel()) - metrics["auroc_p"]) < 1e-10,
-                d,
-            )
-            by_label = {
-                label: pixel_ap(gt[labels == label], scores[labels == label]) for label in CLASSES
-            }
-            require(all(abs(by_label[k] - metrics["class_ap"][k]) < 1e-10 for k in CLASSES), d)
+            ap, by_label = score_map(d, metrics, gt, scores, labels)
             records.append(
                 dict(
                     cfg=s,
@@ -205,35 +255,7 @@ def localization(root, pilot, replay):
                 )
             )
             print("verified", s, seed, "AP", round(ap * 100, 3), "max score difference", err, flush=True)
-    summary = []
-    for s in plan["scales"]:
-        subset = [r for r in records if r["cfg"] == s]
-        for field in ["ap_p", "auroc_p", "f1_p", "pro", "auroc_i", "small_ap", "large_ap", *CLASSES]:
-            v = [r[field] for r in subset]
-            summary.append(
-                dict(
-                    cfg=s,
-                    metric=field,
-                    mean=mean(v),
-                    sample_sd=stdev(v) if len(v) > 1 else None,
-                    n=len(v),
-                )
-            )
-    write_csv(root / "localization.csv", records)
-    write_csv(root / "localization_summary.csv", summary)
-    result = dict(
-        runs=len(records),
-        test=len(images),
-        test_pixels=gt.size,
-        positive_pixels=int(gt.sum()),
-        per_fabric=denom,
-        primary="ap_p",
-        test_intersections=0,
-        max_ap_delta=max(abs(r["ap_p"] - r["recomputed_ap"]) for r in records),
-        max_prediction_delta=max(r["max_replay_error"] for r in records) if replay else None,
-    )
-    atomic_json(root / "verified.json", result)
-    print(result)
+    write_localization(root, plan, records, gt, denom, replay)
 
 
 if __name__ == "__main__":

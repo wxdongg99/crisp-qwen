@@ -74,13 +74,7 @@ def verify_inputs(root, masks, small, raw):
     )
 
 
-def publish(a):
-    plan = bank_plan()
-    root = a.root
-    audit = verify_inputs(root, a.masks, a.small, a.raw)
-    data = root / "data"
-    entries = load(data / "preview.json")
-    master = {r["key"]: r for r in load(data / "manifest.json")}
+def preview_cases(data, entries, master):
     covered = set()
     cases = {}
     for row in entries:
@@ -100,6 +94,103 @@ def publish(a):
             metrics={},
         )
         covered.add(row["base"])
+    return cases, covered
+
+
+def verify_lora(d, tag, preview, cases, plan, scales, audit):
+    spec = load(d / "launch.json")
+    require(
+        spec["input_sha"] == sha(preview) and spec["keys"] == list(cases),
+        "Wrong preview inputs",
+    )
+    require(
+        spec["steps"] == plan["render_steps"]
+        and sorted(spec["scales"]) == scales
+        and spec["negative"] == "",
+        "Wrong sampler settings",
+    )
+    weight = Path(spec["adapter"])
+    require(
+        spec["weight_sha"] == sha(weight / "pytorch_lora_weights.safetensors"),
+        "Wrong LoRA checkpoint",
+    )
+    cfg = load(weight.parent / "config.json")
+    require(cfg["optimizer"] == ("Muon" if tag.startswith("muon") else "AdamW"), "Wrong optimizer")
+    require(cfg["objective"] == ("lfp" if tag.endswith("lfp") else "global"), "Wrong training objective")
+    receipt = load(weight / "validation.json")
+    require(
+        receipt["step"] == (plan["generator_step"] if tag.endswith("2k") else cfg["steps"]),
+        "Unexpected checkpoint step",
+    )
+    require(receipt["adapter_sha"] == spec["weight_sha"], "Checkpoint digest mismatch")
+    if tag in audit["weights"]:
+        require(audit["weights"][tag] == spec["weight_sha"], "Weight differs from audited version")
+    audit["weights"][tag] = spec["weight_sha"]
+    return spec
+
+
+def add_ldm(root, cases, add):
+    seen = set()
+    for line in (root / "ldm_control/records.jsonl").read_text().splitlines():
+        r = json.loads(line)
+        if r["kind"] != "ldm":
+            continue
+        require(
+            r["checkpoint"] == 20000 and r["seed"] == 42 and r["key"] not in seen,
+            "Wrong LDM version, seed or case",
+        )
+        key = r["key"]
+        path = root / "ldm_control/ldm/42" / (key + ".png")
+        require(sha(path) == r["sha256"], "LDM image changed")
+        add("ldm", 3, key, path)
+        seen.add(key)
+    require(seen == set(cases), "Incomplete LDM comparison")
+
+
+def publish_metrics(root, cases, stats, audit, early, more):
+    summary = []
+    for method in dict.fromkeys(r["method"] for r in stats):
+        for s in sorted({r["cfg"] for r in stats if r["method"] == method}):
+            rows = [r for r in stats if r["method"] == method and r["cfg"] == s]
+            require(len(rows) == len(cases), "Incomplete preview panel")
+            summary.append(
+                dict(
+                    method=method,
+                    cfg=s,
+                    n=len(rows),
+                    **{
+                        k: float(np.mean([r[k] for r in rows]))
+                        for k in ("inside", "far", "edit_ap", "tint", "pink_fraction")
+                    },
+                    drift=sum(r["far"] > 10 for r in rows),
+                )
+            )
+    for name, rows in [("measures", stats), ("summary", summary)]:
+        write_csv(root / f"{name}.csv", rows)
+    payload = dict(
+        baseMode=audit["base_mode"],
+        cases=list(cases.values()),
+        summary=summary,
+        more=more,
+        early=early,
+    )
+    template = Path(__file__).with_name("zju_gallery.html").read_text()
+    page = template.replace(
+        "/*EVIDENCE*/null", json.dumps(payload, separators=(",", ":")).replace("<", "\\u003c")
+    )
+    atomic_text(root / "GALLERY.html", page)
+    atomic_json(root / "audit.json", audit)
+    print(audit["renders"], "renders checked")
+
+
+def publish(a):
+    plan = bank_plan()
+    root = a.root
+    audit = verify_inputs(root, a.masks, a.small, a.raw)
+    data = root / "data"
+    entries = load(data / "preview.json")
+    master = {r["key"]: r for r in load(data / "manifest.json")}
+    cases, covered = preview_cases(data, entries, master)
     methods = {"adam": [1.0, 1.5, 2.0, 3.0], "muon": [1.0, 1.5, 2.0, 3.0]}
     if not a.cfg_only:
         methods.update({m: [2.0] for m in ("adam_2k", "muon_2k", "adam_lfp", "muon_lfp")})
@@ -138,91 +229,16 @@ def publish(a):
     for folder_name, scales in methods.items():
         tag = folder_name.replace("_sweep", "")
         if tag == "ldm":
-            seen = set()
-            for line in (root / "ldm_control/records.jsonl").read_text().splitlines():
-                r = json.loads(line)
-                if r["kind"] != "ldm":
-                    continue
-                require(
-                    r["checkpoint"] == 20000 and r["seed"] == 42 and r["key"] not in seen,
-                    "Wrong LDM version, seed or case",
-                )
-                key = r["key"]
-                path = root / "ldm_control/ldm/42" / (key + ".png")
-                require(sha(path) == r["sha256"], "LDM image changed")
-                add(tag, 3, key, path)
-                seen.add(key)
-            require(seen == set(cases), "Incomplete LDM comparison")
+            add_ldm(root, cases, add)
             continue
         d = root / folder_name
-        spec = load(d / "launch.json")
-        require(
-            spec["input_sha"] == sha(data / "preview.json") and spec["keys"] == list(cases),
-            "Wrong preview inputs",
-        )
-        require(
-            spec["steps"] == plan["render_steps"]
-            and sorted(spec["scales"]) == scales
-            and spec["negative"] == "",
-            "Wrong sampler settings",
-        )
-        weight = Path(spec["adapter"])
-        require(
-            spec["weight_sha"] == sha(weight / "pytorch_lora_weights.safetensors"),
-            "Wrong LoRA checkpoint",
-        )
-        cfg = load(weight.parent / "config.json")
-        require(cfg["optimizer"] == ("Muon" if tag.startswith("muon") else "AdamW"), "Wrong optimizer")
-        require(
-            cfg["objective"] == ("lfp" if tag.endswith("lfp") else "global"), "Wrong training objective"
-        )
-        receipt = load(weight / "validation.json")
-        require(
-            receipt["step"] == (plan["generator_step"] if tag.endswith("2k") else cfg["steps"]),
-            "Unexpected checkpoint step",
-        )
-        require(receipt["adapter_sha"] == spec["weight_sha"], "Checkpoint digest mismatch")
-        if tag in audit["weights"]:
-            require(audit["weights"][tag] == spec["weight_sha"], "Weight differs from audited version")
-        audit["weights"][tag] = spec["weight_sha"]
+        spec = verify_lora(d, tag, data / "preview.json", cases, plan, scales, audit)
         for record, path in verified_records(d, spec, master):
             scale = record["scale"]
             audit["forward_calls"][str(scale)] = record["calls"]
             add(tag, scale, record["key"], path)
     audit.update(preview_cases=len(cases), normal_bases=len(covered), renders=len(stats))
-    summary = []
-    for method in dict.fromkeys(r["method"] for r in stats):
-        for s in sorted({r["cfg"] for r in stats if r["method"] == method}):
-            rows = [r for r in stats if r["method"] == method and r["cfg"] == s]
-            require(len(rows) == len(entries), "Incomplete preview panel")
-            summary.append(
-                dict(
-                    method=method,
-                    cfg=s,
-                    n=len(rows),
-                    **{
-                        k: float(np.mean([r[k] for r in rows]))
-                        for k in ("inside", "far", "edit_ap", "tint", "pink_fraction")
-                    },
-                    drift=sum(r["far"] > 10 for r in rows),
-                )
-            )
-    for name, rows in [("measures", stats), ("summary", summary)]:
-        write_csv(root / f"{name}.csv", rows)
-    payload = dict(
-        baseMode=audit["base_mode"],
-        cases=list(cases.values()),
-        summary=summary,
-        more=not a.cfg_only,
-        early=early,
-    )
-    template = Path(__file__).with_name("zju_gallery.html").read_text()
-    page = template.replace(
-        "/*EVIDENCE*/null", json.dumps(payload, separators=(",", ":")).replace("<", "\\u003c")
-    )
-    atomic_text(root / "GALLERY.html", page)
-    atomic_json(root / "audit.json", audit)
-    print(audit["renders"], "renders checked")
+    publish_metrics(root, cases, stats, audit, early, not a.cfg_only)
 
 
 if __name__ == "__main__":

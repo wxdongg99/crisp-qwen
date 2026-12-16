@@ -9,9 +9,10 @@ import torch
 from diffusers import QwenImage21Pipeline
 from PIL import Image
 
+from qwen_compat import pack_latents
 from zju_common import digest, save_features
 from zju_pairs import mark
-from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS
+from zju_protocol import GUIDE_SLOTS, LATENT_CHANNELS
 from zju_vae import add_vae, default_model, pipeline, resolve_vae
 
 
@@ -54,7 +55,7 @@ def build(args):
         )
         d = p.vae.encode(tensor).latent_dist
         z = d.sample() if sample else d.mode()
-        return p._pack_latents(((z - mean) * inv).bfloat16(), len(ims), LATENT_CHANNELS, GRID, GRID).cpu()
+        return pack_latents(p, ((z - mean) * inv).bfloat16()).cpu()
 
     for j in range(0, len(rows), 4):
         imgs = [Image.fromarray(im) for im in x[j : j + 4]]

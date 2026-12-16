@@ -134,9 +134,130 @@ def replay(model, x, sizes=None):
     )
 
 
-def aggregate(root, pilot, also_cpu):
+def check_group(info, y, pred, labels, d):
     from sklearn.metrics import confusion_matrix, f1_score
 
+    matrix = confusion_matrix(y, pred, labels=list(range(len(labels))))
+    accuracy = float((pred == y).mean())
+    macro = float(f1_score(y, pred, average="macro", labels=list(range(len(labels))), zero_division=0))
+    require(
+        matrix.tolist() == info["confusion"]
+        and abs(accuracy - info["accuracy"]) < 1e-12
+        and abs(macro - info["macro_f1"]) < 1e-12,
+        d,
+    )
+    recall = np.diag(matrix) / matrix.sum(1)
+    require(np.allclose(info["recall"], recall), d)
+    return matrix, accuracy, macro, recall
+
+
+def summarize(protocol, groups, scores):
+    labels = protocol["classes"]
+    summary = []
+    for method in protocol["methods"]:
+        for group in groups:
+            selected = [r for r in scores if r["method"] == method and r["group"] == group]
+            require(len(selected) == len(protocol["seeds"]), "Missing paired seeds")
+            fields = ["accuracy", "macro_f1", *labels] + (
+                ["unchanged_after_fill"] if group == "primary" else []
+            )
+            for field in fields:
+                v = [r[field] for r in selected]
+                summary.append(
+                    dict(
+                        method=method,
+                        group=group,
+                        metric=field,
+                        mean=mean(v),
+                        sd=stdev(v) if len(v) > 1 else None,
+                        seeds=len(v),
+                        images_per_seed=selected[0]["n"],
+                    )
+                )
+            print(method, group, summary[-len(fields)]["mean"], summary[-len(fields)]["sd"])
+    return summary
+
+
+def write_results(root, protocol, groups, rows, keys, scores, confusions, audit, also_cpu):
+    summary = summarize(protocol, groups, scores)
+    for name, data in [
+        ("per_seed", scores),
+        ("predictions", keys),
+        ("confusion", confusions),
+        ("replay", audit),
+        ("summary", summary),
+    ]:
+        write(root / (name + ".csv"), data)
+    proof = dict(
+        runs=len(audit),
+        rendered_inputs=protocol["input_rows"] * sum(m != "base" for m in protocol["methods"]),
+        normal_control_unique_inputs=read(root / "inputs/manifest.json")["methods"]
+        .get("base", {})
+        .get("distinct_rgb", 0),
+        steps=sum(r["steps"] for r in audit),
+        test_cases=len(rows),
+        gpu_logit_max_delta=max(r["max_gpu_error"] for r in audit),
+        cpu_label_differences=sum(r["cpu_disagreements"] for r in audit) if also_cpu else None,
+        gpu_label_differences=0,
+        paired_seeds=protocol["seeds"],
+        protocol_sha256=digest(root / "protocol.json"),
+        source_manifest_sha256=digest(root / "inputs/manifest.json"),
+    )
+    atomic_json(root / "verified.json", proof)
+    print(proof)
+
+
+def predict_and_compare(d, weights, result, real_cpu, test_gpu, sizes, labels, also_cpu):
+    logits = np.load(d / "logits.npy", allow_pickle=False)
+    require(logits.shape == (len(real_cpu), len(labels)) and np.isfinite(logits).all(), d)
+    model = resnet34(weights=None, num_classes=len(labels))
+    model.load_state_dict(weights, strict=True)
+    require(model_hash(model) == result["model_state_hash"], d)
+    predicted = logits.argmax(1)
+    cpu_pred = replay(model, real_cpu, sizes).argmax(1) if also_cpu else None
+    repeated = replay(layout(model), test_gpu, sizes)
+    delta = float(np.max(np.abs(logits - repeated)))
+    require(delta < 1e-4 and np.array_equal(predicted, repeated.argmax(1)), d)
+    return logits, predicted, cpu_pred, delta
+
+
+def per_group(result, labels, truth, predicted, groups, d):
+    method, seed = result["method"], result["seed"]
+    scores, confusions = [], []
+    primary = groups["primary"]
+    n_match = int((predicted[primary] == predicted[groups["filled"]]).sum())
+    require(n_match == result["metrics"]["filled_same_prediction"], d)
+    for group, ids in groups.items():
+        y = truth[ids]
+        pred = predicted[ids]
+        matrix, accuracy, macro, recall = check_group(result["metrics"][group], y, pred, labels, d)
+        scores.append(
+            dict(
+                method=method,
+                seed=seed,
+                group=group,
+                n=len(ids),
+                correct=int((y == pred).sum()),
+                accuracy=accuracy,
+                macro_f1=macro,
+                **dict(zip(labels, recall)),
+                unchanged_after_fill=n_match / len(primary) if group == "primary" else "",
+            )
+        )
+        for i, name in enumerate(labels):
+            confusions.append(
+                dict(
+                    method=method,
+                    seed=seed,
+                    group=group,
+                    truth=name,
+                    **dict(zip(labels, matrix[i])),
+                )
+            )
+    return n_match, scores, confusions
+
+
+def aggregate(root, pilot, also_cpu):
     deterministic()
     protocol, rows, test = validate(root, pilot)
     test_gpu = normalized(test)
@@ -158,19 +279,14 @@ def aggregate(root, pilot, also_cpu):
         for seed in protocol["seeds"]:
             d = root / "runs" / method / str(seed)
             result, weights = verify_state(root, d, expected, method, seed, protocol)
-            logits = np.load(d / "logits.npy", allow_pickle=False)
-            require(logits.shape == (len(rows), len(labels)) and np.isfinite(logits).all(), d)
-            model = resnet34(weights=None, num_classes=len(labels))
-            model.load_state_dict(weights, strict=True)
-            require(model_hash(model) == result["model_state_hash"], d)
-            predicted = logits.argmax(1)
-            cpu_pred = replay(model, real_cpu, sizes).argmax(1) if also_cpu else None
-            repeated = replay(layout(model), test_gpu, sizes)
-            delta = float(np.max(np.abs(logits - repeated)))
-            require(delta < 1e-4 and np.array_equal(predicted, repeated.argmax(1)), d)
-            primary = groups["primary"]
-            n_match = int((predicted[primary] == predicted[groups["filled"]]).sum())
-            require(n_match == result["metrics"]["filled_same_prediction"], d)
+            logits, predicted, cpu_pred, delta = predict_and_compare(
+                d, weights, result, real_cpu, test_gpu, sizes, labels, also_cpu
+            )
+            n_match, group_scores, group_confusions = per_group(
+                result, labels, truth, predicted, groups, d
+            )
+            scores.extend(group_scores)
+            confusions.extend(group_confusions)
             audit.append(
                 dict(
                     method=method,
@@ -180,46 +296,7 @@ def aggregate(root, pilot, also_cpu):
                     cpu_disagreements=int((cpu_pred != predicted).sum()) if also_cpu else None,
                 )
             )
-            for group, ids in groups.items():
-                y = truth[ids]
-                pred = predicted[ids]
-                matrix = confusion_matrix(y, pred, labels=list(range(len(labels))))
-                accuracy = float((pred == y).mean())
-                macro = float(
-                    f1_score(y, pred, average="macro", labels=list(range(len(labels))), zero_division=0)
-                )
-                info = result["metrics"][group]
-                require(
-                    matrix.tolist() == info["confusion"]
-                    and abs(accuracy - info["accuracy"]) < 1e-12
-                    and abs(macro - info["macro_f1"]) < 1e-12,
-                    d,
-                )
-                recall = np.diag(matrix) / matrix.sum(1)
-                require(np.allclose(info["recall"], recall), d)
-                scores.append(
-                    dict(
-                        method=method,
-                        seed=seed,
-                        group=group,
-                        n=len(ids),
-                        correct=int((y == pred).sum()),
-                        accuracy=accuracy,
-                        macro_f1=macro,
-                        **dict(zip(labels, recall)),
-                        unchanged_after_fill=n_match / len(primary) if group == "primary" else "",
-                    )
-                )
-                for i, name in enumerate(labels):
-                    confusions.append(
-                        dict(
-                            method=method,
-                            seed=seed,
-                            group=group,
-                            truth=name,
-                            **dict(zip(labels, matrix[i])),
-                        )
-                    )
+
             for i, r in enumerate(rows):
                 keys.append(
                     dict(
@@ -246,54 +323,8 @@ def aggregate(root, pilot, also_cpu):
                 audit[-1]["cpu_disagreements"],
                 flush=True,
             )
-            del model, weights
-    summary = []
-    for method in protocol["methods"]:
-        for group in groups:
-            selected = [r for r in scores if r["method"] == method and r["group"] == group]
-            require(len(selected) == len(protocol["seeds"]), "Missing paired seeds")
-            fields = ["accuracy", "macro_f1", *labels] + (
-                ["unchanged_after_fill"] if group == "primary" else []
-            )
-            for field in fields:
-                v = [r[field] for r in selected]
-                summary.append(
-                    dict(
-                        method=method,
-                        group=group,
-                        metric=field,
-                        mean=mean(v),
-                        sd=stdev(v) if len(v) > 1 else None,
-                        seeds=len(v),
-                        images_per_seed=selected[0]["n"],
-                    )
-                )
-            print(method, group, summary[-len(fields)]["mean"], summary[-len(fields)]["sd"])
-    for name, data in [
-        ("per_seed", scores),
-        ("predictions", keys),
-        ("confusion", confusions),
-        ("replay", audit),
-        ("summary", summary),
-    ]:
-        write(root / (name + ".csv"), data)
-    proof = dict(
-        runs=len(audit),
-        rendered_inputs=protocol["input_rows"] * sum(m != "base" for m in protocol["methods"]),
-        normal_control_unique_inputs=read(root / "inputs/manifest.json")["methods"]
-        .get("base", {})
-        .get("distinct_rgb", 0),
-        steps=sum(r["steps"] for r in audit),
-        test_cases=len(rows),
-        gpu_logit_max_delta=max(r["max_gpu_error"] for r in audit),
-        cpu_label_differences=sum(r["cpu_disagreements"] for r in audit) if also_cpu else None,
-        gpu_label_differences=0,
-        paired_seeds=protocol["seeds"],
-        protocol_sha256=digest(root / "protocol.json"),
-        source_manifest_sha256=digest(root / "inputs/manifest.json"),
-    )
-    atomic_json(root / "verified.json", proof)
-    print(proof)
+            del weights
+    write_results(root, protocol, groups, rows, keys, scores, confusions, audit, also_cpu)
 
 
 if __name__ == "__main__":
