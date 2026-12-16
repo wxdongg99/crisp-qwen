@@ -199,3 +199,14 @@ class GeneratedSetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ordering"):
             bind_detector(self.out, self.data)
         self.assertFalse((self.out / "protocol.json").exists())
+
+
+class GalleryTests(unittest.TestCase):
+    def test_additional_cohort_requires_a_distinct_name(self):
+        from analysis.mixed import methods
+
+        self.assertEqual(methods(["pattern_lora=Independent LoRA"])["pattern_lora"], "Independent LoRA")
+        for bad in ("ldm=name", "../set=outside", "demo", "demo="):
+            with self.assertRaises(ValueError):
+                methods([bad])
+        self.assertNotIn("pattern_lora", methods([]))

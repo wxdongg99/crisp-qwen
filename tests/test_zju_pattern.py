@@ -225,3 +225,26 @@ class DeltaTests(unittest.TestCase):
             cfg.write_text(json.dumps(dict(read(cfg), pattern=CLASSES[1])))
             with self.assertRaises(ValueError):
                 resolve_routes(out)
+
+
+class PairedCacheTests(unittest.TestCase):
+    def test_vae_metadata_only_requires_identical_training_tensors(self):
+        from safetensors.torch import save_file
+        from compare_zju_patterns import check_cache_pair
+
+        with TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a", Path(tmp) / "b"
+            data = {"target": torch.ones((1, 4)), "prompt": torch.zeros((1, 3))}
+            meta = dict(views_sha="views", model="tiny")
+            save_file(data, a, metadata=meta)
+            save_file(data, b, metadata=dict(meta, vae="test"))
+            self.assertEqual(check_cache_pair(a, b, digest(a), digest(b)), "identical_tensors")
+            ref = digest(b)
+            save_file(dict(data, target=torch.zeros(1, 4)), b, metadata=meta)
+            with self.assertRaisesRegex(ValueError, "changed"):
+                check_cache_pair(a, b, digest(a), ref)
+            with self.assertRaisesRegex(ValueError, "Different cached tensor"):
+                check_cache_pair(a, b, digest(a), digest(b))
+            save_file(data, b, metadata=dict(meta, model="other"))
+            with self.assertRaisesRegex(ValueError, "Incompatible"):
+                check_cache_pair(a, b, digest(a), digest(b))

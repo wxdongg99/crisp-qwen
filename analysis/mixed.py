@@ -8,13 +8,25 @@ from statistics import mean
 from zju_common import digest, read, require, write_csv
 from zju_gallery import write_gallery
 from zju_protocol import SIZE
-from zju_sets import GeneratedSet, fabric
+from zju_sets import GeneratedSet, fabric, valid_name
 
 FIELDS = ("inside", "outside", "far", "edit_ap", "pink_fraction")
 NAMES = {"ldm": "LDM Normal 20k", "lora": "共享 LoRA 2k", "patterns": "独立 tail 2k"}
 
 
-def publish(root):
+def methods(extra):
+    names = dict(NAMES)
+    for spec in extra:
+        key, _, label = spec.partition("=")
+        require(
+            valid_name(key) and key not in names and label.strip() and label not in names.values(),
+            "Expected a unique set=label",
+        )
+        names[key] = label
+    return names
+
+
+def publish(root, extra=()):
     rows = read(root / "data/manifest.json")
     source = read(root / "checks/bank.json")
     require(source["manifest_sha"] == digest(root / "data/manifest.json"), "Changed input manifest")
@@ -39,7 +51,7 @@ def publish(root):
         )
     summary = {}
     stats = []
-    for name, title in NAMES.items():
+    for name, title in methods(extra).items():
         folder = root / "sets" / name
         data = GeneratedSet(folder)
         proof = read(root / f"checks/{name}.json")
@@ -69,7 +81,7 @@ def publish(root):
         summary,
         title="ZJU · Q95 混合底图",
         hint="筛选项会标出洋红、任一像素 alpha < 128 或远景平均变化超过 10 的样本。浏览器显示透明度，评测读取 RGB。",
-        notes="表内均值始终覆盖全量。LDM 使用 200 步，Qwen 使用 40 步。三者使用相同底图和掩膜，LDM 与 Qwen 的随机流不同。",
+        notes="表内均值始终覆盖全量。LDM 使用 200 步，Qwen 使用 40 步。各组使用相同底图和掩膜，LDM 与 Qwen 的随机流不同。",
         metrics="edits/all.csv",
     )
     print(f"Verified {len(cases)} groups and {len(stats)} outputs")
@@ -78,4 +90,11 @@ def publish(root):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
-    publish(p.parse_args().root)
+    p.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        metavar="SET=LABEL",
+        help="Add a verified cohort from the same Q95 bank",
+    )
+    publish(**vars(p.parse_args()))
