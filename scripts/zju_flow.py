@@ -1,10 +1,11 @@
 """Fixed 256px image-editing layout for Qwen 2.1. Check it against upstream before capture."""
 
 import torch
-from diffusers import QwenImage21Transformer2DModel
+from diffusers import FlowMatchEulerDiscreteScheduler, QwenImage21Transformer2DModel
 from diffusers.models.transformers.transformer_qwenimage21 import _qwenimage21_prefix_segments
 from peft import LoraConfig
 from zju_lfp import region_losses
+from zju_tail import spatial_condition
 
 
 def model_with_lora(path):
@@ -30,6 +31,50 @@ def model_with_lora(path):
     return net.train(), params
 
 
+METRICS = ("objective", "global", "foreground", "background")
+
+
+class FlowInputs:
+    """The same time/noise protocol for training, independent validation and replay."""
+
+    def __init__(self, path, bank):
+        self.bank = bank
+        sched = FlowMatchEulerDiscreteScheduler.from_pretrained(path, subfolder="scheduler")
+        self.times = sched.timesteps.cuda() / 1000
+        self.sigmas = sched.sigmas.to("cuda", torch.bfloat16)
+        if sched.config.num_train_timesteps != 1000:
+            raise ValueError("Unexpected flow training schedule")
+        self.generator = torch.Generator(device="cuda")
+
+    def __call__(self, i, t, seed):
+        parts = [self.bank[k][i : i + 1].cuda() for k in ("condition", "target", "prompt", "mask")]
+        noise = torch.randn(
+            (1, 64, 256), device="cuda", dtype=torch.bfloat16, generator=self.generator.manual_seed(seed)
+        ).transpose(1, 2)
+        return parts + [noise, self.times[t : t + 1], self.sigmas[t : t + 1]]
+
+
+@torch.no_grad()
+def validate_flow(flow, data, rows, indices):
+    records = []
+    if len(indices) != 4 or len(rows) < 12 or any(row["split"] != "val" for row in rows[-12:]):
+        raise ValueError("Expected the fixed 12 x 4 validation panel")
+    training = flow.model.training
+    flow.model.eval()
+    try:
+        for v, row in enumerate(rows[-12:]):
+            for j, t in enumerate(indices):
+                batch = data(len(rows) - 12 + v, t, 700_000 + 4 * v + j)
+                result = flow.compute(batch, reference=True)
+                records.append(dict(key=row["key"], index=t, **dict(zip(METRICS, result.tolist()))))
+    finally:
+        flow.model.train(training)
+    avg = {k: sum(r[k] for r in records) / len(records) for k in METRICS}
+    if not torch.isfinite(torch.tensor(list(avg.values()))).all():
+        raise ValueError("Nonfinite validation")
+    return dict(mean=avg, records=records)
+
+
 class FlowStep:
     """The token layout is constant because the 24 prompts have identical image slots."""
 
@@ -50,7 +95,8 @@ class FlowStep:
         ids, self.is_target = model.build_token_metadata(layout, self.shapes)
         self.segments = _qwenimage21_prefix_segments(ids, int((~self.is_target).sum()))
         self.fixed = [
-            torch.empty_like(bank[k][:1], device="cuda") for k in ("condition", "target", "prompt", "mask")
+            torch.empty_like(bank[k][:1], device="cuda")
+            for k in ("condition", "target", "prompt", "mask")
         ]
         self.fixed.extend(
             [
@@ -65,7 +111,9 @@ class FlowStep:
         net = self.model
         x = net.img_in(images)
         text = net.txt_in(prompt)
-        joint = torch.cat((text, text.new_zeros(1, 64, text.shape[2])), dim=1).index_select(1, self.expand)
+        joint = torch.cat((text, text.new_zeros(1, 64, text.shape[2])), dim=1).index_select(
+            1, self.expand
+        )
         joint.index_copy_(1, self.positions, x)
         t = t.to(x.dtype)
         temb = net.time_text_embed(torch.cat([t, t.new_zeros(1)]), x)
@@ -81,10 +129,14 @@ class FlowStep:
         return net.proj_out(net.norm_out(joint, temb, self.is_target))
 
     def compute(self, data, reference=False):
+        if not reference and hasattr(self.model, "lfp_projection"):
+            raise ValueError("Use the eager Diffusers forward for spatial conditioning")
         condition, x, prompt, mask, noise, t, sigma = data
         noisy = (1 - sigma) * x + sigma * noise
         images = torch.cat([condition, noisy], dim=1)
-        with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+        with spatial_condition(self.model, mask), torch.autocast(
+            "cuda", dtype=torch.bfloat16, cache_enabled=False
+        ):
             if reference:
                 v = self.model(
                     hidden_states=images,

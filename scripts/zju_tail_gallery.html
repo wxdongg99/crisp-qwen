@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZJU · DiT 分区引导对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f3f5;color:#172a36;font:15px/1.6 system-ui,sans-serif}
+main{max-width:1160px;margin:auto;padding:26px}header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+h1,h2{margin:.2em 0;font-weight:680}h1{font-size:26px}h2{font-size:19px}small{font-size:13px;color:#42606e}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+button,select,a{font:inherit;color:inherit;border-radius:6px;padding:6px 12px;border:1px solid #cfdbdf;background:white}
+nav button{color:#fff;background:#116258;border-color:#116258;cursor:pointer}
+section{margin:16px 0;padding:18px;background:white;border-radius:12px;border:1px solid #d5dfe3}
+#meta{color:#095c52;margin:0 0 10px;font-weight:550}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+figure{margin:0}img{display:block;width:100%;border-radius:5px;cursor:zoom-in}
+figcaption{font-weight:580;margin-bottom:5px;font-size:14px}
+#conditions{grid-template-columns:repeat(3,minmax(0,180px));margin-bottom:15px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{text-align:right;border-bottom:1px solid #dae2e6;padding:7px}td:first-child,th:first-child{text-align:left}
+dialog{max-width:min(94vw,82vh);border:0;border-radius:8px}dialog::backdrop{background:#102230bc}
+dialog img{width:min(75vh,80vw);cursor:zoom-out}#outputs img:hover{outline:2px solid #139489}
+@media(max-width:720px){main{padding:10px}section{padding:10px}nav{margin-left:0}.grid{grid-template-columns:1fr 1fr}figcaption{font-size:12px}}
+</style>
+<main>
+<small>ZJU-LEAPER　/　QWEN-IMAGE-2.1　/　256 × 256</small>
+<header><h1>同一底图上的缺陷生成对照</h1>
+<nav><button id="back" aria-label="上一组">←</button><select id="pick" aria-label="样本"></select>
+<button id="next" aria-label="下一组">→</button></nav></header>
+<section>
+<p id="meta"></p><div id="conditions" class="grid"></div><div id="outputs" class="grid"></div>
+<small>使用左右键切换，点击图像放大。每格保留原图。数字为掩膜内 / 外 CFG，边界按 LFP 覆盖率插值。</small>
+</section>
+<section style="overflow:auto"><h2>32 组配对样本均值</h2>
+<table><thead><tr><th>方法</th><th>掩膜内变化</th><th>掩膜外变化</th><th>远景变化</th><th>变化 AP</th><th>洋红残留</th></tr></thead><tbody id="metrics"></tbody></table>
+<p>原 LoRA 用长编辑指令，DiT 末两块用固定短提示词。各组共享掩膜、底图和种子，每张采样 40 步。
+变化量按 0–255 灰度绝对差计算。变化 AP 衡量改动是否落在指定掩膜内，不能代替真实缺陷的下游定位 AP-P。</p>
+<a href="preview_metrics.csv">逐图指标 CSV</a>
+</section>
+</main>
+<dialog id="zoom"><div id="label"></div><img id="big" alt="放大图"></dialog>
+<script>
+const {cases,summary}=__DATA__;
+const el=id=>document.getElementById(id), pick=el("pick"), zoom=el("zoom");
+cases.forEach((c,i)=>pick.add(new Option((i+1)+" / "+cases.length+"　"+c.key,i)));
+function show(i){
+  pick.value=(i+cases.length)%cases.length;
+  const c=cases[+pick.value];
+  el("meta").textContent=c.key+"　·　底图 "+c.source+" / "+c.base+"　·　掩膜 "+(100*c.area).toFixed(2)+"%　·　种子 "+c.seed;
+  el("conditions").replaceChildren();el("outputs").replaceChildren();
+  for(const [name,url] of Object.entries(c.images)){
+    const fig=document.createElement("figure"), img=new Image(), title=document.createElement("figcaption");
+    title.textContent=img.alt=name;img.src=url;img.tabIndex=0;
+    img.onclick=()=>{el("label").textContent=c.key+" · "+name;el("big").src=url;zoom.showModal()};
+    img.onkeydown=e=>{if(e.key==="Enter")img.click()};
+    fig.append(title,img);el(Object.hasOwn(summary,name)?"outputs":"conditions").append(fig);
+  }
+}
+el("back").onclick=()=>show(+pick.value-1);el("next").onclick=()=>show(+pick.value+1);
+pick.onchange=()=>show(+pick.value);zoom.onclick=()=>zoom.close();
+document.addEventListener("keydown",e=>{
+  if(zoom.open || e.target===pick)return;
+  if(e.key==="ArrowLeft")el("back").click();if(e.key==="ArrowRight")el("next").click();
+});
+for(const [name,m] of Object.entries(summary)){
+  const tr=el("metrics").insertRow();
+  for(const text of [name,m.inside.toFixed(2),m.outside.toFixed(2),m.far.toFixed(2),(100*m.edit_ap).toFixed(2)+"%",(100*m.pink_fraction).toFixed(3)+"%"])
+    tr.insertCell().textContent=text;
+}
+show(0);
+</script>
+</html>

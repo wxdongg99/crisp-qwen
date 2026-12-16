@@ -24,6 +24,22 @@ def digest(p):
     return h.hexdigest()
 
 
+def validate_views(rows, views):
+    """Enforce both split identity and the contiguous view order used by make_order."""
+    if views < 1:
+        raise ValueError("At least one training view required")
+    expected = [
+        (split, f"{label}_{i:03}", v)
+        for split, ids, count in (("train", range(1, 7), views), ("val", range(7, 10), 1))
+        for label in CLASSES
+        for i in ids
+        for v in range(count)
+    ]
+    if [(r["split"], r["key"], r["view"]) for r in rows] != expected:
+        raise ValueError("Unexpected ZJU splits, duplicate images or reordered augmentations")
+    return 24 * views
+
+
 def make_order(n, views, steps, seed):
     """Every 24 updates use each source once, every cycle visits each view once."""
     rng = random.Random(seed)
@@ -104,24 +120,24 @@ def examples(data, views, seed):
 
 
 @torch.no_grad()
-def build(args):
+def project(raw, config, checkpoint):
+    """Use identical Stage-A VAE and TBF settings for training and synthesis."""
     from ldm.models.diffusion.ddpm import LatentDiffusion
     from ldm.models.diffusion.lfp import tbf_resize_mask
     from ldm.util import instantiate_from_config
     from omegaconf import OmegaConf
 
-    args.out.mkdir(parents=True, exist_ok=False)
-    cfg = OmegaConf.load(args.config).model.params
-    state = torch.load(args.checkpoint, map_location="cpu", mmap=True, weights_only=False)
+    cfg = OmegaConf.load(config).model.params
+    state = torch.load(checkpoint, map_location="cpu", mmap=True, weights_only=False)
     vae = instantiate_from_config(cfg.first_stage_config)
     prefix = "first_stage_model."
     vae.load_state_dict(
         {k[len(prefix) :]: v for k, v in state["state_dict"].items() if k.startswith(prefix)}, strict=True
     )
     vae.eval().requires_grad_(False).cuda()
-    projector = SimpleNamespace(first_stage_model=vae, scale_factor=cfg.scale_factor, force_lfp_mask=False)
-    xs, masks, meta = zip(*examples(args.data, args.views, args.seed))
-    raw = torch.from_numpy(np.stack(masks))[:, None].float()
+    projector = SimpleNamespace(
+        first_stage_model=vae, scale_factor=cfg.scale_factor, force_lfp_mask=False
+    )
     blocks = []
     for part in raw.split(8):
         blocks.append(
@@ -133,6 +149,25 @@ def build(args):
     soft = reduce_mask(full)
     if not torch.equal(soft.mean(1), full.flatten(1).mean(1)) or not ((full == 0) | (full == 1)).all():
         raise ValueError("Invalid LFP support")
+    return (
+        full,
+        soft,
+        dict(
+            ckpt_step=state["global_step"],
+            config_sha256=digest(config),
+            scale=float(cfg.scale_factor),
+            ldm_sources={
+                f.__name__: digest(Path(inspect.getfile(f))) for f in [tbf_resize_mask, LatentDiffusion]
+            },
+        ),
+    )
+
+
+def build(args):
+    args.out.mkdir(parents=True, exist_ok=False)
+    xs, masks, meta = zip(*examples(args.data, args.views, args.seed))
+    raw = torch.from_numpy(np.stack(masks))[:, None].float()
+    full, soft, projection = project(raw, args.config, args.checkpoint)
     for row, p, s in zip(meta, raw, soft):
         row.update(
             raw=int(p.sum()),
@@ -151,14 +186,9 @@ def build(args):
     manifest = dict(
         views=args.views,
         seed=args.seed,
-        ckpt_step=state["global_step"],
+        **projection,
         source_sha256=digest(args.data / "manifest.json"),
-        config_sha256=digest(args.config),
-        scale=float(cfg.scale_factor),
         arrays_sha256=digest(arrays),
-        ldm_sources={
-            f.__name__: digest(Path(inspect.getfile(f))) for f in [tbf_resize_mask, LatentDiffusion]
-        },
         rows=meta,
     )
     (args.out / "views.json").write_text(json.dumps(manifest, indent=2))

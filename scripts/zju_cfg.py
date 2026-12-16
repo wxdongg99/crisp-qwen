@@ -92,6 +92,10 @@ def run(a):
         shards=a.shards,
         keys=[r["key"] for r in rows],
     )
+    train_config = a.adapter.parent / "config.json"
+    caption = json.loads(train_config.read_text()).get("prompt") if train_config.is_file() else None
+    if caption:
+        info["prompt"] = caption
     receipt = a.dest / "launch.json"
     ledger = a.dest / "records.jsonl"
     done = set()
@@ -128,7 +132,7 @@ def run(a):
     cache = {}
     for r in (r for cells in todo for r in cells):
         x = guide(a.data, r)
-        prompts = [r["caption"]] + ([a.negative] if max(a.scales) > 1 else [])
+        prompts = [caption or r["caption"]] + ([a.negative] if max(a.scales) > 1 else [])
         for branch, text in enumerate(prompts):
             e, mask, pad = pipe.encode_prompt(prompt=text, image=[x], device="cuda:0")
             if mask is not None or int(pad.sum()) != 64:

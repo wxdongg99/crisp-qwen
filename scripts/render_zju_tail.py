@@ -1,0 +1,193 @@
+"""Reproduce a paired regional CFG experiment on the shared ZJU normal pool."""
+
+import argparse
+import gc
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from zju_cfg import BatchEdit, batches, guide, stack
+from zju_lfp import digest
+from zju_maskbank import validate_rotation
+from zju_regional import decode, parity_check, sample
+from zju_tail import PROMPT, WEIGHTS, configure_tail, load_tail
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def scales(value):
+    try:
+        inside, outside = map(float, value.split("/"))
+    except ValueError as e:
+        raise argparse.ArgumentTypeError("Specify inside/outside, e.g. 5/1") from e
+    if not all(math.isfinite(s) and s >= 0 for s in (inside, outside)):
+        raise argparse.ArgumentTypeError("Use finite nonnegative scales")
+    return inside, outside
+
+
+def label(pair):
+    return "cfg-" + "-".join(f"{s:g}" for s in pair)
+
+
+def inputs(data, bank, full, views_sha):
+    manifest = data / "manifest.json"
+    rows = read(manifest)
+    if validate_rotation(rows) != "mixed":
+        raise ValueError("The normal pool must be shared")
+    with np.load(bank) as archive:
+        meta = json.loads(str(archive["meta"]))
+        if meta["manifest"] != digest(manifest) or meta["views"] != views_sha:
+            raise ValueError("LFP projection does not match the training views and mask manifest")
+        keys = [r["key"] for r in rows]
+        if archive["keys"].tolist() != keys or len(set(keys)) != len(rows):
+            raise ValueError("Incorrect LFP map ordering")
+        m = torch.from_numpy(archive["coverage"])
+        if m.shape != (len(keys), 256) or not ((m >= 0) & (m <= 1)).all():
+            raise ValueError("Invalid mask coverage")
+    index = dict(zip(keys, rows))
+    selected = rows if full else read(data / "preview.json")
+    if (
+        not selected
+        or len({r["key"] for r in selected}) != len(selected)
+        or any(r != index.get(r["key"]) for r in selected)
+    ):
+        raise ValueError("Invalid selection")
+    return selected, dict(zip(keys, m))
+
+
+def pending(dest, info, resume):
+    receipt, ledger = dest / "launch.json", dest / "records.jsonl"
+    done = set()
+    if not dest.exists():
+        dest.mkdir(parents=True)
+        receipt.write_text(json.dumps(info, indent=2))
+    elif not resume or read(receipt) != info:
+        raise ValueError("Resume only with identical weights, data, seeds and sampler settings")
+    if ledger.exists():
+        for line in ledger.read_text().splitlines():
+            row = json.loads(line)
+            slot = (row["key"], row["cfg"])
+            if slot in done or slot[0] not in info["keys"] or slot[1] not in info["scales"]:
+                raise ValueError(f"Unexpected output {slot}")
+            if digest(dest / slot[1] / (slot[0] + ".png")) != row["sha256"]:
+                raise ValueError(f"Image changed {slot}")
+            done.add(slot)
+    return done
+
+
+def prepare(a, config, sha, todo):
+    pipe = BatchEdit.from_pretrained(config["model"], torch_dtype=torch.bfloat16, local_files_only=True)
+    pipe.set_progress_bar_config(disable=True)
+    pipe.text_encoder.requires_grad_(False).cuda().eval()
+    cache = {}
+    for chunk in todo:
+        for row in chunk:
+            image = guide(a.data, row)
+            for caption in (PROMPT, ""):
+                text, attn, pad = pipe.encode_prompt(prompt=caption, image=[image], device="cuda:0")
+                if attn is not None or int(pad.sum()) != 64:
+                    raise ValueError("Unexpected guide encoding")
+                cache[row["key"], caption] = (text.cpu(), None, pad.cpu())
+    pipe.text_encoder.cpu()
+    pipe.text_encoder = None
+    gc.collect()
+    torch.cuda.empty_cache()
+    params = configure_tail(pipe.transformer, config["spatial"])
+    load_tail(params, a.checkpoint / WEIGHTS, sha)
+    pipe.transformer.requires_grad_(False).eval().cuda()
+    pipe.vae.requires_grad_(False).eval().cuda()
+    return pipe, cache
+
+
+@torch.no_grad()
+def run(a):
+    config = read(a.checkpoint.parent / "config.json")
+    validation = read(a.checkpoint / "validation.json")
+    if config.get("tune") != "tail" or config["prompt"] != PROMPT or config["blocks"] != [30, 31]:
+        raise ValueError("Expected a two-block short-prompt checkpoint")
+    rows, maps = inputs(a.data, a.bank, a.full, config["views_sha"])
+    pairs = {label(pair): list(pair) for pair in a.cfg}
+    if len(pairs) != len(a.cfg) or a.batch < 1 or a.steps < 1 or not 0 <= a.shard < a.shards:
+        raise ValueError("Invalid CFG, batch, steps or sharding")
+    rows = rows[a.shard :: a.shards]
+    if not rows:
+        raise ValueError("Empty shard")
+    info = dict(
+        checkpoint=str(a.checkpoint),
+        step=validation["step"],
+        weight_sha=validation["adapter_sha"],
+        config_sha=digest(a.checkpoint.parent / "config.json"),
+        bank_sha=digest(a.bank),
+        input_sha=digest(a.data / ("manifest.json" if a.full else "preview.json")),
+        steps=a.steps,
+        batch=a.batch,
+        prompt=PROMPT,
+        negative="",
+        scales=pairs,
+        keys=[r["key"] for r in rows],
+        shard=a.shard,
+        shards=a.shards,
+    )
+    done = pending(a.dest, info, a.resume)
+    todo = [b for b in batches(rows, a.batch) if any((r["key"], k) not in done for r in b for k in pairs)]
+    if not todo:
+        print("Already verified", len(done))
+        return
+    pipe, cache = prepare(a, config, info["weight_sha"], todo)
+    for i, chunk in enumerate(todo):
+        pipe.guides = [guide(a.data, r) for r in chunk]
+        pipe.layouts = {}
+        prompts = [stack(pipe, [cache[r["key"], c] for r in chunk]) for c in (PROMPT, "")]
+        seeds = [r["seed"] for r in chunk]
+        coverage = torch.stack([maps[r["key"]] for r in chunk]).cuda()
+        # FP32 tail and projection under the same BF16 autocast as training.
+        with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+            if i == 0:
+                diff = parity_check(pipe, prompts, seeds, coverage)
+                print("Uniform CFG parity", diff, flush=True)
+                (a.dest / "parity.json").write_text(json.dumps(dict(max_abs=diff, steps=2, scale=3)))
+            for key, pair in pairs.items():
+                if all((r["key"], key) in done for r in chunk):
+                    continue
+                z = sample(pipe, prompts, seeds, coverage, a.steps, pair)
+                with torch.autocast("cuda", enabled=False):
+                    images = decode(pipe, z)
+                for r, image in zip(chunk, images, strict=True):
+                    slot = r["key"], key
+                    if slot in done:
+                        continue
+                    path = a.dest / key / (r["key"] + ".png")
+                    path.parent.mkdir(exist_ok=True)
+                    if image.size != (256, 256):
+                        raise ValueError("Incorrect output size")
+                    tmp = path.with_suffix(".partial")
+                    image.save(tmp, format="PNG")
+                    tmp.replace(path)
+                    record = {
+                        field: r[field] for field in ("key", "seed", "guide_sha", "mask_sha", "base_sha")
+                    }
+                    record.update(cfg=key, sha256=digest(path))
+                    with (a.dest / "records.jsonl").open("a") as f:
+                        print(json.dumps(record), file=f)
+                    done.add(slot)
+                print("rendered", len(done), "/", len(rows) * len(pairs), key, flush=True)
+    print("completed", len(done), "peak MiB", torch.cuda.max_memory_allocated() / 2**20)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    for arg in ("checkpoint", "data", "bank", "dest"):
+        p.add_argument("--" + arg, type=Path, required=True)
+    p.add_argument("--cfg", type=scales, nargs="+", default=[(3, 3), (3, 1), (5, 1)])
+    p.add_argument("--batch", type=int, default=4)
+    p.add_argument("--steps", type=int, default=40)
+    p.add_argument("--shard", type=int, default=0)
+    p.add_argument("--shards", type=int, default=1)
+    p.add_argument("--full", action="store_true")
+    p.add_argument("--resume", action="store_true")
+    run(p.parse_args())
