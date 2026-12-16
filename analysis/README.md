@@ -1,0 +1,28 @@
+# ZJU 历史分析脚本
+
+本目录保存 2026-12-16 从本地实验输出中找回的 52 个 Python 源文件。原始相对路径和文件字节保存在 [archive](archive)，校验清单见 [SHA256SUMS](SHA256SUMS)。这些脚本记录各实验当时的分析口径，包括中间尝试和失败对照。日常维护、训练、复算优先使用 [scripts](../scripts) 及[实验说明](../docs/ZJU_MAINTENANCE.md)。
+
+|实验|数量|主要用途|
+|---|---:|---|
+|[首轮 ZJU](archive/zju_pilot_20261215)|3|报告、历史对照、直接调用测试|
+|[LFP 8k](archive/zju_lfp8k_20261215)|7|投影核验、拟合诊断、吞吐、报告|
+|[Muon 8k](archive/zju_muon8k_20261215)|6|优化器对照、回放、训练轨迹|
+|[500 掩膜](archive/zju_mask500_cfg_20261215)|3|可视化、界面检查|
+|[全量 CFG 与分类](archive/zju_full_adam2k_cfg345_20261215)|20|定位、分类、报告和数值核验|
+|[混合正常图](archive/zju_mixed_20261216)|3|配对检查、预览与校验|
+|[短提示词](archive/zju_prompt_probe_20261216)|3|测量、重复试验和汇总|
+|[DiT 显存](archive/zju_dit_24g_20261216)|7|单卡预处理、内存测试、更新顺序对照|
+
+## 使用
+
+在仓库根目录执行。第一条只校验源码，第二条检查给定输出树里是否有未归档或已改动的 Python 脚本，第三条还原对应路径。目标目录相当于原来的 `outputs/`。
+
+```bash
+python analysis/restore.py
+python analysis/restore.py --audit outputs
+python analysis/restore.py --to outputs
+```
+
+遇到字节不同的同名文件会在写入前停止。已存在的相同文件会跳过。只恢复源码，数据、模型、报告、HTML 模板和训练产物仍需另行保存。部分脚本使用相对路径、`__file__` 或环境变量定位原来的文件，部分会启动训练或覆盖结果。复算时先恢复到独立工作目录，并检查对应脚本的输入及输出。
+
+例如 [分类断点测试](archive/zju_full_adam2k_cfg345_20261215/classification/bench.py) 使用 `CL` 指向包含 `protocol.json` 和 `inputs/` 的分类工作目录，写入 `CL/bench.pt`。使用 CRISP 环境并将仓库的 `scripts/` 加入 `PYTHONPATH`。若需同时恢复当时的导入实现，可参考归档前的 [50293e7](https://github.com/wxdongg99/crisp-qwen/tree/50293e7)。
