@@ -14,8 +14,10 @@ from safetensors import safe_open
 from safetensors.torch import load_file
 
 from zju_common import digest, read
-from zju_lfp import FLOW, examples, make_order, reduce_mask, snapshot_steps, validate_views
-from zju_protocol import TRAIN, VALIDATION
+from zju_compact import DELTA, FORMAT, linear_matrix
+from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_views
+from zju_pattern import schedule_sha, training_schedule, validation_rows
+from zju_protocol import VALIDATION
 from zju_tail import PROMPT, WEIGHTS
 
 
@@ -65,16 +67,33 @@ def audit_snapshot(folder, config, step):
     v = read(folder / "validation.json")
     assert v["step"] == step == v["history_length"]
     tail = config.get("tune") == "tail"
-    adapter = folder / (WEIGHTS if tail else "pytorch_lora_weights.safetensors")
-    assert digest(adapter) == v["adapter_sha"] and digest(folder / "state.pt") == v["state_sha"]
-    state = torch.load(folder / "state.pt", map_location="cpu", weights_only=True, mmap=True)
+    compact = config.get("storage") == "compact"
+    adapter = folder / (DELTA if compact else WEIGHTS if tail else "pytorch_lora_weights.safetensors")
+    assert digest(adapter) == v["adapter_sha"]
+    state_file = folder / ("resume.pt" if compact else "state.pt")
+    exported = load_file(str(adapter))
+    if compact:
+        assert v["run_id"] == config["run_id"] and v["pattern"] == config.get("pattern")
+        with safe_open(adapter, framework="pt") as f:
+            assert f.metadata() == {"format": FORMAT, "initial": config["initial"]}
+        assert sum(map(linear_matrix, exported)) == 14
+        assert all(x.dtype == torch.uint8 and x.numel() for k, x in exported.items() if linear_matrix(k))
+        if (folder.parent / "latest").read_text().strip() != folder.name:
+            assert not state_file.exists(), "Old resume not retired"
+            return v["metrics"]
+    assert digest(state_file) == v["state_sha"]
+    state = torch.load(state_file, map_location="cpu", weights_only=True, mmap=True)
     assert state["step"] == step and state["config"] == config
     assert "cuda_rng" in state and "torch_rng" in state
-    layers = load_file(str(adapter))
+    layers = state["trainable"] if compact else exported
     groups = state["optimizer"]["param_groups"]
     if tail:
         assert config["blocks"] == [30, 31] and config["optimizer"] == "AdamW"
-        assert state["trainable"] is None
+        if compact:
+            assert layers.keys() == exported.keys()
+            assert all(torch.equal(x, layers[k]) for k, x in exported.items() if not linear_matrix(k))
+        else:
+            assert state["trainable"] is None
         projection = "lfp_projection.weight"
         assert (projection in layers) == config["spatial"]
         if config["spatial"]:
@@ -141,7 +160,6 @@ def audit(root, pilot, through, tail_runs=None):
                 "initial",
                 "views_sha",
                 "cache_sha",
-                "schedule_sha",
                 "objective",
                 "lr",
                 "steps",
@@ -159,17 +177,22 @@ def audit(root, pilot, through, tail_runs=None):
     assert a["cache_sha"] == digest(root / "features.safetensors")
     assert a["views_sha"] == digest(root / "inputs/views.json")
     meta = read(root / "inputs/views.json")
-    order = make_order(TRAIN, meta["views"], a["steps"], a["seed"])
-    schedule = torch.randint(
-        1000, (a["steps"],), generator=torch.Generator().manual_seed(a["seed"] + 1)
-    ).tolist()
-    slots = [
-        (r["key"], idx) for r in meta["rows"] if r["split"] == "val" for idx in a["validation_indices"]
-    ]
     summary = []
-    assert hashlib.sha256(json.dumps([order, schedule]).encode()).hexdigest() == a["schedule_sha"]
+    patterns = [c.get("pattern") for c in plans]
+    if any(patterns):
+        assert all(patterns), "Cannot mix shared and independent panels"
     lengths = {}
     for arm, cfg in zip(arms, plans):
+        pattern = cfg.get("pattern")
+        order, schedule, stream = training_schedule(
+            meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern
+        )
+        assert schedule_sha(order, schedule, stream, pattern) == cfg["schedule_sha"]
+        slots = [
+            (r["key"], idx)
+            for _, r in validation_rows(meta["rows"], pattern)
+            for idx in cfg["validation_indices"]
+        ]
         prev = []
         if tail_runs:
             steps = sorted(int(p.name[5:]) for p in (root / arm).glob("step-[0-9]*") if p.is_dir())
@@ -188,14 +211,14 @@ def audit(root, pilot, through, tail_runs=None):
                     assert (
                         row["step"] == i + 1 and row["view"] == order[i] and row["index"] == schedule[i]
                     )
+                    if pattern:
+                        assert row["source_step"] == stream[i] + 1
                     assert row["key"] == meta["rows"][order[i]]["key"] and math.isfinite(row["grad"])
                     validate_stats(row, cfg["objective"])
                 prev = log
             else:
                 v = read(root / arm / "base.json")
-            assert [(r["key"], r["index"]) for r in v["records"]] == slots and len(
-                slots
-            ) == VALIDATION * len(a["validation_indices"])
+            assert [(r["key"], r["index"]) for r in v["records"]] == slots
             for row in v["records"]:
                 validate_stats(row, cfg["objective"])
             for k in ["global", "foreground", "background", "objective"]:
@@ -208,12 +231,18 @@ def audit(root, pilot, through, tail_runs=None):
                 flush=True,
             )
     for k in ["global", "foreground", "background"]:
-        assert len({r[k] for r in summary if r["step"] == 0}) == 1
+        for label in set(patterns):
+            same = {name for name, p in zip(arms, patterns) if p == label}
+            assert len({r[k] for r in summary if r["step"] == 0 and r["arm"] in same}) == 1
     info.update(
         steps_per_arm=lengths if tail_runs else through,
         snapshots=len(summary) - len(arms),
         cache_sha256=a["cache_sha"],
-        schedule_sha256=a["schedule_sha"],
+        schedule_sha256=(
+            {arm: cfg["schedule_sha"] for arm, cfg in zip(arms, plans)}
+            if any(patterns)
+            else a["schedule_sha"]
+        ),
         init_sha256=a["initial"],
     )
     tag = "tail" if tail_runs else str(through)

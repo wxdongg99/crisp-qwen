@@ -11,7 +11,9 @@ from safetensors.torch import load_file
 
 from zju_common import digest, read
 from zju_flow import METRICS, FlowInputs, FlowStep, validate_flow
-from zju_tail import FIRST, WEIGHTS, add_coverage, configure_tail, load_tail
+from zju_pattern import validation_rows
+from zju_protocol import VALIDATION
+from zju_tail import FIRST, TailLoader, add_coverage
 
 
 @torch.no_grad()
@@ -25,26 +27,34 @@ def replay(checkpoint):
         raise ValueError("Expected a trained spatial DiT")
     if digest(views) != config["views_sha"] or digest(features) != config["cache_sha"]:
         raise ValueError("Features changed")
-    if digest(checkpoint / "state.pt") != receipt["state_sha"]:
+    pattern = config.get("pattern")
+    compact = config.get("storage") == "compact"
+    resume = checkpoint / ("resume.pt" if compact else "state.pt")
+    latest = (checkpoint.parent / "latest").read_text().strip()
+    if compact and (receipt["run_id"] != config["run_id"] or receipt["pattern"] != pattern):
+        raise ValueError("Checkpoint and run identity differ")
+    if (not compact or resume.exists() or latest == checkpoint.name) and digest(resume) != receipt[
+        "state_sha"
+    ]:
         raise ValueError("Changed optimizer snapshot")
     rows = read(views)["rows"]
     bank = load_file(str(features))
     net = QwenImage21Transformer2DModel.from_pretrained(
         config["model"], subfolder="transformer", torch_dtype=torch.bfloat16, local_files_only=True
     )
-    params = configure_tail(net, True)
-    load_tail(params, checkpoint / WEIGHTS, receipt["adapter_sha"])
+    TailLoader(net, config).load(checkpoint, receipt)
     net.requires_grad_(False).cuda().eval()
     flow = FlowStep(net, bank, config["objective"])
     data = FlowInputs(config["model"], bank)
     indices = config["validation_indices"]
-    if len(receipt["metrics"]["records"]) != 48:
+    panel = validation_rows(rows, pattern)
+    if len(receipt["metrics"]["records"]) != len(panel) * len(indices):
         raise ValueError("Incomplete validation panel")
     active = []
 
     def count(module, args, kwargs):
         h = kwargs["hidden_states"]
-        i = len(rows) - 12 + len(active) // 4
+        i = len(rows) - VALIDATION + panel[len(active) // len(indices)][0]
         m = bank["mask"][i : i + 1].cuda()
         y = add_coverage(h, m, net.lfp_projection)
         x = h[:, -256:]
@@ -56,7 +66,7 @@ def replay(checkpoint):
 
     handle = net.transformer_blocks[FIRST].register_forward_pre_hook(count, with_kwargs=True)
     try:
-        on = validate_flow(flow, data, rows, indices)
+        on = validate_flow(flow, data, rows, indices, pattern)
     finally:
         handle.remove()
     if on != receipt["metrics"]:
@@ -68,7 +78,7 @@ def replay(checkpoint):
         raise ValueError("Unexpected projection norm")
     # Temporarily disable only the residual. Foreground and background still use the true mask.
     proj.zero_()
-    off = validate_flow(flow, data, rows, indices)
+    off = validate_flow(flow, data, rows, indices, pattern)
     return dict(
         adapter_sha=receipt["adapter_sha"],
         step=receipt["step"],

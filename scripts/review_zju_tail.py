@@ -16,6 +16,8 @@ from zju_common import read as load
 from zju_edit_metrics import diagnostics, pixels
 from zju_maskbank import validate_rotation
 from zju_pairs import fingerprint
+from zju_protocol import CLASSES
+from zju_routes import route_info
 
 
 def collect(folder, rows, source_sha, steps, reference=False):
@@ -36,18 +38,26 @@ def collect(folder, rows, source_sha, steps, reference=False):
             raise ValueError("Changed LoRA reference")
         tags = {"cfg-3": "LoRA 2k · 3/3"}
     else:
-        ckpt = Path(run["checkpoint"])
-        val = load(ckpt / "validation.json")
-        if (
-            load(folder / "parity.json")["max_abs"] != 0
-            or run["weight_sha"] != val["adapter_sha"]
-            or val["step"] != run["step"]
-            or sha(ckpt.parent / "config.json") != run["config_sha"]
-        ):
-            raise ValueError(f"Changed run {folder}")
-        run_name = f"DiT {run['step'] // 1000}k" if run["step"] % 1000 == 0 else f"DiT {run['step']}"
-        if "projection_lr" in load(ckpt.parent / "config.json"):
-            run_name += " 加强投影"
+        parity = load(folder / "parity.json")
+        if parity["max_abs"] != 0:
+            raise ValueError("Sampling differs from the reference")
+        suffix = f"{run['step'] // 1000}k" if run["step"] % 1000 == 0 else str(run["step"])
+        if "routes" in run:
+            if set(run["routes"]) != set(CLASSES) or parity["targets"] != dict.fromkeys(CLASSES, 0):
+                raise ValueError("Incomplete per-pattern sampling")
+            for target, route in run["routes"].items():
+                _, expected = route_info(Path(route["checkpoint"]), target)
+                if expected != route or expected["step"] != run["step"]:
+                    raise ValueError(f"Wrong checkpoint for {target}")
+            run_name = f"独立 DiT · 每类 {suffix}"
+        else:
+            ckpt = Path(run["checkpoint"])
+            cfg, expected = route_info(ckpt, None)
+            if any(run.get(k) != v for k, v in expected.items()):
+                raise ValueError(f"Changed run {folder}")
+            run_name = f"DiT {suffix}"
+            if "projection_lr" in cfg:
+                run_name += " 加强投影"
         tags = {key: f"{run_name} · {fg:g}/{bg:g}" for key, (fg, bg) in run["scales"].items()}
     paths = {label: {} for label in tags.values()}
     for line in (folder / "records.jsonl").read_text().splitlines():
@@ -59,6 +69,10 @@ def collect(folder, rows, source_sha, steps, reference=False):
             cfg = "cfg-3"
         else:
             cfg = r["cfg"]
+        if "routes" in run:
+            target = by_key[key]["label"]
+            if r["pattern"] != target or r["weight_sha"] != run["routes"][target]["weight_sha"]:
+                raise ValueError(f"Routed to a different model: {key}")
         path = folder / cfg / (key + ".png")
         dest = paths[tags[cfg]]
         if key in dest or sha(path) != r["sha256"]:

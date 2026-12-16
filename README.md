@@ -59,6 +59,11 @@ The [two-block DiT experiment](docs/ZJU_DIT.md) reuses the same frozen latents
 with a short prompt, target-only LFP conditioning, token-scaled noise and
 separate guidance inside and outside each mask.
 
+The [independent pattern models](docs/ZJU_PATTERNS.md) use one Qwen base,
+separate two-block updates for pattern16–19, compressed inference deltas and
+one rolling FP32 optimizer checkpoint per pattern. Inference follows the
+target label even when the normal image comes from a different fabric.
+
 The [Muon comparison](docs/ZJU_MUON.md) reuses these inputs and replays
 validation with both fixed noise and additional paired noise draws.
 

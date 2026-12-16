@@ -103,3 +103,30 @@ def load_tail(params, path, expected_sha):
         if value.shape != p.shape or value.dtype != p.dtype or not value.isfinite().all():
             raise ValueError(f"Invalid tensor {name}")
         p.copy_(value)
+
+
+class TailLoader:
+    """Apply any number of independent exports to one pre-trained model, without chaining deltas."""
+
+    def __init__(self, net, config):
+        from zju_compact import initial_sha, reference
+
+        self.net = net
+        self.config = config
+        params = configure_tail(net, config["spatial"])
+        self.keys = tuple(params)
+        self.base = None
+        if config.get("storage") == "compact":
+            if initial_sha(params) != config["initial"]:
+                raise ValueError("Incompatible pre-trained tail")
+            self.base = reference(params)
+
+    def load(self, folder, receipt):
+        from zju_compact import DELTA, load_delta
+
+        # Parameters may have moved to CUDA since construction.
+        params = {name: self.net.get_parameter(name) for name in self.keys}
+        if self.base is None:
+            load_tail(params, folder / WEIGHTS, receipt["adapter_sha"])
+        else:
+            load_delta(params, self.base, folder / DELTA, receipt["adapter_sha"], self.config["initial"])

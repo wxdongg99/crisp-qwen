@@ -10,11 +10,13 @@ import numpy as np
 import torch
 
 from zju_common import digest, read
-from zju_edit import BatchEdit, batches, guide, stack
+from zju_edit import BatchEdit, guide, stack
 from zju_maskbank import validate_rotation
+from zju_pattern import pattern_batches
 from zju_protocol import bank_plan
 from zju_regional import decode, parity_check, sample
-from zju_tail import PROMPT, WEIGHTS, configure_tail, load_tail
+from zju_routes import resolve_routes, route_info
+from zju_tail import PROMPT, TailLoader
 
 
 def scales(value):
@@ -77,12 +79,12 @@ def pending(dest, info, resume):
     return done
 
 
-def prepare(a, config, sha, todo):
+def prepare(a, config, todo):
     pipe = BatchEdit.from_pretrained(config["model"], torch_dtype=torch.bfloat16, local_files_only=True)
     pipe.set_progress_bar_config(disable=True)
     pipe.text_encoder.requires_grad_(False).cuda().eval()
     cache = {}
-    for chunk in todo:
+    for _, chunk in todo:
         for row in chunk:
             image = guide(a.data, row)
             for caption in (PROMPT, ""):
@@ -94,20 +96,28 @@ def prepare(a, config, sha, todo):
     pipe.text_encoder = None
     gc.collect()
     torch.cuda.empty_cache()
-    params = configure_tail(pipe.transformer, config["spatial"])
-    load_tail(params, a.checkpoint / WEIGHTS, sha)
+    loader = TailLoader(pipe.transformer, config)
     pipe.transformer.requires_grad_(False).eval().cuda()
     pipe.vae.requires_grad_(False).eval().cuda()
-    return pipe, cache
+    return pipe, cache, loader
 
 
 @torch.no_grad()
 def run(a):
-    config = read(a.checkpoint.parent / "config.json")
-    validation = read(a.checkpoint / "validation.json")
+    if a.pattern_root:
+        config, routes = resolve_routes(a.pattern_root, a.pattern_step)
+        identity = {"routes": routes, "step": next(iter(routes.values()))["step"]}
+    else:
+        if a.pattern_step is not None:
+            raise ValueError("--pattern-step needs --pattern-root")
+        pattern = read(a.checkpoint.parent / "config.json").get("pattern")
+        config, identity = route_info(a.checkpoint, pattern)
+        routes = {None: identity}
     if config.get("tune") != "tail" or config["prompt"] != PROMPT or config["blocks"] != [30, 31]:
         raise ValueError("Expected a two-block short-prompt checkpoint")
     rows, maps = inputs(a.data, a.bank, a.full, config["views_sha"])
+    if not a.pattern_root and config.get("pattern"):
+        rows = [row for row in rows if row["label"] == config["pattern"]]
     pairs = {label(pair): list(pair) for pair in a.cfg}
     if len(pairs) != len(a.cfg) or a.batch < 1 or a.steps < 1 or not 0 <= a.shard < a.shards:
         raise ValueError("Invalid CFG, batch, steps or sharding")
@@ -115,10 +125,7 @@ def run(a):
     if not rows:
         raise ValueError("Empty shard")
     info = dict(
-        checkpoint=str(a.checkpoint),
-        step=validation["step"],
-        weight_sha=validation["adapter_sha"],
-        config_sha=digest(a.checkpoint.parent / "config.json"),
+        **identity,
         bank_sha=digest(a.bank),
         input_sha=digest(a.data / ("manifest.json" if a.full else "preview.json")),
         steps=a.steps,
@@ -131,12 +138,25 @@ def run(a):
         shards=a.shards,
     )
     done = pending(a.dest, info, a.resume)
-    todo = [b for b in batches(rows, a.batch) if any((r["key"], k) not in done for r in b for k in pairs)]
+    todo = [
+        (target, b)
+        for target, b in pattern_batches(rows, a.batch, bool(a.pattern_root))
+        if any((r["key"], k) not in done for r in b for k in pairs)
+    ]
     if not todo:
         print("Already verified", len(done))
         return
-    pipe, cache = prepare(a, config, info["weight_sha"], todo)
-    for i, chunk in enumerate(todo):
+    pipe, cache, loader = prepare(a, config, todo)
+    active = object()
+    parity_file = a.dest / "parity.json"
+    checked = read(parity_file).get("targets", {}) if parity_file.exists() else {}
+    for target, chunk in todo:
+        change = active != target
+        if change:
+            route = routes[target]
+            loader.load(Path(route["checkpoint"]), {"adapter_sha": route["weight_sha"]})
+            active = target
+            print("Loaded", target, route["weight_sha"][:12], flush=True)
         pipe.guides = [guide(a.data, r) for r in chunk]
         pipe.layouts = {}
         prompts = [stack(pipe, [cache[r["key"], c] for r in chunk]) for c in (PROMPT, "")]
@@ -144,10 +164,14 @@ def run(a):
         coverage = torch.stack([maps[r["key"]] for r in chunk]).cuda()
         # FP32 tail and projection under the same BF16 autocast as training.
         with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
-            if i == 0:
+            if change:
                 diff = parity_check(pipe, prompts, seeds, coverage)
                 print("Uniform CFG parity", diff, flush=True)
-                (a.dest / "parity.json").write_text(json.dumps(dict(max_abs=diff, steps=2, scale=3)))
+                parity = dict(max_abs=diff, steps=2, scale=3)
+                if target is not None:
+                    checked[target] = diff
+                    parity.update(targets=checked, max_abs=max(checked.values()))
+                parity_file.write_text(json.dumps(parity))
             for key, pair in pairs.items():
                 if all((r["key"], key) in done for r in chunk):
                     continue
@@ -169,6 +193,8 @@ def run(a):
                         field: r[field] for field in ("key", "seed", "guide_sha", "mask_sha", "base_sha")
                     }
                     record.update(cfg=key, sha256=digest(path))
+                    if target is not None:
+                        record.update(pattern=target, weight_sha=route["weight_sha"])
                     with (a.dest / "records.jsonl").open("a") as f:
                         print(json.dumps(record), file=f)
                     done.add(slot)
@@ -178,7 +204,11 @@ def run(a):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    for arg in ("checkpoint", "data", "bank", "dest"):
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--checkpoint", type=Path, help="One shared or single-pattern checkpoint")
+    source.add_argument("--pattern-root", type=Path, help="Root containing the four pattern runs")
+    p.add_argument("--pattern-step", type=int, help="Same step for every class, default latest")
+    for arg in ("data", "bank", "dest"):
         p.add_argument("--" + arg, type=Path, required=True)
     p.add_argument("--cfg", type=scales, nargs="+", default=[(3, 3), (3, 1), (5, 1)])
     p.add_argument("--batch", type=int, default=4)

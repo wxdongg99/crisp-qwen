@@ -1,0 +1,60 @@
+"""Route ZJU by target pattern, retaining the original cache indices and random streams."""
+
+import hashlib
+import json
+import math
+
+import torch
+
+from zju_common import require
+from zju_lfp import make_order
+from zju_protocol import CLASSES, SPLITS, TRAIN, VALIDATION
+
+
+def matches(row, pattern):
+    return pattern is None or row["key"].split("_", 1)[0] == pattern
+
+
+def training_schedule(rows, views, steps, seed, pattern=None):
+    require(pattern is None or pattern in CLASSES, "Unknown target pattern")
+    # A full mixed cycle has an equal number of examples of every pattern.
+    count = steps if pattern is None else math.ceil(steps / len(SPLITS["train"])) * TRAIN
+    order = make_order(TRAIN, views, count, seed)
+    times = torch.randint(1000, (count,), generator=torch.Generator().manual_seed(seed + 1)).tolist()
+    selected = [j for j, idx in enumerate(order) if matches(rows[idx], pattern)][:steps]
+    require(
+        len(selected) == steps and all(rows[order[j]]["split"] == "train" for j in selected),
+        "Invalid split",
+    )
+    return [order[j] for j in selected], [times[j] for j in selected], selected
+
+
+def validation_rows(rows, pattern=None):
+    require(pattern is None or pattern in CLASSES, "Unknown validation pattern")
+    panel = rows[-VALIDATION:]
+    require(
+        len(panel) == VALIDATION and all(row["split"] == "val" for row in panel),
+        "Invalid validation split",
+    )
+    selected = [(v, row) for v, row in enumerate(panel) if matches(row, pattern)]
+    expected = [f"{label}_{i:03}" for label in CLASSES if pattern in (None, label) for i in SPLITS["val"]]
+    require([row["key"] for _, row in selected] == expected, "Unexpected validation IDs")
+    return selected
+
+
+def schedule_sha(order, times, stream, pattern):
+    fields = [order, times] if pattern is None else [order, times, stream]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def pattern_batches(rows, batch_size, routed):
+    """Select adapters by target label, never by the source of a mixed background."""
+    grouped = {label: [] for label in CLASSES} if routed else {None: []}
+    require(batch_size > 0, "Invalid batch size")
+    for row in rows:
+        label = row["label"]
+        require(label in CLASSES and matches(row, label), "Target label disagrees with sample ID")
+        grouped[label if routed else None].append(row)
+    for label, group in grouped.items():
+        for i in range(0, len(group), batch_size):
+            yield label, group[i : i + batch_size]

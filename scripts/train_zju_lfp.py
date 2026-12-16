@@ -1,11 +1,12 @@
 """Paired ZJU flow experiments with LoRA or direct Qwen DiT tail updates."""
 
 import argparse
-import hashlib
+import fcntl
 import json
 import math
 import os
 import time
+import uuid
 from pathlib import Path
 
 import torch
@@ -16,18 +17,31 @@ from safetensors import safe_open
 from safetensors.torch import load_file
 
 from zju_common import digest
+from zju_compact import DELTA, initial_sha, reference, retire_previous, save_delta
 from zju_flow import METRICS, FlowInputs, FlowStep, model_with_lora, validate_flow
-from zju_lfp import FLOW, make_order, snapshot_steps, validate_views
-from zju_protocol import TRAIN, VALIDATION
+from zju_lfp import FLOW, snapshot_steps, validate_views
+from zju_pattern import schedule_sha, training_schedule
+from zju_protocol import CLASSES, VALIDATION
 from zju_tail import PROMPT, WEIGHTS, adamw_parameters, configure_tail, load_tail, perturb_text, save_tail
 
 
-def snapshot(path, net, params, opt, step, config, metrics, history):
+def snapshot(path, net, params, opt, step, config, metrics, history, base=None):
     dest = path / f"step-{step:05}"
+    if dest.exists():
+        raise FileExistsError(dest)
     tmp = path / f".step-{step:05}-{os.getpid()}"
     tmp.mkdir()
+    compact = config.get("storage") == "compact"
+    latest = path / "latest"
+    previous = path / latest.read_text().strip() if compact and latest.exists() else None
+    state_file = tmp / ("resume.pt" if compact else "state.pt")
     tail = config.get("tune") == "tail"
-    if tail:
+    trainable = None
+    if compact:
+        trainable = {k: p.detach().cpu() for k, p in params.items()}
+        adapter = tmp / DELTA
+        save_delta(trainable, base, adapter, config["initial"])
+    elif tail:
         adapter = tmp / WEIGHTS
         save_tail(params, adapter)
     else:
@@ -46,49 +60,73 @@ def snapshot(path, net, params, opt, step, config, metrics, history):
     state = dict(
         config=config,
         step=step,
-        trainable=None if tail else {k: p.detach().cpu() for k, p in params.items()},
+        trainable=trainable if tail else {k: p.detach().cpu() for k, p in params.items()},
         optimizer=opt.state_dict(),
         torch_rng=torch.get_rng_state(),
         cuda_rng=torch.cuda.get_rng_state(),
     )
-    torch.save(state, tmp / "state.pt")
+    torch.save(state, state_file)
     receipt = dict(
         step=step,
         metrics=metrics,
         adapter_sha=digest(adapter),
-        state_sha=digest(tmp / "state.pt"),
+        state_sha=digest(state_file),
         peak_mib=torch.cuda.max_memory_allocated() / 2**20,
         history_length=len(history),
     )
+    if compact:
+        # Check the on-disk table before promoting it and rotating the prior optimizer.
+        saved = torch.load(state_file, weights_only=True, map_location="cpu", mmap=True)
+        if (
+            saved["config"] != config
+            or saved["step"] != step
+            or saved["trainable"].keys() != params.keys()
+            or len(saved["optimizer"]["state"]) != len(params)
+            or any(int(v["step"]) != step for v in saved["optimizer"]["state"].values())
+        ):
+            raise ValueError("Incomplete rolling resume")
+        del saved
+        receipt.update(run_id=config["run_id"], pattern=config.get("pattern"), storage="compact")
     if "lfp_projection.weight" in params:
         receipt["projection_rms"] = params["lfp_projection.weight"].detach().square().mean().sqrt().item()
     (tmp / "validation.json").write_text(json.dumps(receipt, indent=2))
     (tmp / "train.jsonl").write_text("".join(json.dumps(r) + "\n" for r in history))
-    if dest.exists():
-        raise FileExistsError(dest)
     tmp.rename(dest)
     tag = path / ".latest"
     tag.write_text(dest.name)
-    tag.replace(path / "latest")
+    tag.replace(latest)
+    if compact:
+        retire_previous(path, previous, dest, config["run_id"])
     print("saved", dest.name, receipt["adapter_sha"][:12], metrics["mean"], flush=True)
 
 
 def restore(path, config, params, opt):
-    d = path / (path / "latest").read_text().strip()
+    pointer = (path / "latest").read_text().strip()
+    if Path(pointer).name != pointer or not pointer.startswith("step-"):
+        raise ValueError("Invalid checkpoint pointer")
+    d = path / pointer
     receipt = json.loads((d / "validation.json").read_text())
     tail = config.get("tune") == "tail"
-    if digest(d / "state.pt") != receipt["state_sha"] or (
-        not tail and digest(d / "pytorch_lora_weights.safetensors") != receipt["adapter_sha"]
-    ):
+    compact = config.get("storage") == "compact"
+    state_file = d / ("resume.pt" if compact else "state.pt")
+    if compact and not state_file.exists():
+        raise ValueError("Only the original run's latest compact checkpoint supports training resume")
+    if digest(state_file) != receipt["state_sha"]:
         raise ValueError("Checkpoint hash mismatch")
-    state = torch.load(d / "state.pt", map_location="cpu", weights_only=True)
-    if state["config"] != config or (not tail and state["trainable"].keys() != params.keys()):
+    state = torch.load(state_file, map_location="cpu", weights_only=True)
+    if state["config"] != config or state["step"] != receipt["step"]:
         raise ValueError("Changed schedule, cached data, weights or training configuration")
-    if tail:
+    if tail and not compact:
         load_tail(params, d / WEIGHTS, receipt["adapter_sha"])
     else:
+        adapter = d / (DELTA if compact else "pytorch_lora_weights.safetensors")
+        if digest(adapter) != receipt["adapter_sha"] or state["trainable"].keys() != params.keys():
+            raise ValueError("Checkpoint export mismatch")
         for key, p in params.items():
-            p.data.copy_(state["trainable"][key])
+            value = state["trainable"][key]
+            if value.dtype != p.dtype or value.shape != p.shape:
+                raise ValueError(f"Unexpected state tensor {key}")
+            p.data.copy_(value)
     opt.load_state_dict(state["optimizer"])
     torch.set_rng_state(state["torch_rng"])
     torch.cuda.set_rng_state(state["cuda_rng"])
@@ -106,7 +144,16 @@ def restore(path, config, params, opt):
 
 
 def run(a):
+    if a.pattern and a.name is None:
+        a.name = a.pattern
+    if a.name is None:
+        raise ValueError("Specify --name for a shared run")
+    if a.tune is None:
+        a.tune = "tail" if a.pattern else "lora"
     tail = a.tune == "tail"
+    compact = a.storage == "compact" or (a.storage is None and a.pattern is not None)
+    if (compact or a.pattern is not None) and not tail:
+        raise ValueError("Per-pattern runs and compact snapshots require --tune tail")
     if a.lr is None:
         a.lr = 5e-6 if tail else 1e-4
     if (
@@ -133,6 +180,13 @@ def run(a):
     out.mkdir(exist_ok=a.resume)
     if a.resume and not (out / "latest").exists():
         raise ValueError("No committed snapshot")
+    with (out / ".train.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        train(a, out, tail, compact)
+
+
+def train(a, out, tail, compact):
+    root = a.root
     torch.use_deterministic_algorithms(True)
     torch.utils.deterministic.fill_uninitialized_memory = False
     torch.manual_seed(a.seed)
@@ -156,20 +210,17 @@ def run(a):
         text_gen = torch.Generator(device="cuda")
     if tuple(bank["target"].shape) != (n + VALIDATION, 256, 64):
         raise ValueError("Unexpected cache")
-    order = make_order(TRAIN, views["views"], a.steps, a.seed)
-    schedule = torch.randint(
-        1000, (a.steps,), generator=torch.Generator().manual_seed(a.seed + 1)
-    ).tolist()
+    order, schedule, stream = training_schedule(rows, views["views"], a.steps, a.seed, a.pattern)
     data = FlowInputs(a.model, bank)
 
     def train_batch(j):
-        batch = data(order[j], schedule[j], 10_000_000 * a.seed + j)
+        batch = data(order[j], schedule[j], 10_000_000 * a.seed + stream[j])
         if tail and a.text_noise:
             batch[2] = perturb_text(
                 batch[2],
                 positions,
                 a.text_noise,
-                text_gen.manual_seed(1_000_000_000 + a.seed * 10_000_000 + j),
+                text_gen.manual_seed(1_000_000_000 + a.seed * 10_000_000 + stream[j]),
             )
         return batch
 
@@ -180,14 +231,13 @@ def run(a):
             a.model, subfolder="transformer", torch_dtype=torch.bfloat16
         )
         params = configure_tail(net, not a.no_spatial)
+        base = reference(params) if compact else None
         net.cuda().train()
     else:
         net, params = model_with_lora(a.model)
+        base = None
     trainable = list(params.values())
-    hasher = hashlib.sha256()
-    for p in trainable:
-        hasher.update(p.detach().cpu().contiguous().numpy())
-    initial = hasher.hexdigest()
+    initial = initial_sha(params)
     if a.optimizer == "muon":
         from zju_muon import LoRAMuon
 
@@ -209,7 +259,7 @@ def run(a):
         initial=initial,
         cache_sha=digest(features),
         views_sha=digest(viewpath),
-        schedule_sha=hashlib.sha256(json.dumps([order, schedule]).encode()).hexdigest(),
+        schedule_sha=schedule_sha(order, schedule, stream, a.pattern),
         noise="torch.cuda.Generator seed=10000000*seed+zero_based_step",
         validation_indices=FLOW["validation_indices"],
         torch_version=str(torch.__version__),
@@ -228,6 +278,11 @@ def run(a):
         config.update(rank=8, alpha=8)
         if caption is not None:
             config["prompt"] = caption
+    if a.pattern is not None:
+        config.update(pattern=a.pattern, stream="mixed-prefix-v1")
+    if compact:
+        run_id = json.loads((out / "config.json").read_text())["run_id"] if a.resume else uuid.uuid4().hex
+        config.update(storage="compact", run_id=run_id)
     if a.projection_lr is not None:
         config["projection_lr"] = a.projection_lr
     if a.optimizer == "muon":
@@ -248,12 +303,12 @@ def run(a):
     torch.cuda.empty_cache()
 
     def validate():
-        return validate_flow(flow, data, rows, config["validation_indices"])
+        return validate_flow(flow, data, rows, config["validation_indices"], a.pattern)
 
     if not history and not a.smoke:
-        base = validate()
-        (out / "base.json").write_text(json.dumps(base, indent=2))
-        print("base", base["mean"], flush=True)
+        baseline = validate()
+        (out / "base.json").write_text(json.dumps(baseline, indent=2))
+        print("baseline", baseline["mean"], flush=True)
     start = len(history)
     checkpoints = set(snapshot_steps(end, tail))
     begin = time.monotonic()
@@ -281,6 +336,8 @@ def run(a):
             index=schedule[j],
             **dict(zip((*METRICS, "grad"), values.tolist())),
         )
+        if a.pattern is not None:
+            record["source_step"] = stream[j] + 1
         history.append(record)
         if k % 50 == 0 or k == start + 1 or k == end:
             print(
@@ -296,19 +353,25 @@ def run(a):
             )
         if k in checkpoints:
             metrics = validate() if not a.smoke else dict(mean={})
-            snapshot(out, net, params, opt, k, config, metrics, history)
+            snapshot(out, net, params, opt, k, config, metrics, history, base)
     print("completed", end, flush=True)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
-    p.add_argument("--name", required=True)
+    p.add_argument("--name", help="Run folder, defaults to the pattern for per-class runs")
     p.add_argument("--model", default="models/Qwen-Image-2.1")
     p.add_argument("--objective", choices=["global", "lfp"], required=True)
     p.add_argument("--steps", type=int, default=FLOW["steps"])
     p.add_argument("--optimizer", choices=("adamw", "muon"), default="adamw")
-    p.add_argument("--tune", choices=["lora", "tail"], default="lora")
+    p.add_argument(
+        "--pattern", choices=CLASSES, help="Train and validate one target pattern independently"
+    )
+    p.add_argument(
+        "--storage", choices=["compact", "full"], help="Per-pattern runs default to compact storage"
+    )
+    p.add_argument("--tune", choices=["lora", "tail"], help="Default: tail for --pattern, LoRA otherwise")
     p.add_argument(
         "--no-spatial", action="store_true", help="Omit the target mask projection in the tail ablation"
     )
