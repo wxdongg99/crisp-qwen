@@ -67,6 +67,10 @@ def run(a):
         guidance_kwargs(s, a.negative)
     spec = a.data / ("manifest.json" if a.full else "preview.json")
     all_rows = json.loads(spec.read_text())
+    policies = {r.get("base_mode", "matched") for r in all_rows}
+    if len(policies) != 1 or not policies.issubset({"mixed", "matched"}):
+        raise ValueError("Mixed or unknown base policies in input manifest")
+    print("Normal pool in prepared inputs:", policies.pop(), flush=True)
     if not (0 <= a.shard < a.shards):
         raise ValueError("Invalid shard")
     rows = all_rows[a.shard :: a.shards]

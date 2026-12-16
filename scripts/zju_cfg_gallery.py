@@ -12,6 +12,7 @@ from PIL import Image
 
 from score_zju_edits import pixels, diagnostics
 from zju_pairs import fingerprint, mark
+from zju_maskbank import validate_rotation, normal_owners
 
 
 def load(path):
@@ -31,10 +32,8 @@ def verify_inputs(root, masks, small, raw):
     records = load(data / "manifest.json")
     masks_seen = set()
     by_pattern = {}
-    ids = {
-        f"pattern{n}": set(load(raw / f"ImageSets/Patterns/pattern{n}.json")["normal"]["train"])
-        for n in range(16, 20)
-    }
+    mode = validate_rotation(records)
+    owners = normal_owners(small, raw)
     keys = set()
     for r in records:
         key = r["key"]
@@ -45,7 +44,7 @@ def verify_inputs(root, masks, small, raw):
         d = data / "pairs" / key
         mask = masks / "fabric" / label / f"{i}.jpg"
         base = small / "fabric/train/good/all" / r["base"]
-        assert base.stem in ids[label] and r["mask"] == mask.name
+        assert owners[r["base"]] == r.get("base_pattern", label) and r["mask"] == mask.name
         assert sha(base) == r["base_file_sha"] and sha(mask) == r["mask_file_sha"]
         m = np.asarray(Image.open(mask).convert("L")) >= 128
         assert np.array_equal(m, np.asarray(Image.open(d / "mask.png")) > 0)
@@ -58,6 +57,7 @@ def verify_inputs(root, masks, small, raw):
     assert len(keys) == 2000
     return dict(
         mask_files=len(keys),
+        base_mode=mode,
         distinct=len(masks_seen),
         by_pattern={k: len(v) for k, v in by_pattern.items()},
     )
@@ -83,6 +83,7 @@ def publish(a):
             label=row["label"],
             number=row["number"],
             base=row["base"],
+            basePattern=row.get("base_pattern", row["label"]),
             area=row["area"],
             seed=row["seed"],
             sources=sources,
@@ -192,7 +193,13 @@ def publish(a):
             writer = csv.DictWriter(f, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
-    payload = dict(cases=list(cases.values()), summary=summary, more=not a.cfg_only, early=early)
+    payload = dict(
+        baseMode=audit["base_mode"],
+        cases=list(cases.values()),
+        summary=summary,
+        more=not a.cfg_only,
+        early=early,
+    )
     template = Path(__file__).with_name("zju_gallery.html").read_text()
     page = template.replace(
         "/*EVIDENCE*/null", json.dumps(payload, separators=(",", ":")).replace("<", "\\u003c")

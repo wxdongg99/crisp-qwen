@@ -1,7 +1,6 @@
 """Partition a ZJU mask bank or verify and assemble its 3/4/5 CFG renders."""
 
 import argparse
-from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -12,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from zju_pairs import CLASSES, fingerprint, mark, prompt_for
-from zju_maskbank import digest
+from zju_maskbank import digest, validate_rotation
 
 SCALES = (3, 4, 5)
 
@@ -73,8 +72,7 @@ def validate_source(data, rows):
             fingerprint(mark(base, mask)) == row["guide_sha"] == fingerprint(Image.open(d / "guide.png")), d
         )
     require(len({r["seed"] for r in rows}) == 2000, "Repeated generation seeds")
-    bases = Counter(r["base_sha"] for r in rows)
-    require(len(bases) == 16 and set(bases.values()) == {125}, "Unbalanced normal bases")
+    validate_rotation(rows)
 
 
 def inspect_bank(root, source, adapter, prepare=False):
@@ -82,12 +80,28 @@ def inspect_bank(root, source, adapter, prepare=False):
     ck = read(adapter / "validation.json")
     require(cfg["optimizer"] == "AdamW" and cfg["objective"] == "global" and ck["step"] == 2000, adapter)
     weight = digest(adapter / "pytorch_lora_weights.safetensors")
+    require(weight == ck["adapter_sha"], adapter)
+    # Pin the reference preview to this exact mask/base manifest. This also
+    # supports a new pool without requiring an unrelated multi-model gallery.
+    if (source / "audit.json").exists():
+        recorded = read(source / "audit.json")["weights"].get("adam_2k")
+        require(recorded is None or recorded == weight, "Different gallery adapter")
+    prior = read(source / "adam_2k_sweep/launch.json")
     require(
-        weight == ck["adapter_sha"] and weight == read(source / "audit.json")["weights"]["adam_2k"], adapter
+        prior["weight_sha"] == weight
+        and 3 in prior["scales"]
+        and prior["steps"] == 40
+        and prior["negative"] == "",
+        "Mismatched CFG 3 reference",
     )
     data = source / "data"
     rows = read(data / "manifest.json")
     preview = read(data / "preview.json")
+    require(
+        prior["input_sha"] == digest(data / "preview.json")
+        and prior["keys"] == [r["key"] for r in preview],
+        "CFG 3 reference uses different input conditions",
+    )
     parts = partition(rows, preview)
     if prepare:
         validate_source(data, rows)
@@ -186,6 +200,7 @@ def assemble(root, source, adapter):
             conditions=len(rows),
             unique_masks=len({r["mask_sha"] for r in rows}),
             bases=len({r["base_sha"] for r in rows}),
+            base_mode=validate_rotation(rows),
             manifest_sha=digest(manifest),
             protocol_sha=digest(root / "protocol.json"),
             preview_cfg3_byte_matches=32,

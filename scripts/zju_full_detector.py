@@ -15,7 +15,7 @@ from PIL import Image
 import torch
 
 from zju_full_bank import read, require, SCALES
-from zju_maskbank import digest
+from zju_maskbank import digest, validate_rotation
 
 
 def deterministic():
@@ -127,6 +127,7 @@ def dataset(root, scale, test_hashes, test_masks):
     require(meta["manifest_sha"] == digest(manifest), "Changed manifest")
     rows = read(manifest)
     require(len(rows) == 2000 and len({r["key"] for r in rows}) == 2000, "Unexpected positive count")
+    validate_rotation(rows)
     pool = {}
     bases = []
     images = np.empty((2016, 256, 256, 3), dtype=np.uint8)
@@ -152,10 +153,7 @@ def dataset(root, scale, test_hashes, test_masks):
         index = pool.setdefault(r["base_sha"], len(rows) + len(pool))
         images[index] = clean
         bases.append(index)
-    require(
-        len(pool) == 16 and set(np.unique(bases, return_counts=True)[1]) == {125},
-        "Unexpected negative pool",
-    )
+    require(len(pool) == 16, "Unexpected negative pool")
     return images, masks, np.array(bases), meta["manifest_sha"]
 
 

@@ -29,7 +29,7 @@
 <p class="muted">区内和远处数值为灰度变化量，范围 0–255。原始模式显示未经融合或调色的模型输出。变化图将灰度绝对差放大 6 倍，仅用于辨认位置。</p>
 <details><summary>查看全部样本统计和生成条件</summary>
 <div class="scroll"><table><thead><tr><th>版本</th><th>CFG</th><th>张数</th><th>区内变化</th><th>远处变化</th><th>改动 AP</th><th>远处误差 &gt; 10</th></tr></thead><tbody id="stats"></tbody></table></div>
-<p>本地生成掩膜库按布种各取编号 0–499。按面积排序并平衡底图，提前固定预览样本，包含细小区域和较大区域。每种布只使用本布种的四张正常底图。引导图用实心洋红覆盖白色标注区。CFG 1 使用单支，较高 CFG 以同一引导图和空文本作为负向条件。所有 Qwen 版本用相同的正向提示词、40 步和逐样本固定种子。</p>
+<p>本地生成掩膜库按布种各取编号 0–499。按面积排序，提前固定预览样本，包含细小区域和较大区域。<span id="basePolicy"></span>引导图用实心洋红覆盖白色标注区。CFG 1 使用单支，较高 CFG 以同一引导图和空文本作为负向条件。所有 Qwen 版本用相同的正向提示词、40 步和逐样本固定种子。</p>
 <p>远处变化只统计标注扩大 8 像素以外的区域。改动 AP 以相对底图的绝对灰度变化估计编辑区域，再与标注比较，按图求平均。它不衡量缺陷真实感，也不是下游定位 AP-P。</p>
 <p id="moreInfo">版本对照中的 Qwen 使用 CFG 2。LDM 参考图来自相同底图与相同标注的 Stage-A Normal 20k，DDIM 200 步，CFG 3。两种架构的随机过程不同。</p>
 </details>
@@ -52,6 +52,7 @@ let current=rows.findIndex(r=>r.key===sample);
 if(current<0)current=rows.findIndex(r=>r.label==='pattern16'&&r.number===273);
 if(current<0)current=Math.min(4,rows.length-1);
 let mode=evidence.early?'early':'cfg',zoom=1,change=false,edge=false,baseHeld=false,x=128,y=128,version=0,items=[],bitmaps={},selected='',maskEdge;
+el('basePolicy').textContent=evidence.baseMode==='mixed'?'四类共用 16 张正常底图，按掩膜编号循环。':'每种布只使用本布种的四张正常底图。';
 el('subtitle').textContent='Qwen-Image-2.1　·　ZJU 500 掩膜库　·　'+rows.length+' 组同图对照　·　256 × 256';
 el('models').hidden=el('moreInfo').hidden=!evidence.more;
 el('early').hidden=el('timing').hidden=!evidence.early;
@@ -137,7 +138,7 @@ async function show(i){
    let matches=rows.filter(z=>z.label===label);show(rows.indexOf(matches[Math.min(matches.length-1,same.indexOf(r))]))
  });
  same.forEach(v=>addBtn('options','#'+v.number,v===r,()=>show(rows.indexOf(v))));
- el('info').textContent=r.label+'　/　'+r.number+'.jpg　　缺陷占比 '+(100*r.area/65536).toFixed(2)+'%　·　底图 '+r.base+'　·　种子 '+r.seed;
+ el('info').textContent=r.label+'　/　'+r.number+'.jpg　　缺陷占比 '+(100*r.area/65536).toFixed(2)+'%　·　底图 '+r.basePattern+' / '+r.base+'　·　种子 '+r.seed;
  const list=await Promise.all(Object.entries(r.sources).map(async ([k,v])=>[k,await decode(v)]));
  if(version!==id)return;
  bitmaps=Object.fromEntries(list);grid()

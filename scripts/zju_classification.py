@@ -11,7 +11,7 @@ from PIL import Image
 import torch
 
 from zju_full_bank import require, read
-from zju_maskbank import digest
+from zju_maskbank import digest, validate_rotation
 from zju_pairs import CLASSES, fingerprint, interpolate
 
 
@@ -128,6 +128,7 @@ def build(full, pilot, out):
     verified = read(full / "sets/verified.json")
     require(digest(m) == verified["manifest_sha"] and verified["total"] == 6000, m)
     bank = read(m)
+    mode = validate_rotation(bank)
     expected = [f"{label}_{i:03}" for label in CLASSES for i in range(500)]
     require([r["key"] for r in bank] == expected, "Class order or IDs changed")
     rows, test = real_data(pilot)
@@ -147,6 +148,7 @@ def build(full, pilot, out):
             kind = "ori" if clean else "image"
             data = np.empty((2000, 256, 256, 3), dtype="uint8")
             seen = {}
+            per_class = {name: set() for name in CLASSES}
             for i, r in enumerate(bank):
                 label = CLASSES[i // 500]
                 require((r["label"], r["number"]) == (label, i % 500), r["key"])
@@ -157,22 +159,23 @@ def build(full, pilot, out):
                     rec = r["renders"][scale]
                     require(digest(file) == rec["file_sha"], file)
                     sha = rec["rgb_sha"]
-                require(
-                    sha not in exclude and seen.setdefault(sha, label) == label,
-                    "Overlapping pixels or conflicting labels",
-                )
+                require(sha not in exclude, "Overlapping pixels")
+                previous = seen.setdefault(sha, label)
+                # In mixed mode the clean control deliberately gives each
+                # base exactly the same exposure under all four target labels.
+                require(previous == label or (clean and mode == "mixed"), "Conflicting labels")
+                per_class[label].add(sha)
                 data[i] = np.asarray(read_rgb(file, sha))
-            require(Counter(seen.values()) == {name: (4 if clean else 500) for name in CLASSES}, method)
-            if clean:
-                require(set(Counter(r["base_sha"] for r in bank).values()) == {125}, method)
+            class_counts = {name: len(v) for name, v in per_class.items()}
+            expected_unique = (16 if mode == "mixed" else 4) if clean else 500
+            require(all(n == expected_unique for n in class_counts.values()), method)
             np.save(stage / (method + ".npy"), data)
-            summary[method] = dict(
-                rows=len(bank), distinct_rgb=len(seen), class_counts=dict(Counter(seen.values()))
-            )
+            summary[method] = dict(rows=len(bank), distinct_rgb=len(seen), class_counts=class_counts)
             print(method, summary[method], flush=True)
         files = {f.name: digest(f) for f in stage.iterdir()}
         info = dict(
             bank_sha=digest(m),
+            base_mode=mode,
             protocol_sha=digest(out / "protocol.json"),
             methods=summary,
             files=files,
