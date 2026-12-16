@@ -76,7 +76,12 @@ def resolve_source(a):
     if adapter.spatial:
         config, route = route_info(folder, config.get("pattern"))
         return config, {None: route}, route
-    return config, None, dict(adapter=str(folder), weight_sha=digest(folder / adapter.filename))
+    weight_sha = digest(folder / adapter.filename)
+    if (folder / "validation.json").is_file():
+        require(
+            read(folder / "validation.json")["adapter_sha"] == weight_sha, "Changed checkpoint weights"
+        )
+    return config, None, dict(adapter=str(folder), weight_sha=weight_sha)
 
 
 def bank_batches(rows, batch, routes, steps, settings, regional):

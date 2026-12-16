@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from zju_common import digest
+from zju_common import atomic_target, digest
 from zju_lfp import project
 from zju_maskbank import validate_rotation, validate_source
 from zju_protocol import DEFAULT_BANK, bank_plan
@@ -36,10 +36,8 @@ def build(a):
     if invalid.any():
         raise ValueError(f"Invalid LFP maps at {invalid.nonzero().flatten().tolist()}")
     meta.update(manifest=digest(manifest), views=digest(a.views))
-    tmp = a.output.with_suffix(".partial")
-    with tmp.open("xb") as f:
+    with atomic_target(a.output) as tmp, tmp.open("wb") as f:
         np.savez(f, coverage=coverage.numpy(), keys=[r["key"] for r in rows], meta=json.dumps(meta))
-    tmp.rename(a.output)
     print(meta, coverage.shape, "verified", digest(a.output))
 
 

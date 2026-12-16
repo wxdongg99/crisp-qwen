@@ -11,7 +11,7 @@ from diffusers.training_utils import _collate_lora_metadata
 from peft import get_peft_model_state_dict
 from safetensors.torch import load_file
 
-from zju_common import require
+from zju_common import digest, require
 from zju_compact import DELTA, reference, save_delta
 from zju_flow import model_with_lora
 from zju_protocol import GUIDE_SLOTS
@@ -66,6 +66,7 @@ def canonical_lora(path):
 
 
 class Inference:
+    restore_from_export = None
     spatial = False
 
     @staticmethod
@@ -90,7 +91,7 @@ class Tokens(Inference):
 class LoRA(Inference):
     default_lr = 1e-4
     filename = "pytorch_lora_weights.safetensors"
-    tail_schedule = False
+    schedule = "lora"
 
     def __init__(self, args):
         self.validate(args)
@@ -173,7 +174,8 @@ class Tail(Inference):
 
     default_lr = 5e-6
     filename = WEIGHTS
-    tail_schedule = True
+    restore_from_export = staticmethod(load_tail)
+    schedule = "tail"
 
     def __init__(self, args):
         self.args = TailOptions(**{k: getattr(args, k) for k in TailOptions.__dataclass_fields__})
@@ -245,6 +247,7 @@ class Tail(Inference):
 
 class Compact:
     filename = DELTA
+    restore_from_export = None
 
     @staticmethod
     def save(net, params, path, base, config):
@@ -262,12 +265,10 @@ def storage(config):
 
 
 def restore_weights(folder, state, params, receipt):
-    from zju_common import digest
-
     codec = storage(state["config"])
     artifact = folder / codec.filename
-    if codec is Tail:
-        load_tail(params, artifact, receipt["adapter_sha"])
+    if codec.restore_from_export:
+        codec.restore_from_export(params, artifact, receipt["adapter_sha"])
         return
     weights = state["trainable"]
     require(

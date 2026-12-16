@@ -21,9 +21,11 @@ from zju_protocol import CONFIGS, IMAGE_SIZE, REAL_IDS, SIZE, SPLITS, TRAIN
 FLOW = read(CONFIGS / "zju_lfp_8k.json")["schedule"]
 
 
-def snapshot_steps(total, tail=False):
+def snapshot_steps(total, profile="lora"):
     """Keep early checks and cadence shared by the trainer and reference audits."""
-    schedule = FLOW["tail" if tail else "lora"]
+    if isinstance(profile, bool):  # Legacy positional API
+        profile = "tail" if profile else "lora"
+    schedule = FLOW[profile]
     every = schedule["every"]
     if total < 1 or every < 1:
         raise ValueError("Expected positive optimizer and snapshot intervals")

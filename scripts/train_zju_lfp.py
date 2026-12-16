@@ -133,7 +133,7 @@ def train(a, out, adapter):
         atomic_json(out / "base.json", baseline)
         print("baseline", baseline["mean"], flush=True)
     start = len(history)
-    checkpoints = set(snapshot_steps(end, adapter.tail_schedule))
+    checkpoints = set(snapshot_steps(end, adapter.schedule))
     begin = time.monotonic()
     for j in range(start, end):
         k = j + 1

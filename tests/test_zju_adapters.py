@@ -1,0 +1,89 @@
+"""Adapter dispatch, export and recovery against tiny CPU-only Qwen blocks."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import torch
+from diffusers import QwenImage21Transformer2DModel
+from safetensors.torch import load_file
+
+from zju_adapters import LoRA, Tail, TailOptions, restore_weights
+from zju_common import digest
+from zju_flow import configure_lora
+from zju_protocol import GUIDE_SLOTS
+from zju_tail import PROMPT
+
+
+def tiny():
+    return QwenImage21Transformer2DModel(
+        num_layers=2,
+        attention_head_dim=16,
+        num_attention_heads=2,
+        context_in_dim=32,
+        axes_dims_rope=(4, 6, 6),
+    )
+
+
+class AdapterTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def check_restore(self, adapter, net, params, config):
+        path = self.root / adapter.filename
+        saved = adapter.save(net, params, path, None, config)
+        receipt = {"adapter_sha": digest(path)}
+        expected = {k: v.detach().clone() for k, v in params.items()}
+        state = dict(config=config, trainable={k: v.clone() for k, v in saved.items()} if saved else None)
+        with torch.no_grad():
+            for p in params.values():
+                p.zero_()
+        restore_weights(self.root, state, params, receipt)
+        self.assertTrue(all(torch.equal(params[k], v) for k, v in expected.items()))
+        with self.assertRaises(ValueError):
+            restore_weights(self.root, state, params, {"adapter_sha": "bad"})
+        return path
+
+    def test_lora_repeatable_metadata_and_training_state(self):
+        adapter = LoRA(TailOptions("tiny"))
+        with patch("zju_adapters.model_with_lora", return_value=configure_lora(tiny())):
+            net, params, cfg = adapter.attach({}, None)
+        self.assertEqual(len(params), 16)
+        path = self.check_restore(adapter, net, params, dict(cfg, tune="lora"))
+        sha = digest(path)
+        self.assertEqual(len(load_file(path)), len(params))
+        adapter.save(net, params, path, None, cfg)
+        self.assertEqual(sha, digest(path))
+        self.assertEqual(adapter.prompt({"caption": "per pattern"}, cfg), "per pattern")
+        with self.assertRaises(ValueError):
+            LoRA(TailOptions("tiny", pattern="pattern16"))
+
+    def test_tail_switch_restores_projection_and_weights(self):
+        options = TailOptions("tiny", storage="full", text_noise=0.05)
+        adapter = Tail(options)
+        bank = {
+            "text_positions": torch.tensor([[True, False]]),
+            "img_mask": torch.zeros(1, 2 + GUIDE_SLOTS, dtype=torch.bool),
+        }
+        with patch.object(QwenImage21Transformer2DModel, "from_pretrained", return_value=tiny()):
+            net, params, cfg = adapter.attach(bank, PROMPT, device="cpu")
+        self.assertEqual(cfg["blocks"], [0, 1])
+        self.assertTrue(adapter.eager and not options.eager)
+        self.assertEqual(adapter.prompt({}, cfg), PROMPT)
+        with torch.no_grad():
+            net.lfp_projection.weight.fill_(0.25)
+        path = self.check_restore(adapter, net, params, cfg)
+        target = tiny()
+        route = dict(checkpoint=str(self.root), weight_sha=digest(path))
+        spec = SimpleNamespace(config=cfg, routes={"pattern16": route})
+        switch = adapter.load_for_inference(SimpleNamespace(transformer=target), spec)
+        switch("pattern16")
+        for k, value in params.items():
+            self.assertTrue(torch.equal(target.get_parameter(k), value))
+        route["weight_sha"] = "changed"
+        with self.assertRaises(ValueError):
+            switch("pattern16")
