@@ -14,7 +14,7 @@ Training and inference use the full local Texture-Fix VAE by default. Pass `--va
 The local model is a symlink and is intentionally **not** committed:
 
 ```text
-models/Qwen-Image-2.1 -> /media/cc/U2-Server/crisp-storage/models/Qwen-Image-2.1
+models/Qwen-Image-2.1 -> /path/to/weights/Qwen-Image-2.1
 ```
 
 For missing model files use the [direct ModelScope downloader](docs/MODEL.md). Training and inference load local weights only.
@@ -29,6 +29,23 @@ pip install -r requirements.txt
 
 The model card requires a recent diffusers (QwenImage21Pipeline) and
 transformers with Qwen3VL support.
+
+## Tests
+
+From the root, configure the two interpreters in a local copy of [paths.env.example](configs/paths.env.example). The runner hides GPUs, sets offline mode and checks the archive. No model weights are needed.
+
+```bash
+source configs/paths.env
+tools/check
+```
+
+For the Qwen test suite alone use the following command.
+
+```bash
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
+```
+
+[GitHub Actions](.github/workflows/check.yml) runs `tools/check --core` with `.[dev]` on pushes and pull requests. See the [test matrix](docs/ENVIRONMENT.md) for the additional local Qwen and CRISP checks.
 
 ## Image-to-image
 
@@ -111,7 +128,7 @@ CUDA_VISIBLE_DEVICES="" python scripts/qwen_img2img.py \
   --model models/Qwen-Image-2.1 \
   --image /path/to/zju_256.jpg \
   --prompt "Keep the fabric texture and add a subtle localized fabric defect." \
-  --steps 40 --device cpu --output-resolution 256 --dtype bfloat16 \
+  --vae original --steps 40 --device cpu --output-resolution 256 --dtype bfloat16 \
   --output outputs/zju_cpu_256_40step.png
 ```
 
@@ -127,10 +144,6 @@ vendored verbatim in `third_party/diffusers/`. Local scripts supply image
 pairs, route the frozen encoder, train a token bank and score real-image
 localization. Experiment outputs stay in the ignored `outputs/` tree.
 
-## Environments
+## License
 
-- `new_crisp_qwen`: inference-only environment (Python 3.10, diffusers 0.41).
-- `new_crisp_qwen_img2img`: official img2img LoRA training environment
-  (Python 3.11, diffusers 0.44.0.dev0). See `docs/TRAINING_ENV.md`.
-
-Use the training environment for the pilot, including cached generation.
+Original code in this repository uses [Apache-2.0](LICENSE). The [Qwen materials](official/LICENSE) and [vendored diffusers examples](third_party/diffusers/LICENSE) retain their respective licenses. External datasets and model weights have separate terms.

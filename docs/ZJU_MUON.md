@@ -53,7 +53,7 @@ CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py --pilot "$
 CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/compare_zju_muon.py --adamw "$LFP_RUN" --muon "$MUON_RUN"
 CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/compare_zju_muon.py --adamw "$LFP_RUN" --muon "$MUON_RUN" --replay lfp
 CUDA_VISIBLE_DEVICES=1 "$QWEN_PYTHON" scripts/compare_zju_muon.py --adamw "$LFP_RUN" --muon "$MUON_RUN" --replay global
-PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests -v
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
 ```
 
 `paired-8000.csv` 保存各检查点的配对结果。每个检查点使用 12 张未增强的验证图，每图 4 个固定的调度器下标和噪声。`relative_pct` 为 100 × (Muon − AdamW) / AdamW，负值表示 Muon 误差更小。`wins` 按图计数，先对一张图的全部噪声条件求平均。使用 `--through 2000` 可对比到 2k。

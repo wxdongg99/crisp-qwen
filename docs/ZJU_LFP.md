@@ -70,7 +70,7 @@ CUDA_VISIBLE_DEVICES=1 "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$LFP_R
 second_pid=$!
 wait "$first_pid" && wait "$second_pid"
 CUDA_VISIBLE_DEVICES='' "$QWEN_PYTHON" scripts/verify_lfp_training.py --root "$LFP_RUN" --pilot "$PILOT_RUN"
-PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests -v
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
 ```
 
 下面按组评测，`--qwen-python` 指定的子进程只负责图像生成。每个新实验目录都复制首轮输入，复用已有定位器的初始化、训练顺序和测试图像指纹作为校验。可直接加载每个检查点下的 `pytorch_lora_weights.safetensors`。

@@ -43,9 +43,18 @@ PY
 
 当前代码仍沿用 256 × 256 图像、四个布种和固定的真实样本划分。改动掩膜数或 CFG 需要重建对应输入和预览，复用同编号基准时要保留第一档 CFG 的同条件参考。为减少手抄参数，全量渲染可传 `--protocol "$FULL_RUN/protocol.json"`。定位协议的生成步数和训练轮数互相独立。
 
+## 适配器和校验
+
+新增训练权重时，在 [zju_adapters.py](../scripts/zju_adapters.py) 实现适配器并加入 ADAPTERS。训练入口读取其默认学习率、快照计划、前向准备和条件处理，渲染入口读取提示词、文本钩子和载入函数。适配器负责专属权重核验，协议、样本顺序、优化器步数和随机状态由共用代码检查。已有存储模型可以复用。新的序列化格式仍需对应的读写和完整性测试。按布种的 tail 继续保留压缩增量，降低常驻磁盘空间。
+
+支持用相同接口试验独立布种 LoRA。加上 `--tune lora --pattern pattern16` 选择单一布种的训练和验证子集。每种布料单独建目录，`--pattern-root` 通过目标类别选权重，`--scales 3` 进行全局 CFG。每次只激活一个 LoRA。流训练核验器的 `--runs` 可比较同类权重的完整记录。旧 `--tail-runs` 保留短提示词 tail 限制。这项扩展有小模型测试，未加入 Q95 三组对照。
+
 ## 环境和校验
 
-[requirements.txt](../requirements.txt) 将 diffusers 固定到与[第三方源码](../third_party/diffusers/UPSTREAM.md)匹配的提交。Qwen 训练环境用 Python 3.11。升级时同步核对固定版本、内置官方示例来源和 Qwen 的私有接口，重跑 [DiT 的等比例 CFG 对照](ZJU_DIT.md) 与训练前向校验。CRISP 的训练、分类和定位仍在独立环境中运行。
+从仓库根目录运行 `source configs/paths.env` 和 `tools/check`。最小检查用 `tools/check --core`。两套 Python、依赖组和可跳过的测试见[环境矩阵](ENVIRONMENT.md)。所有训练与核验前置条件在 `python -O` 下仍生效。归档文件保持原字节，不参与格式化。
+
+
+[requirements.txt](../requirements.txt) 将 diffusers 固定到与[第三方源码](../third_party/diffusers/UPSTREAM.md)匹配的提交。Qwen 训练环境用 Python 3.11。升级时先检查 [qwen_compat](../scripts/qwen_compat.py) 和 [Qwen 契约测试](../tests/test_qwen_contracts.py)，同步核对固定版本和内置示例来源，重跑 [DiT 的等比例 CFG 对照](ZJU_DIT.md) 与训练前向校验。CRISP 的训练、分类和定位仍在独立环境中运行。
 
 ```bash
 CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
@@ -61,3 +70,10 @@ python analysis/restore.py
 |全量定位，3 档 CFG × 3 种子|最终模型预测最大差值 0，汇总文件一致。6,000 张图的编辑诊断明细与汇总一致|
 |早期定位、LFP 和 DiT|早期 36 个定位器的结果、LFP 两组 8k 验证表、DiT 画廊及明细与原件一致|
 |历史分析|52 个文件在空目录恢复并逐个核验哈希。抽测分类基准，CUDA Graph 和 eager 参数差、续训差值均为 0|
+
+
+### 补充回归
+
+- 以 `49e5ae2` 为基线的首次回放包括 LoRA 和 tail 各 120 步，以及同一批条件的 64 张预览。原始 LoRA 导出在文件头中存在无序集合。当前导出规范化元数据，在两个不同 Python 哈希种子下用小模型验证字节一致。
+- 历史 64 组试跑和 2,000 组 LDM 导入属于接口验证。旧 JPEG 的 248 组差异与新版处理见 [Q95 说明](ZJU_Q95.md)。
+- 第二轮重构在 CPU 上复算历史 20 个分类器的 logits、9 个定位器的预测和两组 LoRA 8k、四个布种 tail 2k 的验证表。分类逐种子、混淆矩阵和汇总、定位汇总与训练验证 CSV 均与旧文件逐字节一致。此次复算不包含重新训练生成器。

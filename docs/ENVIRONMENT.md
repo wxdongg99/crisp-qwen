@@ -1,44 +1,24 @@
-# Environment
+# Runtime and test matrix
 
-Local conda environment:
-
-```text
-/home/cc/anaconda3/envs/new_crisp_qwen
-```
-
-Activate:
+Copy [paths.env.example](../configs/paths.env.example) to `configs/paths.env` and set the local interpreters, data and checkout paths. From the repository root run the following commands.
 
 ```bash
-source /home/cc/anaconda3/etc/profile.d/conda.sh
-conda activate new_crisp_qwen
+source configs/paths.env
+tools/check
 ```
 
-Verified versions:
+|Interpreter|Workloads|Checks|
+|---|---|---|
+|Qwen, Python 3.11|Qwen feature caches, adapter and token training, rendering, flow-weight audits, VAE reconstruction and latent replay|All script imports and help screens, tiny-model forward/backward, routing, exports, prompt and sampler contracts|
+|CRISP, Python 3.8|LDM, LFP projection, classifier and detector training, metric verification, LPIPS and plots|Shared data and recovery tests, downstream CLI and metric tests. The Qwen-only test modules explicitly skip on Python below 3.11.|
+|CPU core, Python 3.11|GitHub Actions, no model weights|Compilation, lint, formatting, archived analysis hashes, source contracts, masks, rotations, Q95, dataset binding and recovery|
 
-```text
-Python       3.10
-torch        2.6.0+cu124
-transformers 5.20.2
-diffusers    0.41.0
-accelerate   1.15.0
-modelscope   1.40.3
-```
+The older `new_crisp_qwen` Python 3.10 and diffusers 0.41 environment was used for historical inference checks. Use the [pinned training environment](TRAINING_ENV.md) for current Qwen code. The CRISP environment used for these runs has Torch 2.4.1, SciPy 1.9.1, scikit-learn 1.3.2, LPIPS 0.1.4 and Matplotlib 3.7.5.
 
-The environment successfully imports `QwenImage21Pipeline`. A 2-step
-image-editing smoke test using `--cpu-offload` completed successfully.
+## Dependencies
 
-## Training environment requirement
+1. Use [requirements.txt](../requirements.txt) in the Qwen environment. Set the local model locations as described in [MODEL.md](MODEL.md).
+2. For evaluation, start with the external CRISP environment, including its matching Torch, torchvision, OmegaConf, Lightning and taming-transformers. `"$CRISP_PYTHON" -m pip install '.[evaluation]'` adds the metric and plot dependencies from [pyproject.toml](../pyproject.toml). It does not install CRISP or replace the Qwen stack. The LPIPS measurement needs verified local AlexNet weights.
+3. Install `.[dev]` for Ruff or set `RUFF` to the path of an existing binary. Setting `CRISP_PYTHON` enables the evaluation pass. Without it the runner explicitly reports that pass as skipped. The runner does not install dependencies or fetch weights.
 
-The vendored official `train_dreambooth_lora_qwenimage21_img2img.py` checks
-for diffusers `0.44.0.dev0` and imports APIs added after the pip release
-`0.41.0`. It also requires Python `>=3.11` (diffusers main packaging
-requirement).
-
-The inference environment `new_crisp_qwen` is Python 3.10 with diffusers
-0.41.0. It is sufficient for the official img2img inference smoke tests,
-but it cannot run the official LoRA trainer.
-
-The dedicated training environment is `new_crisp_qwen_img2img`
-(Python 3.11, diffusers 0.44.0.dev0, peft 0.22.0). See
-`docs/TRAINING_ENV.md`. The vendored trainer is kept unmodified so the
-version boundary stays explicit.
+For real LDM and detector jobs include `$CRISP_REPO:$TAMING_REPO` in PYTHONPATH. Some CRISP deployments additionally require their run folder with the matching CUDA extension loader. Keep these paths out of the Qwen interpreter. For `python -m analysis.vae.…` commands add `scripts` to PYTHONPATH and use the matrix above.

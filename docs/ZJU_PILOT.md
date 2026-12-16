@@ -76,7 +76,7 @@ CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/zju_loca
 CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/zju_localization_probe.py "$PILOT_RUN" gate real_ldm real_lora local_ldm local_lora size_gate
 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/verify_zju_pilot.py "$PILOT_RUN"
 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/analyze_zju_sizes.py "$PILOT_RUN"
-PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests -v
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
 ```
 
 [主协议](../configs/zju_pilot/protocol.json)固定每个种子 240 次更新和最终检查点。每个训练掩膜对应两个正例与两个相同正常底图。真实基线重复真实正例，混合组按掩膜平衡两种来源。补充组检验底图亮度分流、真实样本混合、局部融合及面积分流。每组均用种子 0、7、42。分析文件为 `edits.csv`、`localization.csv`、`verified.json`、`localization_size.csv` 和 `edit_size.json`。验证脚本检查 720 张输出、36 个定位器断点和预测，以另一种算法从并列分数重新计算 AP-P。使用正常 Python 模式运行以保留断言。

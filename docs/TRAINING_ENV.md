@@ -1,22 +1,11 @@
 # Qwen-Image-2.1 img2img training environment
 
-Environment name:
-
-```text
-new_crisp_qwen_img2img
-```
-
-Location:
-
-```text
-/home/cc/anaconda3/envs/new_crisp_qwen_img2img
-```
-
-Activate:
+Use `new_crisp_qwen_img2img` for generation, training, checkpoint verification and VAE reconstruction. Classification, localization, LPIPS metrics and plotting run in the separate CRISP interpreter. See [the environment and test matrix](ENVIRONMENT.md).
 
 ```bash
-source /home/cc/anaconda3/etc/profile.d/conda.sh
-conda activate new_crisp_qwen_img2img
+source configs/paths.env
+"$QWEN_PYTHON" -m pip install -r requirements.txt
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
 ```
 
 Verified versions:
@@ -43,7 +32,7 @@ modelscope    1.40.3
 The official trainer import check passes:
 
 ```bash
-python third_party/diffusers/examples/dreambooth/\
+"$QWEN_PYTHON" third_party/diffusers/examples/dreambooth/\
 train_dreambooth_lora_qwenimage21_img2img.py --help
 ```
 
