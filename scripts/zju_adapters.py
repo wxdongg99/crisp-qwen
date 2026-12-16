@@ -1,0 +1,187 @@
+"""Flow-training policies. Exports are also the deployment contracts used by the renderer."""
+
+import uuid
+
+import torch
+from diffusers import QwenImage21Pipeline, QwenImage21Transformer2DModel
+from diffusers.training_utils import _collate_lora_metadata
+from peft import get_peft_model_state_dict
+from safetensors.torch import load_file
+
+from zju_common import read, require
+from zju_compact import DELTA, reference, save_delta
+from zju_flow import model_with_lora
+from zju_protocol import GUIDE_SLOTS
+from zju_tail import PROMPT, WEIGHTS, configure_tail, load_tail, perturb_text, save_tail, tail_indices
+
+
+def cpu_weights(params):
+    return {key: p.detach().cpu() for key, p in params.items()}
+
+
+class LoRA:
+    default_lr = 1e-4
+    filename = "pytorch_lora_weights.safetensors"
+    tail_schedule = False
+
+    def __init__(self, args):
+        self.args = args
+        self.base = None
+        self.validate()
+
+    def validate(self):
+        a = self.args
+        require(
+            not (
+                a.pattern
+                or a.storage == "compact"
+                or a.text_noise
+                or a.no_spatial
+                or a.projection_lr is not None
+            ),
+            "Pattern, compact, spatial and noise options require a DiT tail",
+        )
+
+    def attach(self, bank, caption):
+        require(caption in (None, PROMPT), "Unknown prompt cache")
+        net, params = model_with_lora(self.args.model)
+        settings = dict(rank=8, alpha=8)
+        if caption:
+            settings["prompt"] = caption
+        return net, params, settings
+
+    def condition(self, batch, seed):
+        return batch
+
+    def prepare(self, flow, batch, trainable):
+        flow.prepare(batch, trainable, eager=self.args.eager)
+
+    @staticmethod
+    def save(net, params, path, base, config):
+        layers = {k: v.detach().bfloat16().cpu() for k, v in get_peft_model_state_dict(net).items()}
+        require(
+            len(layers) == len(params) and all(v.isfinite().all() for v in layers.values()),
+            "Invalid adapter",
+        )
+        QwenImage21Pipeline.save_lora_weights(
+            save_directory=str(path.parent),
+            transformer_lora_layers=layers,
+            **_collate_lora_metadata({"transformer": net}),
+        )
+        exported = load_file(str(path))
+        require(
+            all(torch.equal(v, exported["transformer." + k]) for k, v in layers.items()),
+            "Adapter export mismatch",
+        )
+        return cpu_weights(params)
+
+
+class Tail:
+    default_lr = 5e-6
+    filename = WEIGHTS
+    tail_schedule = True
+
+    def __init__(self, args):
+        self.args = args
+        self.base = None
+        require(
+            args.optimizer == "adamw" and 0 <= args.text_noise <= 1,
+            "Tail requires AdamW and valid noise ratio",
+        )
+        require(
+            args.projection_lr is None or not args.no_spatial,
+            "Projection LR requires spatial conditioning",
+        )
+        args.eager = True
+
+    def attach(self, bank, caption):
+        a = self.args
+        require(caption == PROMPT, "DiT tail requires the short prompt cache")
+        positions = bank["text_positions"]
+        require(
+            positions.any() and not (positions & bank["img_mask"][:, :-GUIDE_SLOTS]).any(),
+            "Invalid text span",
+        )
+        self.positions = positions.cuda()
+        self.generator = torch.Generator(device="cuda")
+        net = QwenImage21Transformer2DModel.from_pretrained(
+            a.model, subfolder="transformer", torch_dtype=torch.bfloat16
+        )
+        params = configure_tail(net, not a.no_spatial)
+        settings = dict(
+            tune="tail",
+            blocks=tail_indices(net),
+            spatial=not a.no_spatial,
+            prompt=PROMPT,
+            text_noise=a.text_noise,
+            text_rng="1000000000 + seed*10000000 + zero_based_step",
+        )
+        if a.projection_lr is not None:
+            settings["projection_lr"] = a.projection_lr
+        if a.pattern:
+            settings.update(pattern=a.pattern, stream="mixed-prefix-v1")
+        if a.storage == "compact" or (a.storage is None and a.pattern):
+            self.base = reference(params)
+            run_id = read(a.root / a.name / "config.json")["run_id"] if a.resume else uuid.uuid4().hex
+            settings.update(storage="compact", run_id=run_id)
+        return net.cuda().train(), params, settings
+
+    def condition(self, batch, seed):
+        if self.args.text_noise:
+            batch[2] = perturb_text(
+                batch[2],
+                self.positions,
+                self.args.text_noise,
+                self.generator.manual_seed(1_000_000_000 + seed),
+            )
+        return batch
+
+    def prepare(self, flow, batch, trainable):
+        # The spatial hook uses eager execution. Inspect gradients once, before the first update.
+        def check():
+            require(all(p.grad is not None for p in trainable), "Missing tail gradient")
+            if not self.args.no_spatial:
+                require(flow.model.lfp_projection.weight.grad.norm().item() > 0, "Missing mask gradient")
+
+        return check
+
+    @staticmethod
+    def save(net, params, path, base, config):
+        save_tail(params, path)
+        return None
+
+
+class Compact:
+    filename = DELTA
+
+    @staticmethod
+    def save(net, params, path, base, config):
+        master = cpu_weights(params)
+        save_delta(master, base, path, config["initial"])
+        return master
+
+
+ADAPTERS = {"lora": LoRA, "tail": Tail}
+
+
+def storage(config):
+    return Compact if config.get("storage") == "compact" else ADAPTERS[config.get("tune", "lora")]
+
+
+def restore_weights(folder, state, params, receipt):
+    from zju_common import digest
+
+    codec = storage(state["config"])
+    artifact = folder / codec.filename
+    if codec is Tail:
+        load_tail(params, artifact, receipt["adapter_sha"])
+        return
+    weights = state["trainable"]
+    require(
+        digest(artifact) == receipt["adapter_sha"] and weights.keys() == params.keys(),
+        "Checkpoint export mismatch",
+    )
+    for key, param in params.items():
+        v = weights[key]
+        require(v.dtype == param.dtype and v.shape == param.shape, f"Unexpected state tensor {key}")
+        param.data.copy_(v)

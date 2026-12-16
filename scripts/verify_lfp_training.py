@@ -13,11 +13,11 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
-from zju_common import digest, read
+from zju_common import atomic_json, digest, read
 from zju_compact import DELTA, FORMAT, linear_matrix
 from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_views
 from zju_pattern import schedule_sha, training_schedule, validation_rows
-from zju_protocol import VALIDATION
+from zju_protocol import LATENT_CHANNELS, TAIL_COUNT, TARGET_TOKENS, VALIDATION
 from zju_tail import PROMPT, WEIGHTS
 
 
@@ -37,7 +37,7 @@ def validate_inputs(root, pilot):
     with safe_open(root / "features.safetensors", framework="pt") as f:
         assert f.metadata()["views_sha"] == digest(src / "views.json")
         assert np.array_equal(f.get_tensor("mask").numpy(), area)
-        assert list(f.get_slice("target").get_shape()) == [n + VALIDATION, 256, 64]
+        assert list(f.get_slice("target").get_shape()) == [n + VALIDATION, TARGET_TOKENS, LATENT_CHANNELS]
     for j, (x, m, r) in enumerate(examples(pilot / "data", meta["views"], meta["seed"])):
         assert np.array_equal(images[j], x) and np.array_equal(mask[j], m)
         assert all(r[k] == rows[j][k] for k in ("key", "view", "caption", "split"))
@@ -76,7 +76,7 @@ def audit_snapshot(folder, config, step):
         assert v["run_id"] == config["run_id"] and v["pattern"] == config.get("pattern")
         with safe_open(adapter, framework="pt") as f:
             assert f.metadata() == {"format": FORMAT, "initial": config["initial"]}
-        assert sum(map(linear_matrix, exported)) == 14
+        assert sum(map(linear_matrix, exported)) == 7 * TAIL_COUNT
         assert all(x.dtype == torch.uint8 and x.numel() for k, x in exported.items() if linear_matrix(k))
         if (folder.parent / "latest").read_text().strip() != folder.name:
             assert not state_file.exists(), "Old resume not retired"
@@ -88,7 +88,7 @@ def audit_snapshot(folder, config, step):
     layers = state["trainable"] if compact else exported
     groups = state["optimizer"]["param_groups"]
     if tail:
-        assert config["blocks"] == [30, 31] and config["optimizer"] == "AdamW"
+        assert len(config["blocks"]) == TAIL_COUNT and config["optimizer"] == "AdamW"
         if compact:
             assert layers.keys() == exported.keys()
             assert all(torch.equal(x, layers[k]) for k, x in exported.items() if not linear_matrix(k))
@@ -101,15 +101,20 @@ def audit_snapshot(folder, config, step):
                 layers[projection].square().mean().sqrt().item(), v["projection_rms"], rel_tol=1e-5
             )
         assert all(
-            k == projection or k.startswith(("transformer_blocks.30.", "transformer_blocks.31."))
+            k == projection or k.startswith(tuple(f"transformer_blocks.{i}." for i in config["blocks"]))
             for k in layers
         )
-        assert len(layers) == len(state["optimizer"]["state"]) == 18 + int(config["spatial"])
-        assert sum(p.numel() for p in layers.values()) == 436208128 + 4096 * int(config["spatial"])
+        assert len(layers) == len(state["optimizer"]["state"]) == 9 * TAIL_COUNT + int(config["spatial"])
+        for block in config["blocks"]:
+            prefix = f"transformer_blocks.{block}."
+            assert len([k for k in layers if k.startswith(prefix)]) == 9
+        assert sorted(tuple(p.shape) for p in layers.values()) == sorted(
+            tuple(s["exp_avg"].shape) for s in state["optimizer"]["state"].values()
+        )
         assert all(p.dtype == torch.float32 and p.isfinite().all() for p in layers.values())
         expected = [(config["lr"], len(layers))]
         if "projection_lr" in config:
-            expected = [(config["lr"], 18), (config["projection_lr"], 1)]
+            expected = [(config["lr"], len(layers) - 1), (config["projection_lr"], 1)]
         assert [(g["lr"], len(g["params"])) for g in groups] == expected
     else:
         assert len(layers) == len(state["trainable"]) == len(state["optimizer"]["state"]) == 256
@@ -250,7 +255,7 @@ def audit(root, pilot, through, tail_runs=None):
         w = csv.DictWriter(f, fieldnames=list(summary[0]))
         w.writeheader()
         w.writerows(summary)
-    (root / f"audit-{tag}.json").write_text(json.dumps(info, indent=2))
+    atomic_json(root / f"audit-{tag}.json", info)
     print(info)
 
 

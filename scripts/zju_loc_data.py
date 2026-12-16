@@ -13,7 +13,7 @@ from torch import nn
 from zju_common import digest as sha
 from zju_common import hash_bytes as pixel_hash
 from zju_common import require
-from zju_protocol import CLASSES, HOLDOUT, REAL_IDS, RENDER_SEEDS, SPLITS, TRAIN
+from zju_protocol import CLASSES, HOLDOUT, IMAGE_SIZE, REAL_IDS, RENDER_SEEDS, SIZE, SPLITS, TRAIN
 
 PRIMARY = ("real", "ldm", "qwen", "lora", "tokens", "mix")
 PROTOCOLS = {
@@ -28,7 +28,7 @@ PROTOCOLS = {
 
 def rgb(path):
     with Image.open(path) as im:
-        assert im.size == (256, 256)
+        assert im.size == IMAGE_SIZE
         return np.asarray(im.convert("RGB"))
 
 
@@ -125,7 +125,7 @@ def test_data(root):
         image = rgb(root / "probe/test_normal" / (r["base_id"] + ".png"))
         assert r["base_sha256"] == pixel_hash(image) and r["origin"] == "normal/test"
         imgs.append(image)
-        gt.append(np.zeros((256, 256), bool))
+        gt.append(np.zeros(IMAGE_SIZE, bool))
         classes.append(r["label"])
     return imgs, np.stack(gt), np.array(classes)
 
@@ -175,7 +175,7 @@ def evaluate(model, images, gt, classes, out):
 def check_test(hashes, gt):
     require(
         len(hashes) == len(set(hashes)) == 2 * HOLDOUT
-        and gt.shape == (len(hashes), 256, 256)
+        and gt.shape == (len(hashes), SIZE, SIZE)
         and gt[:HOLDOUT].any((1, 2)).all()
         and not gt[HOLDOUT:].any(),
         "Invalid localization cohort",

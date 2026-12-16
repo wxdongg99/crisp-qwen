@@ -7,6 +7,7 @@ import torch
 from diffusers.models.transformers.transformer_qwenimage21 import QwenImage21KVCache
 from diffusers.pipelines.qwenimage21.pipeline_qwenimage21 import calculate_shift, retrieve_timesteps
 
+from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
 from zju_tail import spatial_condition
 
 
@@ -24,7 +25,7 @@ def guide_velocity(pos, neg, coverage, inside, outside):
 def schedule(pipe, steps, device):
     cfg = pipe.scheduler.config
     shift = calculate_shift(
-        256,
+        TARGET_TOKENS,
         cfg.get("base_image_seq_len", 256),
         cfg.get("max_image_seq_len", 4096),
         cfg.get("base_shift", 0.5),
@@ -49,16 +50,16 @@ def sample(pipe, prompts, seeds, coverage, steps, scales):
     """Use BatchEdit's per-sample guide preparation and separate positive/negative KV caches."""
     net = pipe.transformer
     n = len(seeds)
-    if not net.config.causal_condition or coverage.shape != (n, 256) or len(prompts) != 2:
+    if not net.config.causal_condition or coverage.shape != (n, TARGET_TOKENS) or len(prompts) != 2:
         raise ValueError("Expected two branches and 256 target positions per example")
-    first = pipe.image_processor.preprocess(pipe.guides[0], width=256, height=256).unsqueeze(2)
+    first = pipe.image_processor.preprocess(pipe.guides[0], width=SIZE, height=SIZE).unsqueeze(2)
     latents, guides = pipe.prepare_latents(
-        [first], n, 64, 256, 256, prompts[0].dtype, prompts[0].device, generators(seeds)
+        [first], n, LATENT_CHANNELS, SIZE, SIZE, prompts[0].dtype, prompts[0].device, generators(seeds)
     )
     branches = []
     for text in prompts:
-        pad = pipe.layouts[id(text)]
-        slots = torch.cat((pad, pad.new_ones((n, 64))), dim=1)
+        pad = pipe.layouts[text]
+        slots = torch.cat((pad, pad.new_ones((n, GUIDE_SLOTS))), dim=1)
         branches.append((text, slots, QwenImage21KVCache(len(net.transformer_blocks))))
     times = schedule(pipe, steps, latents.device)
     with spatial_condition(net, coverage):
@@ -70,13 +71,13 @@ def sample(pipe, prompts, seeds, coverage, steps, scales):
                     hidden_states=x,
                     timestep=t.expand(n).to(latents.dtype) / 1000,
                     encoder_hidden_states=text,
-                    img_shapes=[[(1, 16, 16), (1, 16, 16)]] * n,
+                    img_shapes=[[(1, GRID, GRID), (1, GRID, GRID)]] * n,
                     img_mask=slots,
                     kv_cache=cache,
                     kv_cache_mode="cached" if i else "extract",
                     return_dict=False,
                 )[0]
-                velocities.append(result[:, -256:])
+                velocities.append(result[:, -TARGET_TOKENS:])
             v = guide_velocity(*velocities, coverage, *scales)
             latents = pipe.scheduler.step(v, t, latents, return_dict=False)[0]
     if not torch.isfinite(latents).all():
@@ -94,9 +95,9 @@ def parity_check(pipe, prompts, seeds, coverage):
             negative_prompt_embeds=prompts[1],
             true_cfg_scale=3.0,
             generator=generators(seeds),
-            width=256,
-            height=256,
-            output_resolution=256,
+            width=SIZE,
+            height=SIZE,
+            output_resolution=SIZE,
             num_inference_steps=2,
             use_kv_cache=True,
             output_type="latent",
@@ -107,8 +108,8 @@ def parity_check(pipe, prompts, seeds, coverage):
 
 
 def decode(pipe, latents):
-    z = pipe._unpack_latents(latents, 256, 256, pipe.vae_scale_factor).to(pipe.vae.dtype)
-    mean = z.new_tensor(pipe.vae.config.latents_mean).view(1, 64, 1, 1, 1)
-    std = z.new_tensor(pipe.vae.config.latents_std).view(1, 64, 1, 1, 1)
+    z = pipe._unpack_latents(latents, SIZE, SIZE, pipe.vae_scale_factor).to(pipe.vae.dtype)
+    mean = z.new_tensor(pipe.vae.config.latents_mean).view(1, LATENT_CHANNELS, 1, 1, 1)
+    std = z.new_tensor(pipe.vae.config.latents_std).view(1, LATENT_CHANNELS, 1, 1, 1)
     rgb = pipe.vae.decode(z * std + mean, return_dict=False)[0][:, :, 0]
     return pipe.image_processor.postprocess(rgb, output_type="pil")

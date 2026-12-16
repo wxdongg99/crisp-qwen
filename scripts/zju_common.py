@@ -37,7 +37,7 @@ def data_url(path):
 
 
 @contextmanager
-def _atomic_target(path):
+def atomic_target(path):
     with NamedTemporaryFile(dir=path.parent, prefix="." + path.name + ".", delete=False) as f:
         tmp = Path(f.name)
     try:
@@ -48,7 +48,7 @@ def _atomic_target(path):
 
 
 def write_csv(path, rows):
-    with _atomic_target(path) as tmp, tmp.open("w", newline="", encoding="utf-8") as f:
+    with atomic_target(path) as tmp, tmp.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -57,7 +57,7 @@ def write_csv(path, rows):
 def atomic_save(obj, path):
     import torch
 
-    with _atomic_target(path) as tmp:
+    with atomic_target(path) as tmp:
         torch.save(obj, tmp)
 
 
@@ -91,3 +91,58 @@ def pixel_ap(gt, scores):
     end = np.r_[np.flatnonzero(sorted_scores[1:] != sorted_scores[:-1]), len(order) - 1]
     positives = gt.ravel()[order].cumsum()[end]
     return float(np.sum(np.diff(positives, prepend=0) * (positives / (end + 1))) / positives[-1])
+
+
+def atomic_text(path, text):
+    with atomic_target(path) as tmp:
+        tmp.write_text(text, encoding="utf-8")
+
+
+def atomic_json(path, obj):
+    atomic_text(path, json.dumps(obj, indent=2))
+
+
+@contextmanager
+def staged_dir(dest):
+    """Publish only a complete new directory on the same filesystem."""
+    from tempfile import TemporaryDirectory
+
+    if dest.exists() or dest.is_symlink():
+        raise FileExistsError(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=dest.parent, prefix=f".{dest.name}-") as work:
+        stage = Path(work) / dest.name
+        stage.mkdir()
+        yield stage
+        stage.rename(dest)
+
+
+@contextmanager
+def locked(path):
+    import fcntl
+
+    path.parent.mkdir(exist_ok=True, parents=True)
+    with path.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def run_queue(jobs, worker, locks, key, run):
+    """Prefer this worker's half, then claim any remaining jobs under the original lock names."""
+    from contextlib import ExitStack
+
+    for job in jobs[worker::2] + jobs[1 - worker :: 2]:
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(locked(locks / key(*job)))
+            except BlockingIOError:
+                continue
+            run(*job)
+
+
+def save_features(path, bank, metadata):
+    from safetensors.torch import save_file
+
+    require(all(t.isfinite().all() for t in bank.values()), "Non-finite features")
+    with atomic_target(path) as tmp:
+        save_file({k: v.contiguous() for k, v in bank.items()}, str(tmp), metadata=metadata)

@@ -1,14 +1,17 @@
 """Run the vendored img2img trainer with a separate frozen text encoder device."""
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import importlib.util
-import json
 import os
-from pathlib import Path
 import time
+from contextlib import contextmanager
+from pathlib import Path
+
 import torch
+
+from zju_common import atomic_json
+from zju_protocol import SIZE
 
 TRAINER = (
     Path(__file__).resolve().parents[1]
@@ -81,7 +84,7 @@ def main():
         "--mixed_precision",
         "bf16",
         "--resolution",
-        "256",
+        str(SIZE),
         "--center_crop",
         "--train_batch_size",
         "1",
@@ -120,7 +123,7 @@ def main():
         "trainer_sha256": hashlib.sha256(TRAINER.read_bytes()).hexdigest(),
         "pairs_sha256": hashlib.sha256((a.pairs / "train.parquet").read_bytes()).hexdigest(),
     }
-    (a.out / "launch.json").write_text(json.dumps(metadata, indent=2))
+    atomic_json(a.out / "launch.json", metadata)
     start = time.monotonic()
     tr.main(tr.args)
     adapter = a.out / "pytorch_lora_weights.safetensors"
@@ -136,9 +139,11 @@ def main():
         "tensors": len(weights),
         "nonzero_B": len(b),
         "params": sum(v.numel() for v in weights.values()),
-        "peak_MiB": [torch.cuda.max_memory_allocated(i) / 2**20 for i in range(torch.cuda.device_count())],
+        "peak_MiB": [
+            torch.cuda.max_memory_allocated(i) / 2**20 for i in range(torch.cuda.device_count())
+        ],
     }
-    (a.out / "train_receipt.json").write_text(json.dumps(result, indent=2))
+    atomic_json(a.out / "train_receipt.json", result)
     print(result)
 
 

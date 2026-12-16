@@ -11,6 +11,7 @@ from PIL import Image
 from zju_common import digest
 from zju_lfp import project
 from zju_maskbank import validate_rotation, validate_source
+from zju_protocol import DEFAULT_BANK, bank_plan
 
 
 def build(a):
@@ -18,8 +19,9 @@ def build(a):
         raise FileExistsError(a.output)
     manifest = a.data / "manifest.json"
     rows = json.loads(manifest.read_text())
-    validate_source(a.data, rows)
-    if validate_rotation(rows) != "mixed":
+    per = bank_plan(a.protocol)["ids_per_pattern"]
+    validate_source(a.data, rows, per)
+    if validate_rotation(rows, per) != "mixed":
         raise ValueError("Expected the shared LDM normal rotation")
     raw = np.stack(
         [np.asarray(Image.open(a.data / "pairs" / r["key"] / "mask.png").convert("L")) > 0 for r in rows]
@@ -45,4 +47,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for key in ("data", "views", "config", "checkpoint", "output"):
         p.add_argument("--" + key, required=True, type=Path)
+    p.add_argument("--protocol", type=Path, default=DEFAULT_BANK)
     build(p.parse_args())

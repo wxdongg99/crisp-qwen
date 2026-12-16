@@ -2,8 +2,6 @@
 
 import argparse
 import json
-import shutil
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -11,44 +9,34 @@ import numpy as np
 from zju_cls_data import class_metrics as class_metrics
 from zju_cls_data import class_order as class_order
 from zju_cls_data import method_scale, read_rgb, real_data, test_groups
-from zju_common import digest, read, require
-from zju_maskbank import validate_rotation
-from zju_protocol import CLASSES, CONFIGS, NORMAL_POOL, NORMALS_PER_PATTERN, classification_plan
+from zju_common import atomic_json, digest, read, require, staged_dir
+from zju_protocol import CLASSES, CONFIGS, NORMAL_POOL, NORMALS_PER_PATTERN, SIZE, classification_plan
 from zju_protocol import learning_rate as learning_rate
+from zju_sets import GeneratedSet, fabric
 
 __all__ = ["build", "class_order", "class_metrics", "test_groups", "learning_rate", "real_data"]
 
 
-def build(full, pilot, out):
-    m = full / "sets/manifest.json"
-    verified = read(full / "sets/verified.json")
-    require(digest(m) == verified["manifest_sha"], m)
-    bank = read(m)
+def build(full, pilot, out, source=None, template=CONFIGS / "zju_classification.json"):
+    data_set = GeneratedSet(source if source else full / "sets")
+    bank, per, mode = data_set.rows, data_set.per, data_set.mode
+    renders = bank[0]["renders"]
     out.mkdir(parents=True, exist_ok=True)
     protocol_path = out / "protocol.json"
     if not protocol_path.exists():
-        shutil.copyfile(CONFIGS / "zju_classification.json", protocol_path)
+        raw = read(template)
+        if data_set.name:
+            raw.update(
+                methods=[data_set.name, "base"], set_name=data_set.name, set_manifest_sha=data_set.sha
+            )
+        atomic_json(protocol_path, raw)
     protocol = classification_plan(read(protocol_path), len(bank))
-    per = protocol["ids_per_pattern"]
-    renders = bank[0]["renders"]
-    require(
-        renders
-        and verified["conditions"] == len(bank)
-        and verified["total"] == len(bank) * len(renders)
-        and all(r["renders"].keys() == renders.keys() for r in bank),
-        "Incomplete render bank",
-    )
-    mode = validate_rotation(bank, per)
-    expected = [f"{label}_{i:03}" for label in CLASSES for i in range(per)]
-    require([r["key"] for r in bank] == expected, "Class order or IDs changed")
+    if data_set.name:
+        require(protocol.get("set_manifest_sha") == data_set.sha, "Different classifier set")
     rows, test = real_data(pilot)
     exclude = {r["sha"] for r in rows} | {r["rgb_sha256"] for r in read(pilot / "data/manifest.json")}
     dst = out / "inputs"
-    if dst.exists():
-        raise FileExistsError(dst)
-    with tempfile.TemporaryDirectory(dir=out, prefix=".classification-") as temp:
-        stage = Path(temp) / "inputs"
-        stage.mkdir()
+    with staged_dir(dst) as stage:
         np.save(stage / "test.npy", test)
         (stage / "test_rows.json").write_text(json.dumps(rows, indent=2))
         summary = {}
@@ -56,13 +44,13 @@ def build(full, pilot, out):
             clean = method == "base"
             scale = method_scale(method, renders)
             kind = "ori" if clean else "image"
-            data = np.empty((len(bank), 256, 256, 3), dtype="uint8")
+            data = np.empty((len(bank), SIZE, SIZE, 3), dtype="uint8")
             seen = {}
             per_class = {name: set() for name in CLASSES}
             for i, r in enumerate(bank):
                 label = CLASSES[i // per]
                 require((r["label"], r["number"]) == (label, i % per), r["key"])
-                file = full / "sets" / f"cfg-{scale}" / "fabric" / label / kind / f"{i % per}.png"
+                file = fabric(data_set.path, r, scale) / kind / f"{i % per}.png"
                 if clean:
                     sha = r["base_sha"]
                 else:
@@ -86,7 +74,7 @@ def build(full, pilot, out):
             print(method, summary[method], flush=True)
         files = {f.name: digest(f) for f in stage.iterdir()}
         info = dict(
-            bank_sha=digest(m),
+            bank_sha=data_set.sha,
             base_mode=mode,
             protocol_sha=digest(out / "protocol.json"),
             methods=summary,
@@ -94,13 +82,18 @@ def build(full, pilot, out):
             overlapping_rgb=0,
             test={k: len(v) for k, v in test_groups(rows).items()},
         )
+        if source:
+            info["set_dir"] = str(data_set.path.resolve())
         (stage / "manifest.json").write_text(json.dumps(info, indent=2))
-        stage.rename(dst)
     print(info["test"])
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    for key in ("full", "pilot", "out"):
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--full", type=Path)
+    src.add_argument("--set", type=Path, dest="source")
+    for key in ("pilot", "out"):
         ap.add_argument("--" + key, type=Path, required=True)
+    ap.add_argument("--protocol", dest="template", type=Path, default=CONFIGS / "zju_classification.json")
     build(**vars(ap.parse_args()))

@@ -3,15 +3,14 @@
 import argparse
 import json
 import shutil
-import tempfile
 from pathlib import Path
 
-from PIL import Image
-
-from zju_common import digest, read, require
+from zju_common import atomic_json, digest, read, require, staged_dir
 from zju_maskbank import validate_rotation, validate_source
-from zju_pairs import CLASSES, fingerprint
+from zju_pairs import CLASSES
 from zju_protocol import DEFAULT_BANK, bank_plan
+from zju_run import verified_records
+from zju_sets import publish_image
 
 
 def partition(rows, preview, plan=None):
@@ -54,35 +53,28 @@ def inspect_bank(root, source, adapter, prepare=False, protocol=DEFAULT_BANK):
     anchor = plan["scales"][0]
     cfg = read(adapter.parent / "config.json")
     ck = read(adapter / "validation.json")
-    require(
-        cfg["optimizer"] == "AdamW"
-        and cfg["objective"] == "global"
-        and ck["step"] == plan["generator_step"],
-        adapter,
-    )
     weight = digest(adapter / "pytorch_lora_weights.safetensors")
     require(weight == ck["adapter_sha"], adapter)
-    # Pin the reference preview to this exact mask/base manifest. This also
-    # supports a new pool without requiring an unrelated multi-model gallery.
-    if (source / "audit.json").exists():
-        recorded = read(source / "audit.json")["weights"].get("adam_2k")
-        require(recorded is None or recorded == weight, "Different gallery adapter")
-    prior = read(source / "adam_2k_sweep/launch.json")
-    require(
-        prior["weight_sha"] == weight
-        and anchor in prior["scales"]
-        and prior["steps"] == plan["render_steps"]
-        and prior["negative"] == "",
-        "Mismatched Anchor CFG reference",
-    )
     data = source / "data"
     rows = read(data / "manifest.json")
     preview = read(data / "preview.json")
-    require(
-        prior["input_sha"] == digest(data / "preview.json")
-        and prior["keys"] == [r["key"] for r in preview],
-        "Anchor CFG reference uses different input conditions",
-    )
+    ref = plan.get("reference")
+    if ref:
+        require(all(cfg[k] == v for k, v in ref.get("training", {}).items()), "Wrong reference training")
+        require(ck["step"] == plan["generator_step"], "Wrong reference step")
+        prior = read(source / ref["folder"] / "launch.json")
+        require(
+            prior["weight_sha"] == weight
+            and anchor in prior["scales"]
+            and prior["steps"] == plan["render_steps"]
+            and prior["negative"] == ""
+            and prior["input_sha"] == digest(data / "preview.json")
+            and prior["keys"] == [r["key"] for r in preview],
+            "Different reference inputs",
+        )
+        if ref.get("tag") and (source / "audit.json").exists():
+            recorded = read(source / "audit.json")["weights"].get(ref["tag"])
+            require(recorded is None or recorded == weight, "Different reference weights")
     parts = partition(rows, preview, plan)
     if prepare:
         validate_source(data, rows, plan["ids_per_pattern"])
@@ -131,20 +123,14 @@ def verify_parts(root, source, adapter, only_probe=False):
         require(spec["batch"] == plan["render_batch"] and spec["keys"] == [r["key"] for r in group], d)
         require(spec["model"] == read(adapter.parent / "config.json")["model"], d)
         index = {r["key"]: r for r in group}
-        need = {(key, s) for key in index for s in scales}
-        for line in (d / "records.jsonl").read_text().splitlines():
-            rec = json.loads(line)
-            key = rec["key"]
-            row = index[key]
-            validate_record(row, rec, plan)
-            s = int(rec["scale"])
-            need.remove((key, s))
-            f = d / f"cfg-{s}" / (key + ".png")
-            require(key not in dataset[s] and digest(f) == rec["sha256"], f)
-            if name.startswith("probe") and s == scales[0]:
-                require(digest(source / f"adam_2k_sweep/cfg-{s}" / f.name) == rec["sha256"], f)
+        for rec, f in verified_records(d, spec, index):
+            key, s = rec["key"], int(rec["scale"])
+            require(key not in dataset[s], f)
+            if plan.get("reference") and name.startswith("probe") and s == scales[0]:
+                require(
+                    digest(source / plan["reference"]["folder"] / f"cfg-{s}" / f.name) == rec["sha256"], f
+                )
             dataset[s][key] = (f, rec["sha256"])
-        require(not need, f"Incomplete {name}: missing {len(need)} image(s)")
     return dataset, rows
 
 
@@ -157,8 +143,7 @@ def assemble(root, source, adapter):
     plan = bank_plan(root / "protocol.json")
     scales = plan["scales"]
     validate_source(source / "data", rows, plan["ids_per_pattern"])
-    with tempfile.TemporaryDirectory(dir=root, prefix=".verifying-") as tmp:
-        staging = Path(tmp) / "sets"
+    with staged_dir(dest) as staging:
         index = []
         for row in rows:
             key = row["key"]
@@ -169,19 +154,13 @@ def assemble(root, source, adapter):
             for s in scales:
                 f, expected = generated[s][key]
                 d = staging / f"cfg-{s}" / parent
-                for part, item in [
-                    ("image", f),
-                    ("mask", paths / "mask.png"),
-                    ("ori", paths / "base.png"),
-                ]:
+                record["renders"][str(s)] = publish_image(f, d / "image" / name)
+                require(record["renders"][str(s)]["file_sha"] == expected, f)
+                for part, item in [("mask", paths / "mask.png"), ("ori", paths / "base.png")]:
                     out = d / part / name
-                    out.parent.mkdir(parents=True, exist_ok=True)
+                    out.parent.mkdir(exist_ok=True)
                     shutil.copyfile(item, out)
-                    require(digest(out) == (expected if part == "image" else digest(item)), out)
-                with Image.open(d / "image" / name) as image:
-                    require(image.mode in ("RGB", "RGBA") and image.size == (256, 256), f)
-                    image.load()
-                    record["renders"][str(s)] = dict(file_sha=expected, rgb_sha=fingerprint(image))
+                    require(digest(out) == digest(item), out)
             index.append(record)
         manifest = staging / "manifest.json"
         manifest.write_text(json.dumps(index, indent=2))
@@ -193,12 +172,11 @@ def assemble(root, source, adapter):
             base_mode=validate_rotation(rows, plan["ids_per_pattern"]),
             manifest_sha=digest(manifest),
             protocol_sha=digest(root / "protocol.json"),
-            preview_matches=len(CLASSES) * plan["preview_per_pattern"],
+            preview_matches=len(CLASSES) * plan["preview_per_pattern"] if plan.get("reference") else 0,
             preview_scale=scales[0],
             unique_outputs={s: len({r["renders"][str(s)]["rgb_sha"] for r in index}) for s in scales},
         )
-        (staging / "verified.json").write_text(json.dumps(summary, indent=2))
-        staging.rename(dest)
+        atomic_json(staging / "verified.json", summary)
         print(summary, flush=True)
 
 

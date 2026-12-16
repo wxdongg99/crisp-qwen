@@ -8,10 +8,10 @@ import numpy as np
 import torch
 from diffusers import QwenImage21Pipeline
 from PIL import Image
-from safetensors.torch import save_file
 
-from zju_common import digest
+from zju_common import digest, save_features
 from zju_pairs import mark
+from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS
 
 
 @torch.no_grad()
@@ -27,8 +27,8 @@ def build(args):
     p = QwenImage21Pipeline.from_pretrained(args.model, transformer=None, torch_dtype=torch.bfloat16)
     p.text_encoder.to("cuda:1").eval()
     p.vae.to("cuda:0").eval()
-    mean = torch.tensor(p.vae.config.latents_mean, device="cuda:0").view(1, 64, 1, 1, 1)
-    inv = 1 / torch.tensor(p.vae.config.latents_std, device="cuda:0").view(1, 64, 1, 1, 1)
+    mean = torch.tensor(p.vae.config.latents_mean, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
+    inv = 1 / torch.tensor(p.vae.config.latents_std, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
     data = np.load(src / "views.npz")
     x, mask = data["target"], data["mask"]
     coverage = torch.from_numpy(data["coverage"])
@@ -51,7 +51,7 @@ def build(args):
         )
         d = p.vae.encode(tensor).latent_dist
         z = d.sample() if sample else d.mode()
-        return p._pack_latents(((z - mean) * inv).bfloat16(), len(ims), 64, 16, 16).cpu()
+        return p._pack_latents(((z - mean) * inv).bfloat16(), len(ims), LATENT_CHANNELS, GRID, GRID).cpu()
 
     for j in range(0, len(rows), 4):
         imgs = [Image.fromarray(im) for im in x[j : j + 4]]
@@ -60,7 +60,7 @@ def build(args):
         refs.append(encode(guides, False))
         for r, guide in zip(rows[j : j + 4], guides):
             e, a, b = p.encode_prompt(r["caption"], image=[guide], device="cuda:1")
-            if a is not None or int(b.sum()) != 64:
+            if a is not None or int(b.sum()) != GUIDE_SLOTS:
                 raise ValueError("Unexpected prompt padding or condition size")
             if pad is None:
                 pad = b.cpu()
@@ -74,18 +74,9 @@ def build(args):
         condition=torch.cat(refs),
         prompt=torch.cat(prompts),
         mask=coverage,
-        img_mask=torch.cat([pad, pad.new_ones((1, 64))], 1),
+        img_mask=torch.cat([pad, pad.new_ones((1, GUIDE_SLOTS))], 1),
     )
-    for k, v in bank.items():
-        print(k, v.shape, v.dtype, flush=True)
-        assert v.isfinite().all()
-    tmp = args.output.with_suffix(".partial")
-    save_file(
-        {k: v.contiguous() for k, v in bank.items()},
-        str(tmp),
-        metadata={"views_sha": digest(src / "views.json"), "model": str(args.model)},
-    )
-    tmp.rename(args.output)
+    save_features(args.output, bank, dict(views_sha=digest(src / "views.json"), model=str(args.model)))
     print("cache", digest(args.output))
 
 

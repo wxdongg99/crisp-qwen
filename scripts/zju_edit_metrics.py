@@ -5,11 +5,13 @@ from PIL import Image
 from scipy.ndimage import maximum_filter
 from sklearn.metrics import average_precision_score
 
+from zju_protocol import SIZE
+
 
 def pixels(p):
     with Image.open(p) as im:
         rgba = np.asarray(im.convert("RGBA")).astype("float32")
-    assert rgba.shape == (256, 256, 4)
+    assert rgba.shape == (SIZE, SIZE, 4)
     return rgba[:, :, :3], rgba[:, :, 3]
 
 

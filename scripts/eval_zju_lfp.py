@@ -20,13 +20,23 @@ import numpy as np
 import torch
 from PIL import Image
 
-from score_zju_edits import score
+from legacy.score_zju_edits import score
+from legacy.zju_localization_probe import run
+from zju_common import atomic_json
 from zju_common import digest as sha
 from zju_common import pixel_ap, read
 from zju_lfp import FLOW
 from zju_loc_data import test_data, training_data
-from zju_localization_probe import run
-from zju_protocol import HOLDOUT, PILOT_RENDER_STEPS, RENDER_SEEDS, TRAIN, VALIDATION, detector_plan
+from zju_protocol import (
+    GUIDE_SLOTS,
+    HOLDOUT,
+    PILOT_RENDER_STEPS,
+    RENDER_SEEDS,
+    SIZE,
+    TRAIN,
+    VALIDATION,
+    detector_plan,
+)
 
 
 def check_render(dest, data, weights, expected):
@@ -52,7 +62,7 @@ def check_render(dest, data, weights, expected):
             assert (z["actual_seed"], z["steps"], z["slots"], z["mode"]) == (
                 seed * 1000 + i,
                 PILOT_RENDER_STEPS,
-                64,
+                GUIDE_SLOTS,
                 "lora",
             )
             assert sha(dest / "lora" / str(seed) / (key + ".png")) == z["sha256"]
@@ -99,7 +109,7 @@ def prepare(folder, pilot, identity):
         shutil.copytree(pilot / "probe" / item, probe / item)
     for name in ("manifest.json", "test_normal.json", "protocol.json"):
         shutil.copyfile(pilot / "probe" / name, probe / name)
-    (stage / "source.json").write_text(json.dumps(identity, indent=2))
+    atomic_json(stage / "source.json", identity)
     stage.rename(folder)
 
 
@@ -121,7 +131,7 @@ def verify_detector(folder, pilot, seed, gt):
         for k in ("base_sha", "label_sha", "key", "render_seed"):
             assert a[k] == b[k]
     scores = np.load(here / "scores.npy", allow_pickle=False)
-    assert gt.shape == scores.shape == (2 * HOLDOUT, 256, 256)
+    assert gt.shape == scores.shape == (2 * HOLDOUT, SIZE, SIZE)
     metrics = result["metrics"]
     ap = pixel_ap(gt, scores)
     assert abs(ap - metrics["ap_p"]) < 1e-10

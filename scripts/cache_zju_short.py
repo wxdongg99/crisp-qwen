@@ -8,11 +8,11 @@ import numpy as np
 import torch
 from PIL import Image
 from safetensors import safe_open
-from safetensors.torch import save_file
 
-from zju_common import digest
+from zju_common import digest, save_features
 from zju_lfp import validate_views
 from zju_pairs import mark
+from zju_protocol import GUIDE_SLOTS
 from zju_tail import PROMPT
 
 
@@ -69,22 +69,18 @@ def build(a):
         if i == 0:
             pad = slots.cpu()
             bank["text_positions"] = text_positions(pipe, guide, PROMPT, pad)
-            bank["img_mask"] = torch.cat([pad, pad.new_ones((1, 64))], 1)
-        if attn is not None or int(slots.sum()) != 64 or not torch.equal(pad, slots.cpu()):
+            bank["img_mask"] = torch.cat([pad, pad.new_ones((1, GUIDE_SLOTS))], 1)
+        if attn is not None or int(slots.sum()) != GUIDE_SLOTS or not torch.equal(pad, slots.cpu()):
             raise ValueError("Incompatible prompt slots")
         embeddings.append(e.cpu())
         if i % 100 == 0:
             print("encoded", i + 1, "/", len(x), flush=True)
     bank["prompt"] = torch.cat(embeddings)
-    if not all(v.isfinite().all() for v in bank.values()):
-        raise ValueError("Non-finite features")
     train = [r["split"] == "train" for r in cfg["rows"]]
     tokens = bank["prompt"][train][:, bank["text_positions"][0]].float()
     rms = tokens.square().mean(-1).sqrt()
     meta = dict(views_sha=digest(views), model=a.model, prompt=PROMPT, source_sha=digest(old))
-    tmp = a.output.with_suffix(".partial")
-    save_file({k: v.contiguous() for k, v in bank.items()}, str(tmp), metadata=meta)
-    tmp.rename(a.output)
+    save_features(a.output, bank, meta)
     print(
         "cache",
         digest(a.output),

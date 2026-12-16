@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from zju_protocol import CLASSES as CLASSES
-from zju_protocol import REAL_IDS, SPLITS
+from zju_protocol import IMAGE_SIZE, REAL_IDS, SPLITS
 
 GUIDE = (255, 0, 255)
 
@@ -90,7 +90,7 @@ def export(small, raw, dest):
             tgt = Image.open(f).convert("RGB")
             maskfile = small / "fabric/ground_truth" / label / (f.stem + ".png")
             mask = np.asarray(Image.open(maskfile).convert("L")) > 0
-            if tgt.size != (256, 256) or mask.shape != (256, 256) or not mask.any() or mask.all():
+            if tgt.size != IMAGE_SIZE or mask.shape != IMAGE_SIZE or not mask.any() or mask.all():
                 raise ValueError(f"Invalid pair {key}")
             digest = fingerprint(tgt)
             if digest in seen:
@@ -124,7 +124,7 @@ def export(small, raw, dest):
                 base = (
                     Image.open(raw / f"Images/{identifier}.jpg")
                     .convert("RGB")
-                    .resize((256, 256), Image.Resampling.BICUBIC)
+                    .resize(IMAGE_SIZE, Image.Resampling.BICUBIC)
                 )
                 row.update(base_id=identifier, base_sha256=fingerprint(base))
                 if row["base_sha256"] in seen:

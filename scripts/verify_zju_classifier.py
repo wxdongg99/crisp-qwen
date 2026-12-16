@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import json
 import math
 from pathlib import Path
 from statistics import mean, stdev
@@ -14,9 +13,10 @@ from torchvision.models import resnet34
 
 from zju_cls_data import class_order, method_scale, real_data, test_batches, test_groups
 from zju_cls_engine import check_input, init_model, layout, model_hash, normalized, pretrained
-from zju_common import deterministic, digest, read, require
+from zju_common import atomic_json, deterministic, digest, read, require
 from zju_common import write_csv as write
-from zju_protocol import HOLDOUT, VALIDATION, classifier_run, learning_rate
+from zju_protocol import HOLDOUT, SIZE, VALIDATION, classifier_run, learning_rate
+from zju_sets import GeneratedSet
 
 
 def paired_keys(root, plan):
@@ -41,7 +41,11 @@ def validate(root, pilot):
     plan = classifier_run(root)
     per = plan["ids_per_pattern"]
     info = read(root / "inputs/manifest.json")
-    require(info["bank_sha"] == digest(root.parent / "sets/manifest.json"), "Changed source image index")
+    data_set = GeneratedSet(info.get("set_dir", root.parent / "sets"))
+    require(
+        info["bank_sha"] == data_set.sha and len(data_set.rows) == plan["input_rows"],
+        "Changed source image index",
+    )
     for name in info["files"]:
         check_input(root, name)
     rows, test = real_data(pilot)
@@ -53,8 +57,8 @@ def validate(root, pilot):
     colors = {r["sha"] for r in rows}
     for method in plan["methods"]:
         data = np.load(root / "inputs" / (method + ".npy"), mmap_mode="r", allow_pickle=False)
-        require(data.shape == (plan["input_rows"], 256, 256, 3), "Incorrect training bank")
-        for i, r in enumerate(read(root.parent / "sets/manifest.json")):
+        require(data.shape == (plan["input_rows"], SIZE, SIZE, 3), "Incorrect training bank")
+        for i, r in enumerate(data_set.rows):
             key = (
                 r["base_sha"]
                 if method == "base"
@@ -287,7 +291,7 @@ def aggregate(root, pilot, also_cpu):
         protocol_sha256=digest(root / "protocol.json"),
         source_manifest_sha256=digest(root / "inputs/manifest.json"),
     )
-    (root / "verified.json").write_text(json.dumps(proof, indent=2))
+    atomic_json(root / "verified.json", proof)
     print(proof)
 
 

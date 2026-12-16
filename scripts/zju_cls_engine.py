@@ -10,7 +10,7 @@ from torchvision.models import resnet34
 
 from zju_cls_data import class_order, test_batches
 from zju_common import digest, read, require
-from zju_protocol import CLASSES, classification_plan, learning_rate
+from zju_protocol import CLASSES, SIZE, classification_plan, learning_rate
 
 
 def check_input(root, name):
@@ -23,7 +23,9 @@ def check_input(root, name):
 
 
 def normalized(images):
-    require(images.dtype == np.uint8 and images.shape[1:] == (256, 256, 3), "Unexpected image dimensions")
+    require(
+        images.dtype == np.uint8 and images.shape[1:] == (SIZE, SIZE, 3), "Unexpected image dimensions"
+    )
     # Match ToTensor on RGB byte images. Keep NHWC until a batch has been gathered.
     return torch.from_numpy(images).cuda().float().div_(255.0)
 

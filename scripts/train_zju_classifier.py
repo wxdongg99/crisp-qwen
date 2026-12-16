@@ -1,9 +1,7 @@
 """Fixed-final multi-seed pattern classification. Each worker requires one visible GPU."""
 
 import argparse
-import fcntl
 import gc
-import json
 import math
 import time
 from pathlib import Path
@@ -13,8 +11,9 @@ import torch
 
 from zju_cls_data import class_metrics, test_groups
 from zju_cls_engine import Classifier, check_input, model_hash, normalized, predict, pretrained
-from zju_common import atomic_save, deterministic, digest, read, require
-from zju_protocol import CLASSES, classifier_run, learning_rate
+from zju_common import atomic_json, atomic_save, deterministic, digest, read, require, run_queue
+from zju_protocol import CLASSES, SIZE, classifier_run, learning_rate
+from zju_run import identify
 
 
 def evaluate(scores, rows):
@@ -38,7 +37,7 @@ def train(root, weights, seed, method, use_graph):
     dest.mkdir(parents=True, exist_ok=True)
     data = check_input(root, method + ".npy")
     images = normalized(np.load(data, allow_pickle=False))
-    require(images.shape == (plan["input_rows"], 256, 256, 3), method)
+    require(images.shape == (plan["input_rows"], SIZE, SIZE, 3), method)
     cl = Classifier(images, plan, weights, seed, use_graph)
     if (root / "legacy_check.json").exists():
         require(
@@ -55,6 +54,7 @@ def train(root, weights, seed, method, use_graph):
         torch_version=str(torch.__version__),
         deterministic=True,
     )
+    identify(dest, "classification", signature)
     last = dest / "last.pt"
     history = []
     if last.exists():
@@ -154,9 +154,7 @@ def train(root, weights, seed, method, use_graph):
         logits_sha=digest(dest / "logits.npy"),
         peak_mib=torch.cuda.max_memory_allocated() / 2**20,
     )
-    tmp = dest / "result.tmp"
-    tmp.write_text(json.dumps(receipt, indent=2))
-    tmp.replace(dest / "result.json")
+    atomic_json(dest / "result.json", receipt)
     print(
         "DONE", method, seed, {name: results[name]["correct"] for name in test_groups(rows)}, flush=True
     )
@@ -178,34 +176,28 @@ def main():
     for j, seed in enumerate(cfg["seeds"]):
         shift = j % len(methods)
         queue.extend((m, seed) for m in methods[shift:] + methods[:shift])
-    primary = queue[a.worker :: 2]
-    spare = queue[1 - a.worker :: 2]
-    locks = a.root / "locks"
-    locks.mkdir(exist_ok=True)
-    for method, seed in primary + spare:
-        with (locks / f"{method}-{seed}").open("a") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                continue
-            done = a.root / "runs" / method / str(seed) / "result.json"
-            if done.exists():
-                z = read(done)
-                require(
-                    z["protocol"] == digest(a.root / "protocol.json")
-                    and z["input_manifest"] == digest(a.root / "inputs/manifest.json")
-                    and z["logits_sha"] == digest(done.parent / "logits.npy")
-                    and z["final_sha"] == digest(done.parent / "final.pt"),
-                    done,
-                )
-                continue
-            stream = torch.cuda.Stream()
-            with torch.cuda.stream(stream):
-                torch.cuda.reset_peak_memory_stats()
-                train(a.root, weights, seed, method, not a.eager)
-            stream.synchronize()
-            gc.collect()
-            torch.cuda.empty_cache()
+
+    def worker(method, seed):
+        done = a.root / "runs" / method / str(seed) / "result.json"
+        if done.exists():
+            z = read(done)
+            require(
+                z["protocol"] == digest(a.root / "protocol.json")
+                and z["input_manifest"] == digest(a.root / "inputs/manifest.json")
+                and z["logits_sha"] == digest(done.parent / "logits.npy")
+                and z["final_sha"] == digest(done.parent / "final.pt"),
+                done,
+            )
+            return
+        stream = torch.cuda.Stream()
+        with torch.cuda.stream(stream):
+            torch.cuda.reset_peak_memory_stats()
+            train(a.root, weights, seed, method, not a.eager)
+        stream.synchronize()
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    run_queue(queue, a.worker, a.root / "locks", lambda m, s: f"{m}-{s}", worker)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 """Audit matched render receipts and publish a self-contained local CFG gallery."""
 
 import argparse
-import csv
 import hashlib
 import json
 from pathlib import Path
@@ -9,13 +8,15 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from zju_common import data_url
+from zju_common import atomic_json, atomic_text, data_url
 from zju_common import digest as sha
 from zju_common import read as load
+from zju_common import write_csv
 from zju_edit_metrics import diagnostics, pixels
 from zju_maskbank import normal_owners, validate_rotation
 from zju_pairs import fingerprint, mark
 from zju_protocol import bank_plan
+from zju_run import verified_records
 
 
 def verify_inputs(root, masks, small, raw):
@@ -153,20 +154,10 @@ def publish(a):
         if tag in audit["weights"]:
             assert audit["weights"][tag] == spec["weight_sha"]
         audit["weights"][tag] = spec["weight_sha"]
-        remaining = {(key, s) for key in cases for s in scales}
-        for line in (d / "records.jsonl").read_text().splitlines():
-            r = json.loads(line)
-            k = r["key"]
-            s = r["scale"]
-            remaining.remove((k, s))
-            assert r["calls"] == [plan["render_steps"]] * (1 if s == 1 else 2)
-            audit["forward_calls"][str(s)] = r["calls"]
-            assert all(r[x] == master[k][x] for x in ("mask_sha", "guide_sha", "seed"))
-            path = d / f"cfg-{s:g}" / (k + ".png")
-            assert sha(path) == r["sha256"]
-            add(tag, s, k, path)
-        if remaining:
-            raise ValueError(f"Missing {len(remaining)} renders for {tag}")
+        for record, path in verified_records(d, spec, master):
+            scale = record["scale"]
+            audit["forward_calls"][str(scale)] = record["calls"]
+            add(tag, scale, record["key"], path)
     audit.update(preview_cases=len(cases), normal_bases=len(covered), renders=len(stats))
     summary = []
     for method in dict.fromkeys(r["method"] for r in stats):
@@ -186,10 +177,7 @@ def publish(a):
                 )
             )
     for name, rows in [("measures", stats), ("summary", summary)]:
-        with (root / f"{name}.csv").open("w") as f:
-            writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-            writer.writeheader()
-            writer.writerows(rows)
+        write_csv(root / f"{name}.csv", rows)
     payload = dict(
         baseMode=audit["base_mode"],
         cases=list(cases.values()),
@@ -201,10 +189,8 @@ def publish(a):
     page = template.replace(
         "/*EVIDENCE*/null", json.dumps(payload, separators=(",", ":")).replace("<", "\\u003c")
     )
-    tmp = root / "gallery.partial"
-    tmp.write_text(page)
-    tmp.replace(root / "GALLERY.html")
-    (root / "audit.json").write_text(json.dumps(audit, indent=2))
+    atomic_text(root / "GALLERY.html", page)
+    atomic_json(root / "audit.json", audit)
     print(audit["renders"], "renders checked")
 
 

@@ -11,7 +11,7 @@ from statistics import mean
 from zju_common import digest, read
 from zju_common import write_csv as write_rows
 from zju_lfp import FLOW, snapshot_steps
-from zju_protocol import TRAIN, VALIDATION
+from zju_protocol import LATENT_CHANNELS, TARGET_TOKENS, TRAIN, VALIDATION
 
 FIELDS = ("objective", "global", "foreground", "background")
 SCHEDULE = (0, *snapshot_steps(FLOW["steps"]))
@@ -167,7 +167,7 @@ def replay(a):
                             for z, t in enumerate(cfg["validation_indices"]):
                                 seed = base + repeat * 1000 + j * 4 + z
                                 noise = torch.randn(
-                                    (1, 64, 256),
+                                    (1, LATENT_CHANNELS, TARGET_TOKENS),
                                     device="cuda",
                                     dtype=torch.bfloat16,
                                     generator=gen.manual_seed(seed),

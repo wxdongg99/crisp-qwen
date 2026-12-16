@@ -1,24 +1,14 @@
-"""Same-image, same-noise CFG sweep for Qwen-Image-2.1, using zju_maskbank.py inputs."""
+"""Global guidance on an image bank, optionally using LoRA or fabric tokens."""
 
 import argparse
-import gc
-import json
-import time
-from collections import Counter
 from pathlib import Path
 
-import torch
-
-from zju_common import digest, guidance_kwargs
-from zju_edit import BatchEdit, batches, guide, stack
+from zju_common import digest, guidance_kwargs, read
+from zju_edit import batches
 from zju_protocol import bank_plan
+from zju_render import Batch, render
 
 
-def path_for(dest, cfg, key):
-    return dest / f"cfg-{cfg:g}" / (key + ".png")
-
-
-@torch.no_grad()
 def run(a):
     if getattr(a, "protocol", None):
         plan = bank_plan(a.protocol)
@@ -30,7 +20,7 @@ def run(a):
     for s in a.scales:
         guidance_kwargs(s, a.negative)
     spec = a.data / ("manifest.json" if a.full else "preview.json")
-    all_rows = json.loads(spec.read_text())
+    all_rows = read(spec)
     policies = {r.get("base_mode", "matched") for r in all_rows}
     if len(policies) != 1 or not policies.issubset({"mixed", "matched"}):
         raise ValueError("Mixed or unknown base policies in input manifest")
@@ -42,7 +32,7 @@ def run(a):
         rows = rows[: a.limit]
     if not rows or len({r["key"] for r in rows}) != len(rows):
         raise ValueError("Unexpected sample IDs")
-    weight = a.adapter / "pytorch_lora_weights.safetensors"
+    weight = a.tokens or a.adapter / "pytorch_lora_weights.safetensors"
     info = dict(
         model=a.model,
         adapter=str(a.adapter),
@@ -56,142 +46,44 @@ def run(a):
         shards=a.shards,
         keys=[r["key"] for r in rows],
     )
-    train_config = a.adapter.parent / "config.json"
-    caption = json.loads(train_config.read_text()).get("prompt") if train_config.is_file() else None
+    train_config = weight.parent.parent / "config.json"
+    caption = read(train_config).get("prompt") if not a.tokens and train_config.is_file() else None
     if caption:
         info["prompt"] = caption
-    receipt = a.dest / "launch.json"
-    ledger = a.dest / "records.jsonl"
-    done = set()
-    if a.dest.exists():
-        if not a.resume or not receipt.is_file() or json.loads(receipt.read_text()) != info:
-            raise ValueError("Use a new output directory or resume the exact same settings")
-        if ledger.exists():
-            for record in map(json.loads, ledger.read_text().splitlines()):
-                k = record["key"]
-                scale = record["scale"]
-                slot = (k, scale)
-                if (
-                    slot in done
-                    or k not in info["keys"]
-                    or scale not in a.scales
-                    or digest(path_for(a.dest, scale, k)) != record["sha256"]
-                ):
-                    raise ValueError(f"Invalid prior output {slot}")
-                done.add(slot)
-    else:
-        a.dest.mkdir(parents=True)
-        receipt.write_text(json.dumps(info, indent=2))
-    todo = [
-        part
-        for part in batches(rows, a.batch)
-        if any((r["key"], s) not in done for r in part for s in a.scales)
-    ]
-    if not todo:
-        print("Already completed")
-        return
-    pipe = BatchEdit.from_pretrained(a.model, torch_dtype=torch.bfloat16)
-    pipe.set_progress_bar_config(disable=True)
-    pipe.text_encoder.cuda().eval()
-    cache = {}
-    for r in (r for cells in todo for r in cells):
-        x = guide(a.data, r)
-        prompts = [caption or r["caption"]] + ([a.negative] if max(a.scales) > 1 else [])
-        for branch, text in enumerate(prompts):
-            e, mask, pad = pipe.encode_prompt(prompt=text, image=[x], device="cuda:0")
-            if mask is not None or int(pad.sum()) != 64:
-                raise ValueError("Unexpected guide layout")
-            cache[r["key"], branch] = (e.cpu(), None, pad.cpu())
-    print("encoded", len(cache), "condition and prompt pairs", flush=True)
-    pipe.text_encoder.to("cpu")
-    pipe.text_encoder = None
-    gc.collect()
-    torch.cuda.empty_cache()
-    pipe.transformer.cuda().eval()
-    pipe.vae.cuda().eval()
-    pipe.load_lora_weights(str(a.adapter))
-    pipe.transformer.eval()
-    assert len(pipe.get_active_adapters()) == 1
-    print("adapter", pipe.get_active_adapters(), info["weight_sha"][:12], flush=True)
-    counts = Counter()
+    if a.tokens:
+        info.update(tokens=str(a.tokens), adapter=None)
 
-    def count_calls(module, inputs, kwargs):
-        counts[id(kwargs["kv_cache"])] += 1
+    def captions(row):
+        return [caption or row["caption"]] + ([a.negative] if max(a.scales) > 1 else [])
 
-    handle = pipe.transformer.register_forward_pre_hook(count_calls, with_kwargs=True)
-    for chunk in todo:
-        pipe.layouts = {}
-        pipe.guides = [guide(a.data, r) for r in chunk]
-        prompt = stack(pipe, [cache[r["key"], 0] for r in chunk])
-        negative = stack(pipe, [cache[r["key"], 1] for r in chunk]) if max(a.scales) > 1 else None
-        for scale in a.scales:
-            if all((r["key"], scale) in done for r in chunk):
-                continue
-            counts.clear()
-            start = time.monotonic()
-            result = pipe(
-                image=pipe.guides[0],
-                prompt_embeds=prompt,
-                negative_prompt_embeds=negative if scale > 1 else None,
-                true_cfg_scale=scale,
-                generator=[torch.Generator("cuda").manual_seed(r["seed"]) for r in chunk],
-                width=256,
-                height=256,
-                output_resolution=256,
-                num_inference_steps=a.steps,
-                use_kv_cache=True,
-            ).images
-            expected = [a.steps] * (2 if scale > 1 else 1)
-            if (
-                len(result) != len(chunk)
-                or list(counts.values()) != expected
-                or pipe.num_timesteps != a.steps
-            ):
-                raise ValueError(f"Unexpected forward counts {counts} for scale {scale}")
-            for r, out in zip(chunk, result):
-                key = r["key"]
-                if (key, scale) in done:
-                    continue
-                path = path_for(a.dest, scale, key)
-                path.parent.mkdir(exist_ok=True)
-                if path.exists() or out.size != (256, 256):
-                    raise ValueError(path)
-                out.save(path)
-                row = dict(
-                    key=key,
-                    scale=scale,
-                    seed=r["seed"],
-                    guide_sha=r["guide_sha"],
-                    sha256=digest(path),
-                    mask_sha=r["mask_sha"],
-                    calls=list(counts.values()),
-                )
-                with ledger.open("a") as f:
-                    print(json.dumps(row), file=f)
-                done.add((key, scale))
-            print(
-                "rendered",
-                len(done),
-                "/",
-                len(rows) * len(a.scales),
-                chunk[0]["key"],
-                scale,
-                "forward",
-                list(counts.values()),
-                round(time.monotonic() - start, 2),
-                "s",
-                flush=True,
-            )
-        del prompt, negative
-    handle.remove()
-    assert len(done) == len(rows) * len(a.scales)
-    print("completed", len(done), "peak MiB", torch.cuda.max_memory_allocated() / 2**20, flush=True)
+    def jobs():
+        for chunk in batches(rows, a.batch):
+            settings = []
+            for scale in a.scales:
+                records = [
+                    dict(
+                        key=r["key"],
+                        scale=scale,
+                        seed=r["seed"],
+                        guide_sha=r["guide_sha"],
+                        mask_sha=r["mask_sha"],
+                        calls=[a.steps] * (2 if scale > 1 else 1),
+                    )
+                    for r in chunk
+                ]
+                settings.append((scale, records))
+            yield Batch("tokens" if a.tokens else "lora", chunk, settings)
+
+    render(a, info, jobs(), a.model, captions)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", default="models/Qwen-Image-2.1")
-    for opt in ("data", "dest", "adapter"):
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--adapter", type=Path)
+    source.add_argument("--tokens", type=Path)
+    for opt in ("data", "dest"):
         p.add_argument("--" + opt, type=Path, required=True)
     p.add_argument("--protocol", type=Path, help="Use the frozen full-bank render settings")
     p.add_argument("--steps", type=int, default=bank_plan()["render_steps"])

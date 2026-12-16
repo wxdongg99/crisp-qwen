@@ -5,6 +5,7 @@ from diffusers import QwenImage21Pipeline
 from PIL import Image
 
 from zju_pairs import fingerprint
+from zju_protocol import IMAGE_SIZE, SIZE
 
 
 class BatchEdit(QwenImage21Pipeline):
@@ -13,15 +14,17 @@ class BatchEdit(QwenImage21Pipeline):
     def encode_prompt(self, *args, **kwargs):
         embeds = kwargs.get("prompt_embeds")
         if embeds is not None:
-            kwargs["image_pad_mask"] = self.layouts[id(embeds)]
+            kwargs["image_pad_mask"] = self.layouts[embeds]
         return super().encode_prompt(*args, **kwargs)
 
     def prepare_latents(self, images, batch_size, *args, **kwargs):
         # The public img2img call otherwise repeats guide zero for every prompt.
-        if len(images) != 1 or batch_size != len(self.guides) or self.guides[0].size != (256, 256):
+        if len(images) == len(self.guides) == 1 and self.guides[0].size == IMAGE_SIZE and batch_size > 1:
+            return super().prepare_latents(images, batch_size, *args, **kwargs)
+        if len(images) != 1 or batch_size != len(self.guides) or self.guides[0].size != IMAGE_SIZE:
             raise ValueError("Expected one 256px condition per sample")
         tensors = [images[0]] + [
-            self.image_processor.preprocess(x, width=256, height=256).unsqueeze(2)
+            self.image_processor.preprocess(x, width=SIZE, height=SIZE).unsqueeze(2)
             for x in self.guides[1:]
         ]
         return super().prepare_latents([torch.cat(tensors)], batch_size, *args, **kwargs)
@@ -29,7 +32,7 @@ class BatchEdit(QwenImage21Pipeline):
 
 def guide(data, row):
     x = Image.open(data / "pairs" / row["key"] / "guide.png").convert("RGBA")
-    if x.size != (256, 256) or fingerprint(x) != row["guide_sha"]:
+    if x.size != IMAGE_SIZE or fingerprint(x) != row["guide_sha"]:
         raise ValueError(f"Changed condition {row['key']}")
     return x
 
@@ -37,8 +40,8 @@ def guide(data, row):
 def stack(pipe, states):
     if any(a is not None or not torch.equal(mask, states[0][2]) for _, a, mask in states):
         raise ValueError("Cannot share these image token layouts")
-    e = torch.cat([x[0] for x in states]).cuda()
-    pipe.layouts[id(e)] = torch.cat([x[2] for x in states]).cuda()
+    e = torch.cat([x[0] for x in states]).to(pipe._execution_device)
+    pipe.layouts[e] = torch.cat([x[2] for x in states]).to(e.device)
     return e
 
 

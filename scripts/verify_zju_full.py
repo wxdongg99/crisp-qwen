@@ -1,7 +1,6 @@
 """Verify a full CFG study and separate edit diagnostics from real localization AP."""
 
 import argparse
-import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from statistics import mean, stdev
@@ -11,33 +10,19 @@ import torch
 from PIL import Image
 from sklearn.metrics import roc_auc_score
 
-from zju_common import deterministic, digest, hash_bytes, pixel_ap, read, require, write_csv
+from zju_common import atomic_json, deterministic, digest, hash_bytes, pixel_ap, read, require, write_csv
 from zju_edit_metrics import diagnostics, pixels
 from zju_loc_data import check_test, tensor, test_data
-from zju_maskbank import validate_rotation
 from zju_pairs import CLASSES
 from zju_protocol import HOLDOUT, bank_plan, learning_rate, make_schedule
-
-
-def verify_manifest(root, plan):
-    manifest = root / "sets/manifest.json"
-    summary = read(root / "sets/verified.json")
-    require(
-        digest(manifest) == summary["manifest_sha"]
-        and digest(root / "protocol.json") == summary["protocol_sha"],
-        manifest,
-    )
-    rows = read(manifest)
-    validate_rotation(rows, plan["ids_per_pattern"])
-    require(len(rows) == len({r["key"] for r in rows}) == plan["positives"], "Incorrect bank size")
-    return rows
+from zju_sets import GeneratedSet, fabric, setting_name
 
 
 def edit_for_key(job):
     root, m, scales = job
     outputs = []
     for s in scales:
-        d = root / "sets" / f"cfg-{s}" / "fabric" / m["label"]
+        d = fabric(root, m, s)
         name = str(m["number"]) + ".png"
         image = d / "image" / name
         require(digest(image) == m["renders"][str(s)]["file_sha"], image)
@@ -66,11 +51,14 @@ def edit_for_key(job):
 
 def edit_scores(root, workers):
     plan = bank_plan(root / "protocol.json")
-    rows = verify_manifest(root, plan)
+    data_set = GeneratedSet.for_run(root, plan)
+    rows = data_set.rows
     with ProcessPoolExecutor(max_workers=workers) as pool:
         records = [
             rec
-            for batch in pool.map(edit_for_key, ((root, r, plan["scales"]) for r in rows), chunksize=8)
+            for batch in pool.map(
+                edit_for_key, ((data_set.path, r, plan["scales"]) for r in rows), chunksize=8
+            )
             for rec in batch
         ]
     summary = []
@@ -95,8 +83,8 @@ def edit_scores(root, workers):
 
 def localization(root, pilot, replay):
     plan = bank_plan(root / "protocol.json")
-    rows = verify_manifest(root, plan)
-    meta = read(root / "sets/verified.json")
+    data_set = GeneratedSet.for_run(root, plan)
+    rows = data_set.rows
     images, gt, labels = test_data(pilot)
     test_hashes = [hash_bytes(x) for x in images]
     check_test(test_hashes, gt)
@@ -125,7 +113,7 @@ def localization(root, pilot, replay):
         test = tensor(images)
     for s in plan["scales"]:
         for seed in plan["seeds"]:
-            d = root / "localization" / f"cfg-{s}" / str(seed)
+            d = root / "localization" / setting_name(s) / str(seed)
             stats = read(d / "result.json")
             require(stats["deterministic"] and stats["resize_backward"] == "separable_fp32", d)
             require(
@@ -135,8 +123,8 @@ def localization(root, pilot, replay):
             )
             require(stats["test_sha"] == test_hashes and stats["gt_sha"] == hash_bytes(gt), d)
             require(
-                stats["manifest_sha"] == meta["manifest_sha"]
-                and stats["protocol_sha"] == meta["protocol_sha"],
+                stats["manifest_sha"] == data_set.sha
+                and stats["protocol_sha"] == digest(root / "protocol.json"),
                 d,
             )
             require(
@@ -243,7 +231,7 @@ def localization(root, pilot, replay):
         max_ap_delta=max(abs(r["ap_p"] - r["recomputed_ap"]) for r in records),
         max_prediction_delta=max(r["max_replay_error"] for r in records) if replay else None,
     )
-    (root / "verified.json").write_text(json.dumps(result, indent=2))
+    atomic_json(root / "verified.json", result)
     print(result)
 
 

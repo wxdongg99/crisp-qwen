@@ -1,7 +1,6 @@
 """Verify paired ZJU previews, compute raw edit diagnostics and publish an offline gallery."""
 
 import argparse
-import csv
 import hashlib
 import json
 from pathlib import Path
@@ -10,14 +9,16 @@ from statistics import mean
 import numpy as np
 from PIL import Image
 
-from zju_common import data_url
+from zju_common import atomic_text, data_url
 from zju_common import digest as sha
 from zju_common import read as load
+from zju_common import write_csv
 from zju_edit_metrics import diagnostics, pixels
 from zju_maskbank import validate_rotation
 from zju_pairs import fingerprint
 from zju_protocol import CLASSES
 from zju_routes import route_info
+from zju_run import verified_records
 
 
 def collect(folder, rows, source_sha, steps, reference=False):
@@ -31,12 +32,12 @@ def collect(folder, rows, source_sha, steps, reference=False):
     ):
         raise ValueError(f"Unpaired preview {folder}")
     if reference:
-        if (
-            run["scales"] != [3]
-            or load(Path(run["adapter"]) / "validation.json")["adapter_sha"] != run["weight_sha"]
-        ):
+        val = load(Path(run["adapter"]) / "validation.json")
+        if not isinstance(run["scales"], list) or val["adapter_sha"] != run["weight_sha"]:
             raise ValueError("Changed LoRA reference")
-        tags = {"cfg-3": "LoRA 2k · 3/3"}
+        step = val["step"]
+        tag = f"{step//1000}k" if step % 1000 == 0 else str(step)
+        tags = {f"cfg-{s:g}": f"LoRA {tag} · {s:g}/{s:g}" for s in run["scales"]}
     else:
         parity = load(folder / "parity.json")
         if parity["max_abs"] != 0:
@@ -60,26 +61,8 @@ def collect(folder, rows, source_sha, steps, reference=False):
                 run_name += " 加强投影"
         tags = {key: f"{run_name} · {fg:g}/{bg:g}" for key, (fg, bg) in run["scales"].items()}
     paths = {label: {} for label in tags.values()}
-    for line in (folder / "records.jsonl").read_text().splitlines():
-        r = json.loads(line)
-        key = r["key"]
-        if reference:
-            if r["calls"] != [steps, steps] or r["scale"] != 3:
-                raise ValueError("Invalid LoRA record")
-            cfg = "cfg-3"
-        else:
-            cfg = r["cfg"]
-        if "routes" in run:
-            target = by_key[key]["label"]
-            if r["pattern"] != target or r["weight_sha"] != run["routes"][target]["weight_sha"]:
-                raise ValueError(f"Routed to a different model: {key}")
-        path = folder / cfg / (key + ".png")
-        dest = paths[tags[cfg]]
-        if key in dest or sha(path) != r["sha256"]:
-            raise ValueError(f"Duplicate or modified render {path}")
-        if any(r[k] != by_key[key][k] for k in ("seed", "mask_sha", "guide_sha")):
-            raise ValueError(f"Condition mismatch {key}")
-        dest[key] = path
+    for record, path in verified_records(folder, run, by_key):
+        paths[tags[path.parent.name]][record["key"]] = path
     if not paths or any(p.keys() != by_key.keys() for p in paths.values()):
         raise ValueError(f"Incomplete preview {folder}")
     return paths
@@ -97,9 +80,9 @@ def publish(a):
     ):
         raise ValueError("Expected a unique mixed preview subset")
     source = sha(data / "preview.json")
-    anchor = a.mixed / "adam_2k_sweep"
-    steps = load(anchor / "launch.json")["steps"]
-    methods = collect(anchor, rows, source, steps, reference=True)
+    anchor = a.reference
+    steps = load((anchor or a.renders[0]) / "launch.json")["steps"]
+    methods = collect(anchor, rows, source, steps, reference=True) if anchor else {}
     for folder in a.renders:
         new = collect(folder, rows, source, steps)
         if new.keys() & methods.keys():
@@ -146,17 +129,15 @@ def publish(a):
         m: {k: mean(row[k] for row in metrics if row["method"] == m) for k in fields} for m in methods
     }
     a.out.mkdir(parents=True, exist_ok=True)
-    with (a.out / "preview_metrics.csv").open("w") as f:
-        w = csv.DictWriter(f, fieldnames=list(metrics[0]))
-        w.writeheader()
-        w.writerows(metrics)
-    (a.out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
+    write_csv(a.out / "preview_metrics.csv", metrics)
+    atomic_text(a.out / "summary.json", json.dumps(summary, ensure_ascii=False, indent=2))
     template = Path(__file__).with_name("zju_tail_gallery.html").read_text()
     payload = json.dumps(dict(cases=cases, summary=summary), ensure_ascii=False).replace("</", "<\\/")
-    (a.out / "GALLERY.html").write_text(
+    atomic_text(
+        a.out / "GALLERY.html",
         template.replace("__DATA__", payload)
         .replace("__STEPS__", str(steps))
-        .replace("__COUNT__", str(len(rows)))
+        .replace("__COUNT__", str(len(rows))),
     )
     print("verified", len(metrics), summary)
 
@@ -164,6 +145,7 @@ def publish(a):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--mixed", type=Path, required=True)
+    p.add_argument("--reference", type=Path, help="Optional LoRA sweep for a matched preview")
     p.add_argument("--renders", type=Path, nargs="+", required=True)
     p.add_argument("--out", type=Path, required=True)
     publish(p.parse_args())

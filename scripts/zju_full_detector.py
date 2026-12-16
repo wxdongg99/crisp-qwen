@@ -1,9 +1,7 @@
 """Run a fixed final-epoch localization probe on a complete CFG bank."""
 
 import argparse
-import fcntl
 import hashlib
-import json
 import math
 import time
 from pathlib import Path
@@ -12,9 +10,27 @@ import numpy as np
 import torch
 from PIL import Image
 
-from zju_common import atomic_save, deterministic, digest, hash_bytes, read, require
-from zju_maskbank import validate_rotation
-from zju_protocol import NORMAL_POOL, bank_plan, learning_rate, make_schedule
+from zju_common import (
+    atomic_json,
+    atomic_save,
+    deterministic,
+    digest,
+    hash_bytes,
+    read,
+    require,
+    run_queue,
+)
+from zju_protocol import (
+    DEFAULT_BANK,
+    IMAGE_SIZE,
+    NORMAL_POOL,
+    SIZE,
+    bank_plan,
+    learning_rate,
+    make_schedule,
+)
+from zju_run import identify
+from zju_sets import GeneratedSet, bind_detector, fabric, setting_name
 
 
 class _Resize(torch.autograd.Function):
@@ -88,26 +104,20 @@ def check_loss(device):
 
 def pixels(p, mode):
     with Image.open(p) as im:
-        require(im.size == (256, 256), p)
+        require(im.size == IMAGE_SIZE, p)
         return np.array(im.convert(mode))
 
 
 def dataset(root, scale, test_hashes, test_masks):
     """Read the assembled PNGs, deduplicating normal pixels without reducing exposures."""
-    meta = read(root / "sets/verified.json")
-    require(meta["protocol_sha"] == digest(root / "protocol.json"), "Changed protocol")
-    manifest = root / "sets/manifest.json"
-    require(meta["manifest_sha"] == digest(manifest), "Changed manifest")
-    rows = read(manifest)
-    plan = bank_plan(root / "protocol.json")
-    require(len(rows) == len({r["key"] for r in rows}) == plan["positives"], "Unexpected positive count")
-    validate_rotation(rows, plan["ids_per_pattern"])
+    data_set = GeneratedSet.for_run(root, bank_plan(root / "protocol.json"))
+    rows = data_set.rows
     pool = {}
     bases = []
-    images = np.empty((len(rows) + NORMAL_POOL, 256, 256, 3), dtype=np.uint8)
-    masks = np.zeros((len(rows) + NORMAL_POOL, 256, 256), dtype=bool)
+    images = np.empty((len(rows) + NORMAL_POOL, SIZE, SIZE, 3), dtype=np.uint8)
+    masks = np.zeros((len(rows) + NORMAL_POOL, SIZE, SIZE), dtype=bool)
     for i, r in enumerate(rows):
-        d = root / "sets" / f"cfg-{scale}" / "fabric" / r["label"]
+        d = fabric(data_set.path, r, scale)
         name = str(r["number"]) + ".png"
         img = d / "image" / name
         entry = r["renders"][str(scale)]
@@ -128,7 +138,7 @@ def dataset(root, scale, test_hashes, test_masks):
         images[index] = clean
         bases.append(index)
     require(len(pool) == NORMAL_POOL, "Unexpected negative pool")
-    return images, masks, np.array(bases), meta["manifest_sha"]
+    return images, masks, np.array(bases), data_set.sha
 
 
 def check_schedule(plan, opt, sch, completed):
@@ -153,7 +163,7 @@ def train(root, pilot, scale, seed):
     plan = bank_plan(root / "protocol.json")
     per_epoch = plan["updates_per_epoch"]
     require(scale in plan["scales"] and seed in plan["seeds"], "Unspecified setting")
-    dest = root / "localization" / f"cfg-{scale}" / str(seed)
+    dest = root / "localization" / setting_name(scale) / str(seed)
     dest.mkdir(exist_ok=True, parents=True)
     done = dest / "result.json"
     if done.exists():
@@ -162,7 +172,7 @@ def train(root, pilot, scale, seed):
             old["prediction_sha"] == digest(dest / "scores.npy")
             and old["checkpoint_sha"] == digest(dest / "final.pt")
             and old["protocol_sha"] == digest(root / "protocol.json")
-            and old["manifest_sha"] == digest(root / "sets/manifest.json"),
+            and old["manifest_sha"] == GeneratedSet.for_run(root, plan).sha,
             done,
         )
         return
@@ -208,6 +218,7 @@ def train(root, pilot, scale, seed):
     )
     opt = torch.optim.Adam(net.parameters(), lr=plan["lr"])
     sch = torch.optim.lr_scheduler.MultiStepLR(opt, plan["lr_milestones"], gamma=plan["gamma"])
+    identify(dest, "localization", signature)
     last = dest / "last.pt"
     losses = []
     rates = []
@@ -303,9 +314,7 @@ def train(root, pilot, scale, seed):
         state_sha=digest(last),
         prediction_sha=digest(dest / "scores.npy"),
     )
-    tmp = dest / "result.tmp"
-    tmp.write_text(json.dumps(result, indent=2))
-    tmp.replace(done)
+    atomic_json(done, result)
     print("DONE", scale, seed, metrics, flush=True)
 
 
@@ -316,22 +325,25 @@ def main():
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--pilot", type=Path, required=True)
     p.add_argument("--worker", type=int, choices=[0, 1], required=True)
+    p.add_argument("--set", type=Path, dest="source")
+    p.add_argument("--protocol", type=Path, default=DEFAULT_BANK)
     args = p.parse_args()
+    if args.source:
+        from zju_common import locked
+
+        with locked(args.root / ".bind.lock"):
+            bind_detector(args.root, args.source, args.protocol)
     deterministic()
     if torch.cuda.device_count() != 1:
         raise RuntimeError("Expose one GPU per worker")
     plan = bank_plan(args.root / "protocol.json")
     jobs = [(s, k) for k in plan["seeds"] for s in plan["scales"]]
-    locks = args.root / "locks"
-    locks.mkdir(exist_ok=True)
-    for scale, seed in jobs[args.worker :: 2] + jobs[1 - args.worker :: 2]:
-        with (locks / f"cfg{scale}_seed{seed}").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                continue
-            train(args.root, args.pilot, scale, seed)
-            torch.cuda.empty_cache()
+
+    def worker(scale, seed):
+        train(args.root, args.pilot, scale, seed)
+        torch.cuda.empty_cache()
+
+    run_queue(jobs, args.worker, args.root / "locks", lambda s, k: f"cfg{s}_seed{k}", worker)
 
 
 if __name__ == "__main__":

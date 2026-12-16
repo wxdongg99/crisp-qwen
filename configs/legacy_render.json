@@ -1,0 +1,14 @@
+{
+  "render_steps": 40,
+  "render_batch": 4,
+  "generator_step": 2000,
+  "preview_per_pattern": 8,
+  "reference": {
+    "folder": "adam_2k_sweep",
+    "tag": "adam_2k",
+    "training": {
+      "optimizer": "AdamW",
+      "objective": "global"
+    }
+  }
+}

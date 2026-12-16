@@ -12,8 +12,8 @@ from safetensors.torch import load_file
 from zju_common import digest, read
 from zju_flow import METRICS, FlowInputs, FlowStep, validate_flow
 from zju_pattern import validation_rows
-from zju_protocol import VALIDATION
-from zju_tail import FIRST, TailLoader, add_coverage
+from zju_protocol import TAIL_COUNT, TARGET_TOKENS, VALIDATION
+from zju_tail import TailLoader, add_coverage
 
 
 @torch.no_grad()
@@ -57,14 +57,18 @@ def replay(checkpoint):
         i = len(rows) - VALIDATION + panel[len(active) // len(indices)][0]
         m = bank["mask"][i : i + 1].cuda()
         y = add_coverage(h, m, net.lfp_projection)
-        x = h[:, -256:]
+        x = h[:, -TARGET_TOKENS:]
         active.append(
             torch.stack(
-                [(x != y[:, -256:]).sum(), (m > 0).sum() * x.size(-1), x.float().square().mean().sqrt()]
+                [
+                    (x != y[:, -TARGET_TOKENS:]).sum(),
+                    (m > 0).sum() * x.size(-1),
+                    x.float().square().mean().sqrt(),
+                ]
             )
         )
 
-    handle = net.transformer_blocks[FIRST].register_forward_pre_hook(count, with_kwargs=True)
+    handle = net.transformer_blocks[-TAIL_COUNT].register_forward_pre_hook(count, with_kwargs=True)
     try:
         on = validate_flow(flow, data, rows, indices, pattern)
     finally:

@@ -19,6 +19,7 @@ from PIL import Image
 from torch import nn
 
 from zju_pairs import CLASSES
+from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
 from zju_tokens import FabricTokens
 
 
@@ -45,8 +46,10 @@ def train(a):
     if len(rows) != 24 or {r["key"] for r in rows} != expected:
         raise ValueError("Expected the four six-shot support sets")
     dtype = torch.bfloat16
-    mean = torch.tensor(pipe.vae.config.latents_mean, device="cuda:0").view(1, 64, 1, 1, 1)
-    invstd = 1.0 / torch.tensor(pipe.vae.config.latents_std, device="cuda:0").view(1, 64, 1, 1, 1)
+    mean = torch.tensor(pipe.vae.config.latents_mean, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
+    invstd = 1.0 / torch.tensor(pipe.vae.config.latents_std, device="cuda:0").view(
+        1, LATENT_CHANNELS, 1, 1, 1
+    )
     cached = []
     with torch.no_grad():
         for r in rows:
@@ -56,7 +59,7 @@ def train(a):
             state = pipe.vae.encode(pixel_tensor(target)).latent_dist.sample()
             ref = pipe.vae.encode(pixel_tensor(cond)).latent_dist.mode()
             cached.append((cond, ((ref - mean) * invstd).to(dtype), ((state - mean) * invstd).to(dtype)))
-        assert state.shape == (1, 64, 1, 16, 16)
+        assert state.shape == (1, LATENT_CHANNELS, 1, GRID, GRID)
         orig = pipe.encode_prompt(rows[0]["caption"], image=[cached[0][0]], device="cuda:1")[0]
         tokens.label = rows[0]["label"]
         same = pipe.encode_prompt(rows[0]["caption"], image=[cached[0][0]], device="cuda:1")[0]
@@ -77,7 +80,7 @@ def train(a):
             tokens.label = r["label"]
             optimizer.zero_grad(set_to_none=True)
             e, m, pad = pipe.encode_prompt(r["caption"], image=[cond], device="cuda:1")
-            assert e.requires_grad and int(pad.sum()) == 64
+            assert e.requires_grad and int(pad.sum()) == GUIDE_SLOTS
             noise = torch.randn_like(x)
             idx = int(torch.rand(1).item() * pipe.scheduler.config.num_train_timesteps)
             t = pipe.scheduler.timesteps[idx : idx + 1].to("cuda:0")
@@ -85,7 +88,7 @@ def train(a):
             xt = (1 - sigma) * x + sigma * noise
 
             def pack(z):
-                return pipe._pack_latents(z, 1, 64, 16, 16)
+                return pipe._pack_latents(z, 1, LATENT_CHANNELS, GRID, GRID)
 
             imgmask = torch.cat([pad, pad.new_ones((1, xt.shape[3] * xt.shape[4] // 4))], 1).to("cuda:0")
             pred = pipe.transformer(
@@ -93,11 +96,11 @@ def train(a):
                 encoder_hidden_states=e.to("cuda:0"),
                 encoder_hidden_states_mask=None if m is None else m.to("cuda:0"),
                 timestep=t / 1000,
-                img_shapes=[[(1, 16, 16), (1, 16, 16)]],
+                img_shapes=[[(1, GRID, GRID), (1, GRID, GRID)]],
                 img_mask=imgmask,
                 return_dict=False,
-            )[0][:, -256:]
-            velocity = pipe._unpack_latents(pred, 256, 256, 16)
+            )[0][:, -TARGET_TOKENS:]
+            velocity = pipe._unpack_latents(pred, SIZE, SIZE, 16)
             loss = (velocity.float() - (noise - x).float()).square().mean()
             loss.backward()
             grad = nn.utils.clip_grad_norm_(tokens.bank.parameters(), 1.0, error_if_nonfinite=True)

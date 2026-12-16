@@ -12,13 +12,13 @@ from PIL import Image
 from zju_common import digest as digest
 from zju_common import require
 from zju_pairs import CLASSES, fingerprint, mark, prompt_for
-from zju_protocol import DEFAULT_BANK, NORMAL_POOL, NORMALS_PER_PATTERN, bank_plan
+from zju_protocol import DEFAULT_BANK, IMAGE_SIZE, NORMAL_POOL, NORMALS_PER_PATTERN, bank_plan
 
 
 def decode_mask(image):
     x = np.asarray(image.convert("L"))
     region = x >= 128 if x.max() > 1 else x > 0
-    if region.shape != (256, 256) or not region.any() or region.all():
+    if region.shape != IMAGE_SIZE or not region.any() or region.all():
         raise ValueError("Expected a nonempty, non-full 256px generated mask")
     return region
 
@@ -102,7 +102,7 @@ def validate_source(data, rows, ids_per_pattern=None):
         require(row["key"] == f"{label}_{i:03}" and row["seed"] == generation_seed(label, i), d)
         require(row["caption"] == prompt_for(label), d)
         mask = np.array(Image.open(d / "mask.png").convert("L")) > 0
-        require(mask.shape == (256, 256) and mask.any() and not mask.all(), d)
+        require(mask.shape == IMAGE_SIZE and mask.any() and not mask.all(), d)
         require(
             hashlib.sha256(mask.tobytes()).hexdigest() == row["mask_sha"]
             and int(mask.sum()) == row["area"],
@@ -155,7 +155,7 @@ def build(args):
             normal = args.small / "fabric/train/good/all" / name
             m = decode_mask(Image.open(mask_path))
             base = Image.open(normal).convert("RGB")
-            if base.size != (256, 256):
+            if base.size != IMAGE_SIZE:
                 raise ValueError(normal)
             key = f"{label}_{i:03d}"
             folder = data / "pairs" / key

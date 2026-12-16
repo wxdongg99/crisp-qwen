@@ -9,6 +9,13 @@ import numpy as np
 from zju_common import digest, read, require
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+SIZE = 256
+IMAGE_SIZE = (SIZE, SIZE)
+GRID = SIZE // 16
+TARGET_TOKENS = GRID * GRID
+GUIDE_SLOTS = TARGET_TOKENS // 4
+LATENT_CHANNELS = 64
+TAIL_COUNT = 2
 CLASSES = [f"pattern{i}" for i in range(16, 20)]
 SPLITS = {"train": range(1, 7), "val": range(7, 10), "holdout": range(10, 19)}
 REAL_IDS = {f"{label}_{i:03}": split for label in CLASSES for split, ids in SPLITS.items() for i in ids}
@@ -60,7 +67,17 @@ def classification_plan(raw, rows):
     )
     require(raw["methods"] and len(set(raw["methods"])) == len(raw["methods"]), "Invalid methods")
     require(
-        all(m == "base" or (m.startswith("cfg-") and m[4:].isdigit()) for m in raw["methods"]),
+        all(
+            m == "base"
+            or (m.startswith("cfg-") and m[4:].isdigit())
+            or (
+                raw.get("set_manifest_sha")
+                and m == raw.get("set_name")
+                and Path(m).name == m
+                and m not in (".", "..")
+            )
+            for m in raw["methods"]
+        ),
         "Invalid method",
     )
     require(positive(rows, "input_rows") % len(CLASSES) == 0, "Class bank must be balanced")
@@ -96,7 +113,9 @@ def detector_plan(raw, positives=None):
         require(
             raw["scales"]
             and len(set(raw["scales"])) == len(raw["scales"])
-            and all(type(s) is int and s > 1 for s in raw["scales"]),
+            and (
+                bool(raw.get("set_manifest_sha")) or all(type(s) is int and s > 1 for s in raw["scales"])
+            ),
             "Expected unique integer CFG scales above one",
         )
         positives = len(CLASSES) * positive(raw["ids_per_pattern"], "ids_per_pattern")
@@ -110,8 +129,13 @@ def detector_plan(raw, positives=None):
 
 def bank_plan(path=DEFAULT_BANK):
     raw = read(path)
+    if "set_manifest_sha" in raw:
+        return detector_plan(raw)
     # Legacy bank protocols described the renderer in prose only.
-    defaults = read(DEFAULT_BANK) if path != DEFAULT_BANK else raw
+    # This fallback belongs only to v1 metadata, never to a newly edited template.
+    defaults = read(CONFIGS / "legacy_render.json") if "updates_per_epoch" in raw else {}
+    if defaults:
+        raw.setdefault("reference", defaults["reference"])
     for key in ("render_steps", "render_batch", "generator_step", "preview_per_pattern"):
         if key not in raw:
             require("updates_per_epoch" in raw, f"Missing {key}")

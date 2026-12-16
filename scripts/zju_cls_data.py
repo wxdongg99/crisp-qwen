@@ -8,7 +8,7 @@ from PIL import Image
 
 from zju_common import read, require
 from zju_pairs import fingerprint, interpolate
-from zju_protocol import CLASSES, HOLDOUT, REAL_IDS, SPLITS, VALIDATION
+from zju_protocol import CLASSES, HOLDOUT, IMAGE_SIZE, REAL_IDS, SPLITS, VALIDATION
 
 
 def class_order(n, repeat, batch_size, epochs):
@@ -55,7 +55,7 @@ def class_metrics(labels, predictions):
 
 def read_rgb(path, expected=None):
     with Image.open(path) as im:
-        require(im.size == (256, 256), path)
+        require(im.size == IMAGE_SIZE, path)
         x = im.convert("RGB")
     if expected is not None:
         require(fingerprint(x) == expected, path)
@@ -128,6 +128,8 @@ def test_batches(rows):
 def method_scale(method, renders):
     if method == "base":
         return next(iter(renders))
+    if method in renders:
+        return method
     prefix, _, scale = method.partition("-")
     require(prefix == "cfg" and scale in renders, f"Unavailable rendering: {method}")
     return scale

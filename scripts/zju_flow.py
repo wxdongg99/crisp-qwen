@@ -7,7 +7,7 @@ from peft import LoraConfig
 
 from zju_lfp import region_losses
 from zju_pattern import validation_rows
-from zju_protocol import VALIDATION
+from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, TARGET_TOKENS, VALIDATION
 from zju_tail import spatial_condition
 
 
@@ -15,7 +15,11 @@ def model_with_lora(path):
     net = QwenImage21Transformer2DModel.from_pretrained(
         path, subfolder="transformer", torch_dtype=torch.bfloat16
     )
-    net.requires_grad_(False).cuda()
+    return configure_lora(net.cuda())
+
+
+def configure_lora(net):
+    net.requires_grad_(False)
     net.add_adapter(
         LoraConfig(
             r=8,
@@ -26,7 +30,8 @@ def model_with_lora(path):
         )
     )
     params = {k: p for k, p in net.named_parameters() if p.requires_grad}
-    if len(params) != 256 or sum(p.numel() for p in params.values()) != 8388608:
+    count = len(net.transformer_blocks) * 4 * 2
+    if len(params) != count or sum(p.numel() for p in params.values()) != count * net.inner_dim * 8:
         raise ValueError("Unexpected LoRA targets")
     for name, p in params.items():
         assert "lora_" in name
@@ -52,7 +57,10 @@ class FlowInputs:
     def __call__(self, i, t, seed):
         parts = [self.bank[k][i : i + 1].cuda() for k in ("condition", "target", "prompt", "mask")]
         noise = torch.randn(
-            (1, 64, 256), device="cuda", dtype=torch.bfloat16, generator=self.generator.manual_seed(seed)
+            (1, LATENT_CHANNELS, TARGET_TOKENS),
+            device="cuda",
+            dtype=torch.bfloat16,
+            generator=self.generator.manual_seed(seed),
         ).transpose(1, 2)
         return parts + [noise, self.times[t : t + 1], self.sigmas[t : t + 1]]
 
@@ -82,31 +90,32 @@ def validate_flow(flow, data, rows, indices, pattern=None):
 class FlowStep:
     """The token layout is constant because the 24 prompts have identical image slots."""
 
-    shapes = [(1, 16, 16), (1, 16, 16)]
+    shapes = [(1, GRID, GRID), (1, GRID, GRID)]
 
     def __init__(self, model, bank, objective):
         self.model = model
         self.lfp = objective == "lfp"
-        self.img_mask = bank["img_mask"].cuda()
-        assert model.config.causal_condition and self.img_mask.sum() == 128
+        device = next(model.parameters()).device
+        self.img_mask = bank["img_mask"].to(device)
+        assert model.config.causal_condition and self.img_mask.sum() == 2 * GUIDE_SLOTS
         # Same operations as QwenImage21Transformer2DModel.forward, with indices
         # and positions created once outside CUDA graph capture.
         mask = self.img_mask[0]
-        self.expand = torch.arange(len(mask), device="cuda").repeat_interleave(torch.where(mask, 4, 1))
+        self.expand = torch.arange(len(mask), device=device).repeat_interleave(torch.where(mask, 4, 1))
         layout = mask[self.expand]
         self.positions = layout.nonzero(as_tuple=True)[0]
         self.rotary = model.pos_embed(self.shapes, layout, device=layout.device)
         ids, self.is_target = model.build_token_metadata(layout, self.shapes)
         self.segments = _qwenimage21_prefix_segments(ids, int((~self.is_target).sum()))
         self.fixed = [
-            torch.empty_like(bank[k][:1], device="cuda")
+            torch.empty_like(bank[k][:1], device=device)
             for k in ("condition", "target", "prompt", "mask")
         ]
         self.fixed.extend(
             [
                 torch.empty_like(self.fixed[1]),
-                torch.empty(1, device="cuda"),
-                torch.empty(1, device="cuda", dtype=torch.bfloat16),
+                torch.empty(1, device=device),
+                torch.empty(1, device=device, dtype=torch.bfloat16),
             ]
         )
         self.graph = None
@@ -115,7 +124,7 @@ class FlowStep:
         net = self.model
         x = net.img_in(images)
         text = net.txt_in(prompt)
-        joint = torch.cat((text, text.new_zeros(1, 64, text.shape[2])), dim=1).index_select(
+        joint = torch.cat((text, text.new_zeros(1, GUIDE_SLOTS, text.shape[2])), dim=1).index_select(
             1, self.expand
         )
         joint.index_copy_(1, self.positions, x)
@@ -139,7 +148,7 @@ class FlowStep:
         noisy = (1 - sigma) * x + sigma * noise
         images = torch.cat([condition, noisy], dim=1)
         with spatial_condition(self.model, mask), torch.autocast(
-            "cuda", dtype=torch.bfloat16, cache_enabled=False
+            "cuda", dtype=torch.bfloat16, enabled=images.is_cuda, cache_enabled=False
         ):
             if reference:
                 v = self.model(
@@ -152,7 +161,7 @@ class FlowStep:
                 )[0]
             else:
                 v = self.static_forward(images, prompt, t)
-        sq = (v[:, -256:].float() - (noise - x).float()).square()
+        sq = (v[:, -TARGET_TOKENS:].float() - (noise - x).float()).square()
         g, fg, bg = region_losses(sq, mask)
         objective = (fg + bg) * 0.5 if self.lfp else g
         return torch.stack((objective, g, fg, bg)).flatten()

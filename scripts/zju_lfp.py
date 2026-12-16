@@ -16,7 +16,7 @@ from torch.nn import functional as F
 from zju_common import digest as digest
 from zju_common import read
 from zju_pairs import CLASSES, prompt_for
-from zju_protocol import CONFIGS, REAL_IDS, SPLITS, TRAIN
+from zju_protocol import CONFIGS, IMAGE_SIZE, REAL_IDS, SIZE, SPLITS, TRAIN
 
 FLOW = read(CONFIGS / "zju_lfp_8k.json")["schedule"]
 
@@ -70,13 +70,13 @@ def augment(rgb, mask, i, seed):
         side = max(rng.randint(206, 254), int(ys.max() - ys.min()) + 1, int(xs.max() - xs.min()) + 1)
 
         def start(coords):
-            return rng.randint(max(0, int(coords.max()) + 1 - side), min(256 - side, int(coords.min())))
+            return rng.randint(max(0, int(coords.max()) + 1 - side), min(SIZE - side, int(coords.min())))
 
         x0, y0 = start(xs), start(ys)
         crop = (x0, y0, x0 + side, y0 + side)
         rs = getattr(Image, "Resampling", Image)
-        x = np.asarray(Image.fromarray(x).crop(crop).resize((256, 256), rs.BICUBIC))
-        m = np.asarray(Image.fromarray(m.astype("uint8")).crop(crop).resize((256, 256), rs.NEAREST)) > 0
+        x = np.asarray(Image.fromarray(x).crop(crop).resize(IMAGE_SIZE, rs.BICUBIC))
+        m = np.asarray(Image.fromarray(m.astype("uint8")).crop(crop).resize(IMAGE_SIZE, rs.NEAREST)) > 0
         gain = rng.uniform(0.92, 1.08)
         offset = rng.uniform(-4.0, 4.0)
         x = np.clip(np.rint(x.astype("float32") * gain + offset), 0, 255).astype("uint8")

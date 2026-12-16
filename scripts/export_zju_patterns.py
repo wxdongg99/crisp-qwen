@@ -6,9 +6,8 @@ import json
 import os
 import shutil
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from zju_common import digest, require
+from zju_common import digest, require, staged_dir
 from zju_compact import DELTA
 from zju_routes import resolve_routes
 
@@ -19,8 +18,7 @@ def export(root, dest, step):
     if dest.exists():
         raise FileExistsError(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=dest.parent, prefix=".patterns-") as temp:
-        staged = Path(temp) / "models"
+    with staged_dir(dest) as staged:
         files = {}
         for label, route in routes.items():
             source = Path(route["checkpoint"])
@@ -55,7 +53,6 @@ def export(root, dest, step):
             bytes=sum(f["size"] for f in files.values()),
         )
         (staged / "bundle.json").write_text(json.dumps(report, indent=2))
-        staged.rename(dest)
     print("inference-only", dest, report["bytes"], "bytes")
     return report
 
