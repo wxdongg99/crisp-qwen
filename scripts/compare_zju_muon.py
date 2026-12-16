@@ -130,7 +130,9 @@ def replay(a):
     torch.use_deterministic_algorithms(True)
     torch.utils.deterministic.fill_uninitialized_memory = False
     torch.manual_seed(cfg["seed"])
-    scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(cfg["model"], subfolder="scheduler")
+    scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(
+        cfg["model"], subfolder="scheduler", local_files_only=True
+    )
     times = scheduler.timesteps.cuda() / 1000
     sigmas = scheduler.sigmas.to("cuda", torch.bfloat16)
     gen = torch.Generator(device="cuda")

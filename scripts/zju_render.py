@@ -128,7 +128,7 @@ def render(args, identity, batches, model, captions, *, config=None, routes=None
 
 @torch.no_grad()
 def _execute(args, model, jobs, captions, config, routes, maps, run):
-    pipe = BatchEdit.from_pretrained(model, torch_dtype=torch.bfloat16)
+    pipe = BatchEdit.from_pretrained(model, torch_dtype=torch.bfloat16, local_files_only=True)
     pipe.set_progress_bar_config(disable=True)
     cache = encode(pipe, args.data, jobs, captions, getattr(args, "tokens", None))
     gc.collect()
@@ -145,7 +145,7 @@ def _execute(args, model, jobs, captions, config, routes, maps, run):
                 route = routes[target]
                 loader.load(Path(route["checkpoint"]), {"adapter_sha": route["weight_sha"]})
             elif target == "lora":
-                pipe.load_lora_weights(str(args.adapter))
+                pipe.load_lora_weights(str(args.adapter), local_files_only=True)
                 pipe.transformer.eval()
                 require(len(pipe.get_active_adapters()) == 1, "Missing adapter")
             active = target

@@ -105,7 +105,7 @@ class Tail:
         self.positions = positions.cuda()
         self.generator = torch.Generator(device="cuda")
         net = QwenImage21Transformer2DModel.from_pretrained(
-            a.model, subfolder="transformer", torch_dtype=torch.bfloat16
+            a.model, subfolder="transformer", torch_dtype=torch.bfloat16, local_files_only=True
         )
         params = configure_tail(net, not a.no_spatial)
         settings = dict(

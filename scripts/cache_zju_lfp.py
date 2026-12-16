@@ -24,7 +24,9 @@ def build(args):
         raise ValueError("Views changed")
     if args.output.exists():
         raise FileExistsError(args.output)
-    p = QwenImage21Pipeline.from_pretrained(args.model, transformer=None, torch_dtype=torch.bfloat16)
+    p = QwenImage21Pipeline.from_pretrained(
+        args.model, transformer=None, torch_dtype=torch.bfloat16, local_files_only=True
+    )
     p.text_encoder.to("cuda:1").eval()
     p.vae.to("cuda:0").eval()
     mean = torch.tensor(p.vae.config.latents_mean, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)

@@ -63,11 +63,28 @@ def regions(rgb, target, mask, perceptual):
     return values
 
 
-@torch.inference_mode()
-def evaluate(a):
+def alex_metric():
+    """Use a known AlexNet cache entry, including the default when TORCH_HOME differs."""
     import lpips
 
-    model = lpips.LPIPS(net="alex", spatial=True, version="0.1").eval().requires_grad_(False).cuda()
+    original = torch.hub.get_dir()
+    for hub in (Path(original), Path.home() / ".cache/torch/hub"):
+        weights = hub / "checkpoints/alexnet-owt-7be5be79.pth"
+        if (
+            weights.is_file()
+            and digest(weights) == "7be5be791159472b1fbf3c69796f7cb30dca7ad8466c2df70058c37116cdee02"
+        ):
+            try:
+                torch.hub.set_dir(str(hub))
+                return lpips.LPIPS(net="alex", spatial=True, version="0.1").eval().requires_grad_(False)
+            finally:
+                torch.hub.set_dir(original)
+    raise FileNotFoundError("Verified AlexNet weights missing. Pre-cache them before running LPIPS.")
+
+
+@torch.inference_mode()
+def evaluate(a):
+    model = alex_metric().cuda()
     src = a.root / "inputs"
     inputs = read(src / "pairs.json")
     records, controls = [], []

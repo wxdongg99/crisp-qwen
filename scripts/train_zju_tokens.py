@@ -34,7 +34,7 @@ def train(a):
     a.out.mkdir(parents=True, exist_ok=False)
     torch.manual_seed(a.seed)
     rng = random.Random(a.seed)
-    pipe = QwenImage21Pipeline.from_pretrained(a.model, torch_dtype=torch.bfloat16)
+    pipe = QwenImage21Pipeline.from_pretrained(a.model, torch_dtype=torch.bfloat16, local_files_only=True)
     pipe.text_encoder.to("cuda:1").eval().requires_grad_(False)
     pipe.vae.to("cuda:0").eval().requires_grad_(False)
     pipe.transformer.to("cuda:0").eval().requires_grad_(False)

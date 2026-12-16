@@ -60,9 +60,11 @@ def main():
     cfg = guidance_kwargs(args.true_cfg_scale, args.negative_prompt)
     image = prepare_condition(load_image(args.image), Image.open(args.mask) if args.mask else None)
     prompt = args.prompt or prompt_for(args.label)
-    pipe = QwenImage21Pipeline.from_pretrained(args.model, torch_dtype=getattr(torch, args.dtype))
+    pipe = QwenImage21Pipeline.from_pretrained(
+        args.model, torch_dtype=getattr(torch, args.dtype), local_files_only=True
+    )
     if args.adapter:
-        pipe.load_lora_weights(str(args.adapter))
+        pipe.load_lora_weights(str(args.adapter), local_files_only=True)
     if args.tokens:
         from zju_tokens import FabricTokens
 

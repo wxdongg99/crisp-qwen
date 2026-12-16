@@ -15,6 +15,8 @@ The local model is a symlink and is intentionally **not** committed:
 models/Qwen-Image-2.1 -> /media/cc/U2-Server/crisp-storage/models/Qwen-Image-2.1
 ```
 
+For missing model files use the [direct ModelScope downloader](docs/MODEL.md). Training and inference load local weights only.
+
 ## Environment
 
 Use Python 3.11 for the training environment. `requirements.txt` pins the diffusers Git revision tested with Qwen-Image-2.1.

@@ -62,6 +62,8 @@ def main():
     a = p.parse_args()
     if a.out.exists():
         p.error("Use a new output directory to preserve prior runs")
+    # The vendored trainer initializes its own Hub clients on import.
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_DATASETS_OFFLINE="1")
     spec = importlib.util.spec_from_file_location("upstream_qwen21", TRAINER)
     tr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tr)

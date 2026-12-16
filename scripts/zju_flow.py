@@ -13,7 +13,7 @@ from zju_tail import spatial_condition
 
 def model_with_lora(path):
     net = QwenImage21Transformer2DModel.from_pretrained(
-        path, subfolder="transformer", torch_dtype=torch.bfloat16
+        path, subfolder="transformer", torch_dtype=torch.bfloat16, local_files_only=True
     )
     return configure_lora(net.cuda())
 
@@ -47,7 +47,9 @@ class FlowInputs:
 
     def __init__(self, path, bank):
         self.bank = bank
-        sched = FlowMatchEulerDiscreteScheduler.from_pretrained(path, subfolder="scheduler")
+        sched = FlowMatchEulerDiscreteScheduler.from_pretrained(
+            path, subfolder="scheduler", local_files_only=True
+        )
         self.times = sched.timesteps.cuda() / 1000
         self.sigmas = sched.sigmas.to("cuda", torch.bfloat16)
         if sched.config.num_train_timesteps != 1000:
