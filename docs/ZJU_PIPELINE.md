@@ -2,6 +2,8 @@
 
 先在仓库根目录复制 [路径模板](../configs/paths.env.example) 到 `configs/paths.env`，按机器填写两个 Python 环境、原始数据和输出位置。这个本地文件已被 Git 忽略。训练和采样使用固定版本的 Qwen 环境，分类和定位使用 CRISP 环境。
 
+新实验使用 [Q95 标准正常底图](ZJU_Q95.md)。历史重放使用当时的清单和对应 VAE，不要覆盖旧目录。
+
 ## 接入一个新实验
 
 |需求|改动位置|应保持的约束|
@@ -13,13 +15,15 @@
 
 [训练入口](../scripts/train_zju_lfp.py) 只处理共同的更新步骤，LoRA 和 DiT tail 各自负责参数、默认学习率、缓存约束及前向准备。紧凑增量是存储选项，按布种路由是样本与权重选择逻辑。文本向量训练直接更新编码器输入，有单独的训练入口，批量推理复用同一个渲染循环。Qwen 原生任意分辨率、CPU offload 单图示例保留原接口。
 
+[zju_cfg.py](../scripts/zju_cfg.py) 支持共享权重、tokens 和独立布种权重。旧命令 render_zju_tail.py 仍可用。适配器负责选择提示词、文本钩子和载入权重，RenderSpec 保存采样设置。新渲染使用 v2 run.json，显式记录 adapter、guidance、vae，每张记录写入 setting。只有兼容历史数据时才根据旧字段推断。新增权重若需要新的序列化或特有的统计校验，还需添加相应的读写和核验方法。
+
 ## 从渲染结果构建数据集
 
 新入口要求完整编号。普通预览不能冒充完整训练集。示例假设已按[布种模型说明](ZJU_PATTERNS.md)导出四组参数，并已准备[混合正常底图](ZJU_MASK500.md)。只有生成全量数据时才执行第一条渲染命令。若已经有完整输出，可直接执行导入。分片运行可在 `--render` 后列出全部分片目录。
 
 ```bash
 source configs/paths.env
-CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/render_zju_tail.py \
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py \
   --pattern-root "$PATTERN_RUN/inference" --data "$MIXED_RUN/data" --bank "$PATTERN_RUN/bank.npz" \
   --dest "$PATTERN_RUN/full" --cfg 3/1 --full
 
@@ -29,7 +33,7 @@ CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/render_zju_tail.py \
 
 对 LoRA、文本反推及全局 CFG 使用同一导入命令，设置名为实际文件夹名，例如 `cfg-3`。已经组装过的 CFG 3/4/5 数据可以继续用原 [full-bank 协议](ZJU_CFG345.md)。协议中的 `reference` 指定历史参考、训练条件和字节比对要求。移除该字段可建立没有指定参考的新实验。对于旧协议，[冻结的渲染参数](../configs/legacy_render.json) 保留原比对标准。
 
-LDM 输入目录需含 `fabric/<布种>/{image,mask,ori}/<编号>.jpg` 或 PNG。掩膜先按原来的二值化规则比较。默认要求底图解码像素相同。如果原脚本对 JPEG 底图做过重编码，先用原始正常图生成配对证明，再提供 `--ori-index`。程序校验文件 SHA-256、底图 ID 和布种，保留 LDM 实际底图，记录像素差异数量。没有可靠采样种子时写入 JSON null。
+LDM 输入目录需含 `fabric/<布种>/{image,mask,ori}/<编号>.jpg` 或 PNG。掩膜先按原来的二值化规则比较。默认要求底图解码像素相同。如果原脚本对 JPEG 底图做过重编码，先用原始正常图生成配对证明，再提供 `--ori-index`。程序校验文件 SHA-256、底图 ID 和布种，将原始指纹记录在清单中，默认使用标准底图作负样本。只有复算历史实验才使用 `--base-policy source`。核验文件分别报告导入前后的像素差异组数。没有可靠采样种子时写入 JSON null。
 
 ```bash
 source configs/paths.env

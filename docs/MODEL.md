@@ -2,6 +2,12 @@
 
 训练、生成和 P0 评测优先复用已有权重。Qwen 和 LoRA 加载仅使用本机文件或本地缓存。缺失时请先显式下载，不会在训练中自动到 Hugging Face 补齐。LPIPS 使用已核验的 AlexNet 权重，依次检查当前 Torch Hub 目录和默认的用户缓存。
 
+## 默认 VAE
+
+训练缓存、文本反推、LoRA、单图和批量编辑都默认使用完整 Texture-Fix 编码器和解码器。默认目录为 `models/texture-fix-vae-for-qwen-image-2.1`，也可用 `TEXTURE_FIX_VAE` 指定本地目录。程序检查权重哈希和原版模型的 VAE 配置，文件缺失或不匹配时停止。权重采用 qwen-research 许可，使用前请核对许可范围。
+
+原版消融请在建缓存、训练和生成时统一加 `--vae original`。无 VAE 标签的历史缓存和旧渲染目录只接受原版续跑。更换 VAE 时需使用新的特征缓存和输出目录。LFP 掩膜投影依赖 CRISP 的 VAE，保持原协议。
+
 ## 国内源直连
 
 本机 Qwen 基座来自 [ModelScope 官方仓库](https://modelscope.cn/models/Qwen/Qwen-Image-2.1)，默认位置为 `models/Qwen-Image-2.1`。已有完整模型时无需重复运行。缺少文件时，先用一个小文件测试。
