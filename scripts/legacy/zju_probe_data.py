@@ -10,12 +10,15 @@ import numpy as np
 from PIL import Image
 
 from zju_common import require
-from zju_pairs import CLASSES, fingerprint, mark
-from zju_protocol import CONFIGS, HOLDOUT, IMAGE_SIZE, SPLITS, TRAIN
+from zju_pairs import CLASSES, fingerprint, mark, normal_rgb
+from zju_protocol import CONFIGS, HOLDOUT, SPLITS, TRAIN
 
 
 def build(data, raw, small, dest):
     orig = json.loads((data / "manifest.json").read_text())
+    kernels = {r.get("normal_resample", "bicubic") for r in orig}
+    require(len(kernels) == 1 and kernels <= {"lanczos", "bicubic"}, "Inconsistent normal resampling")
+    kernel = kernels.pop()
     normals = small / "fabric/train/good/all"
     exclude = {x.stem for x in normals.iterdir()} | {r["base_id"] for r in orig if "base_id" in r}
     seen = {r["rgb_sha256"] for r in orig} | {r["base_sha256"] for r in orig if "base_sha256" in r}
@@ -40,11 +43,7 @@ def build(data, raw, small, dest):
             )[:count]
             require(len(choices) == count, "Insufficient eligible backgrounds")
             for i, num in enumerate(choices):
-                x = (
-                    Image.open(raw / f"Images/{num}.jpg")
-                    .convert("RGB")
-                    .resize(IMAGE_SIZE, Image.Resampling.BICUBIC)
-                )
+                x = normal_rgb(raw / f"Images/{num}.jpg", kernel)
                 rec = dict(base_id=num, base_sha256=fingerprint(x), label=label, origin="normal/" + split)
                 require(
                     rec["base_sha256"] not in seen and num not in exclude, "Duplicate or excluded normal"

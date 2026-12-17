@@ -26,6 +26,7 @@ from zju_protocol import (
     NORMAL_POOL,
     SIZE,
     bank_plan,
+    check_classifier_cohort,
     learning_rate,
     make_schedule,
 )
@@ -173,7 +174,7 @@ def prepare_batches(root, plan, scale, seed, hashes, gt):
     )
 
 
-def init_detector(pilot, seed, hashes):
+def init_detector(pilot, seed, hashes, plan):
     from unet_utils.model_unet import DiscriminativeSubNetwork
 
     from zju_loc_data import init
@@ -183,11 +184,13 @@ def init_detector(pilot, seed, hashes):
     net.apply(init)
     prepare_decoder(net)
     first = hash_bytes(next(net.parameters()).detach().cpu().numpy())
-    baseline = read(pilot / f"probe/results/lora/{seed}/result.json")
-    require(
-        first == baseline["init"] and sorted(hashes) == baseline["test_sha"],
-        "Detector initialization or test changed",
-    )
+    if "classifier_test" not in plan:
+        # Historical runs were paired against a separate pilot model.
+        baseline = read(pilot / f"probe/results/lora/{seed}/result.json")
+        require(
+            first == baseline["init"] and sorted(hashes) == baseline["test_sha"],
+            "Detector initialization or test changed",
+        )
     initial = hashlib.sha256()
     for v in net.state_dict().values():
         initial.update(v.detach().cpu().numpy().tobytes())
@@ -316,9 +319,10 @@ def train(root, pilot, scale, seed):
     test, gt, classes = test_data(pilot)
     hashes = [hash_bytes(x) for x in test]
     check_test(hashes, gt)
+    check_classifier_cohort(plan, hashes)
     x, y, indices, source = prepare_batches(root, plan, scale, seed, hashes, gt)
     parity = check_loss("cuda")
-    net, first, initial = init_detector(pilot, seed, hashes)
+    net, first, initial = init_detector(pilot, seed, hashes, plan)
     signature = dict(
         scale=scale,
         seed=seed,
@@ -362,12 +366,19 @@ def main():
     p.add_argument("--worker", type=int, choices=[0, 1], required=True)
     p.add_argument("--set", type=Path, dest="source")
     p.add_argument("--protocol", type=Path, default=DEFAULT_BANK)
+    p.add_argument(
+        "--match-classifier",
+        type=Path,
+        help="For a named set, bind seeds and test images to prepared classifier inputs instead of pilot results.",
+    )
     args = p.parse_args()
+    if args.match_classifier and not args.source:
+        p.error("--match-classifier requires --set")
     if args.source:
         from zju_common import locked
 
         with locked(args.root / ".bind.lock"):
-            bind_detector(args.root, args.source, args.protocol)
+            bind_detector(args.root, args.source, args.protocol, args.match_classifier)
     deterministic()
     if torch.cuda.device_count() != 1:
         raise RuntimeError("Expose one GPU per worker")

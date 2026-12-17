@@ -10,7 +10,7 @@ from torch import nn
 
 from zju_common import digest as sha
 from zju_common import hash_bytes as pixel_hash
-from zju_common import require
+from zju_common import pixel_ap, require
 from zju_protocol import (
     CLASSES,
     HOLDOUT,
@@ -18,6 +18,7 @@ from zju_protocol import (
     REAL_IDS,
     RENDER_SEEDS,
     SIZE,
+    SMALL_AREA,
     SPLITS,
     TRAIN,
     VALIDATION,
@@ -196,6 +197,19 @@ def evaluate(model, images, gt, classes, out):
             for c in sorted(set(classes))
         },
     )
+
+
+def area_ap(gt, scores):
+    """Pool by defect area. The same normal images are negatives in both groups."""
+    area = gt.mean((1, 2))
+    normals = area == 0
+    small = (area > 0) & (area <= SMALL_AREA)
+    large = area > SMALL_AREA
+    require(gt.shape == scores.shape and normals.any(), "Invalid area evaluation inputs")
+    return {
+        name: pixel_ap(gt[ids | normals], scores[ids | normals]) if ids.any() else None
+        for name, ids in (("small_ap", small), ("large_ap", large))
+    }
 
 
 def check_test(hashes, gt, *, include_validation=False):

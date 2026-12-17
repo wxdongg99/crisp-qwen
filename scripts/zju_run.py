@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from zju_common import atomic_json, atomic_target, atomic_text, digest, read, require, staged_dir
 from zju_protocol import IMAGE_SIZE
+from zju_routes import verify_route
 
 
 def identify(root, kind, identity, legacy=None, resume=False):
@@ -163,36 +164,45 @@ def render_kind(spec):
     return ("tokens" if spec.get("tokens") else "lora"), "global"
 
 
+def verify_render_files(root, spec, ledger):
+    """A v2 launch is incomplete until both metadata and completion receipts exist."""
+    typed = "adapter_kind" in spec
+    header, seal = root / "run.json", root / "result.json"
+    if typed:
+        for path in (header, seal, ledger):
+            require(path.is_file(), f"Incomplete render: missing {path}")
+    if header.is_file():
+        meta = read(header)
+        require(
+            meta.get("version") == (2 if typed else 1)
+            and meta.get("kind") == "render"
+            and meta.get("identity") == spec,
+            "Incompatible render header",
+        )
+        if typed:
+            require(
+                meta.get("adapter") == spec["adapter_kind"]
+                and meta.get("guidance") == spec["guidance"]
+                and meta.get("vae") == spec["vae"],
+                "Inconsistent typed render metadata",
+            )
+    if seal.is_file():
+        result = read(seal)
+        if typed:
+            require(result.get("count") == len(spec["keys"]) * len(spec["scales"]), "Incomplete render")
+        require(result.get("records_sha") == digest(ledger), "Changed render ledger")
+
+
 def verified_records(root, spec, by_key):
     """Validate paired inputs, sampler calls, routing, ledger coverage and PNG bytes."""
     ledger = root / "records.jsonl"
-    if "adapter_kind" in spec:
-        header = read(root / "run.json")
-        require(
-            header["adapter"] == spec["adapter_kind"]
-            and header["guidance"] == spec["guidance"]
-            and header["vae"] == spec["vae"],
-            "Inconsistent typed render metadata",
-        )
-        require(
-            read(root / "result.json")["count"] == len(spec["keys"]) * len(spec["scales"]),
-            "Incomplete render",
-        )
-    if (root / "run.json").is_file():
-        header = read(root / "run.json")
-        require(
-            header["version"] == (2 if "adapter_kind" in spec else 1)
-            and header["kind"] == "render"
-            and header["identity"] == spec,
-            "Incompatible render header",
-        )
-    if (root / "result.json").exists():
-        require(read(root / "result.json")["records_sha"] == digest(ledger), "Changed render ledger")
+    verify_render_files(root, spec, ledger)
     _, guidance = render_kind(spec)
     regional = guidance == "regional"
     settings = set(spec["scales"]) if regional else {f"cfg-{s:g}" for s in spec["scales"]}
     expected = {(k, s) for k in spec["keys"] for s in settings}
     require(len(expected) == len(spec["keys"]) * len(spec["scales"]) > 0, "Invalid launch slots")
+    parity = None
     if regional:
         parity = read(root / "parity.json")
         require(parity["max_abs"] == 0, "Regional sampler mismatch")
@@ -215,14 +225,7 @@ def verified_records(root, spec, by_key):
             require(rec["base_sha"] == row["base_sha"], key)
         else:
             require(rec["calls"] == [spec["steps"]] * (2 if rec["scale"] > 1 else 1), key)
-        if "routes" in spec:
-            target = row["label"]
-            require(
-                (not regional or parity["targets"].get(target) == 0)
-                and rec["pattern"] == target
-                and rec["weight_sha"] == spec["routes"][target]["weight_sha"],
-                "Wrong pattern route",
-            )
+        verify_route(spec.get("routes"), row.get("label"), rec, parity)
         require(digest(root / rel) == rec["sha256"], root / rel)
         yield rec, root / rel
     require(not expected, f"Incomplete render in {root}: {len(expected)} missing")

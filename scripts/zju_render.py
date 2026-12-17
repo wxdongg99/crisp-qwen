@@ -182,7 +182,8 @@ def _execute(spec, jobs, run):
         for setting, records in job.settings:
             seeds = [r.get("actual_seed", r["seed"]) for r in records]
             if coverage is None:
-                images = global_sample(pipe, prompts, seeds, spec.steps, setting)
+                with spec.adapter.global_context():
+                    images = global_sample(pipe, prompts, seeds, spec.steps, setting)
             else:
                 images = regional_sample(
                     pipe, prompts, seeds, spec.steps, setting, coverage, run, target, change

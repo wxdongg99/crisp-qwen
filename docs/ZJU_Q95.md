@@ -4,7 +4,7 @@
 
 [三组结果及 36 和 48 张口径对照](ZJU_Q95_RESULTS.md)
 
-以下为 2026-12-16 的固定末轮协议。复现历史结果时需在准备分类输入时指定 `--selection final`。新的分类实验默认[按 48 张真实缺陷验证图的准确率选轮](ZJU_CLASSIFICATION.md)，定位不变。
+下文记录 2026-12-16 的历史 Q95 方案。目前新实验默认使用[固定末轮与 36 张留出图](ZJU_CLASSIFICATION.md)。历史 48 张成绩作为附表保留。
 
 ## PNG 数据与历史 Q95 缓存
 
@@ -14,7 +14,7 @@
 
 每布种 18 张真实缺陷图。001–006 共 24 张用于训练生成器，007–018 共 48 张构成完整的后 2/3 验证集。其中 007–009 共 12 张用于生成器验证，010–018 共 36 张为额外留出集。36 和 48 是嵌套样本，不能相加。
 
-本轮按要求补报 48 张验证结果，保留先前协议的 36 张只作补充。分类分别对 48 或 36 张真实缺陷计算四布种 Top-1，存档字段分别为 legacy 和 primary。定位的正常对照保持 36 张独立 normal/test，因此完整验证共 84 张，原评测共 72 张。旧版 CRISP 的部分脚本在没有 test/good 时会读 16 张训练底图作为测试正常图，此处从未把这些训练底图作为测试正常图。
+主表用 36 张，另报 48 张验证结果。分类分别对 48 或 36 张真实缺陷计算四布种 Top-1，存档字段分别为 legacy 和 primary。定位的正常对照保持 36 张独立 normal/test，因此完整验证共 84 张，原评测共 72 张。旧版 CRISP 的部分脚本在没有 test/good 时会读 16 张训练底图作为测试正常图，此处从未把这些训练底图作为测试正常图。
 
 先完成下文的定位和分类训练及回放。然后运行以下命令，在新目录用现有权重重算完整验证。程序复核分类的逐图 logits 和真实标签，加载所有定位器的 final.pt，对 84 张图重新推理，逐元素比对原有 72 张的分数并在完整队列上计算 AP。不能把两个分组的 AP 直接加权平均。
 
@@ -69,9 +69,8 @@ mkdir -p "$MIXED_RUN/checks"
 两组 Qwen 都加载完整 Texture-Fix VAE。现有生成器权重训练于原版 VAE，复用这些权重并重新生成，未重训生成器。LDM 与 Qwen 噪声流不同。原生 LDM 导出可在运行目录使用下列命令准备，工作目录需按 CRISP 约定链接好 models、configs、ldm、bert-base-uncased、generated_mask 等资产。
 
 ```bash
-sed 's/f"{index}.jpg"/f"{index}.png"/' "$CRISP_REPO/generate_with_mask.py" > generate_with_mask.py
 for pattern in pattern16 pattern17 pattern18 pattern19; do
-  "$CRISP_PYTHON" -B generate_with_mask.py --data_root "$ZJU_SMALL" --sample_name fabric \
+  "$CRISP_PYTHON" -B "$CRISP_REPO/generate_with_mask.py" --image_format png --data_root "$ZJU_SMALL" --sample_name fabric \
     --anomaly_name "$pattern" --stage_a_root "$CRISP_RUN/snapshots/stageA_normal_20k" \
     --cfg_a 3 --downsample_method tbf --base_image_mode rotate --num_images 500 --batch_size 4 --seed 42
 done
@@ -86,7 +85,9 @@ for method in ldm lora patterns; do
 done
 ```
 
-下游采用种子 0、7、42。每种方法仅生成一套图像。定位训练 20 轮，主指标是 36 张真实缺陷图加 36 张独立正常图上的像素 AP。分类训练 40 轮，主指标是 36 张真实缺陷图上的 Top-1。两者固定末轮，按种子给出算术均值和样本标准差。分类是四布种分类，仅用生成图训练，另训练一次共享的未编辑底图对照，每个种子一份。定位同一批次包含对应的标准正常负样本。分类与定位均验证权重回放，跨方法核对初始化、顺序和测试数据。
+历史三组在准备分类输入时只为 ldm 保留未编辑底图对照。lora、patterns 及后加的 pattern_lora 请传 `--no-base`，旧模板中的 `include_base: false` 仍有效。新目录的定位命令可传 `--match-classifier "$MIXED_RUN/eval/$method/cls"` 配对，沿用历史协议时保留当时的种子和先导实验。
+
+下游采用种子 0、7、42。每种方法仅生成一套图像。定位训练 20 轮，在 36 张真实缺陷图加 36 张独立正常图上报告布种平均 AP、小缺陷 AP 和 PRO，另列原有总体像素 AP。分类训练 40 轮，主指标是 36 张真实缺陷图上的 Top-1。两者固定末轮，按种子给出算术均值和样本标准差。分类是四布种分类，仅用生成图训练，另训练一次共享的未编辑底图对照，每个种子一份。定位同一批次包含对应的标准正常负样本。分类与定位均验证权重回放，跨方法核对初始化、顺序和测试数据。
 
 完整结果按 `eval/<方法>/loc` 和 `eval/<方法>/cls` 存放。所有回放通过后执行 `"$QWEN_PYTHON" scripts/summarize_zju_mixed.py --root "$MIXED_RUN"` 生成 REPORT.md、paired_seeds.csv、paired_summary.json。未经核验的部分进度不计作实验结果。
 

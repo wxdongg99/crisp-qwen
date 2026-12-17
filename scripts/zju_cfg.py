@@ -14,7 +14,7 @@ from zju_maskbank import validate_rotation
 from zju_pattern import pattern_batches
 from zju_protocol import TARGET_TOKENS, bank_plan
 from zju_render import Batch, RenderSpec, render
-from zju_routes import resolve_routes, route_info
+from zju_routes import resolve_routes
 from zju_vae import add_vae, default_model, resolve_vae
 
 
@@ -63,25 +63,12 @@ def resolve_source(a):
         config, routes = resolve_routes(a.pattern_root, a.pattern_step)
         return config, routes, dict(routes=routes, step=next(iter(routes.values()))["step"])
     require(a.pattern_step is None, "--pattern-step needs --pattern-root")
-    if a.tokens:
-        return (
-            {"tune": "tokens"},
-            None,
-            dict(tokens=str(a.tokens), adapter=None, weight_sha=digest(a.tokens)),
-        )
-    folder = a.checkpoint
+    folder = a.tokens or a.checkpoint
     file = folder.parent / "config.json"
-    config = read(file) if file.is_file() else {}
-    adapter = INFERENCE[config.get("tune", "lora")]
-    if adapter.spatial:
-        config, route = route_info(folder, config.get("pattern"))
-        return config, {None: route}, route
-    weight_sha = digest(folder / adapter.filename)
-    if (folder / "validation.json").is_file():
-        require(
-            read(folder / "validation.json")["adapter_sha"] == weight_sha, "Changed checkpoint weights"
-        )
-    return config, None, dict(adapter=str(folder), weight_sha=weight_sha)
+    config = {"tune": "tokens"} if a.tokens else {}
+    if not a.tokens and file.is_file():
+        config = read(file)
+    return INFERENCE[config.get("tune", "lora")].checkpoint(folder, config)
 
 
 def bank_batches(rows, batch, routes, steps, settings, regional):
@@ -108,7 +95,11 @@ def run(a):
     config, routes, source = resolve_source(a)
     kind = config.get("tune", "lora")
     model = config.get("model", a.model)
-    regional = INFERENCE[kind].spatial or a.cfg is not None
+    prior = read(a.dest / "launch.json") if a.resume and (a.dest / "launch.json").is_file() else None
+    regional = INFERENCE[kind].needs_coverage(config) or a.cfg is not None
+    if prior and a.bank and not a.scales:
+        # A historical tail without a projection could still use a regional sampler.
+        regional = regional or "bank_sha" in prior
     plan = bank_plan(a.protocol) if a.protocol else None
     manifest = a.data / ("manifest.json" if a.full else "preview.json")
     if regional:
@@ -147,7 +138,7 @@ def run(a):
     require(rows and len({r["key"] for r in rows}) == len(rows), "Empty shard or repeated keys")
     if config.get("prompt"):
         source.update(prompt=config["prompt"])
-    if not INFERENCE[kind].spatial:
+    if prior is None or "model" in prior:
         source.update(model=str(model))
     info = dict(
         **source,

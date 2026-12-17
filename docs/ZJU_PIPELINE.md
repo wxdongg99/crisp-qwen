@@ -57,7 +57,11 @@ source configs/paths.env
 
 ## 使用同一份数据做分类和定位
 
-新分类实验默认按 48 张验证图的最高 Top-1 为每种方法、每个种子单独选轮。并列保留最早一轮，同时保存末轮。定位仍用固定末轮。复现历史分类分数时，在准备输入时指定 `--selection final`。详见[选轮和核验](ZJU_CLASSIFICATION.md)。
+**主表固定末轮。** 分类只用 010–018 共 36 张缺陷图。定位另配 36 张独立正常图，主指标为四布种等权平均 AP、小缺陷 AP 和 PRO。小缺陷指原图面积占比不超过 20%，面积分组共用全部 36 张正常图。总体 AP-P、AUROC-P、F1-P 和图像 AUROC 同时保留。完整的 48 张分类和 48+36 定位放在补充报告中。详见[分类口径和最高轮差值](ZJU_CLASSIFICATION.md)。
+
+新配对使用 Lanczos 缩放独立正常图，与标准 PNG 一致。对照旧数据时，在 `zju_pairs.py` 上显式加 `--normal-resample bicubic`。后续准备 `probe` 自动沿用配对清单的设置。没有缩放字段的历史清单按双三次处理。
+
+对同一套混合底图跑多个方法，第一组保留底图对照，其余方法在分类准备命令加 `--no-base`。`--match-classifier` 从同一套生成数据已经冻结的分类输入读取种子及留出图、正常图哈希。这样两个任务共享种子，无需先导 LoRA 结果。定位仍记录完整初始化哈希，跨方法汇总会核对。复现旧定位协议时省略该参数，仍需原先导实验的初始化记录。
 
 下例以独立 LoRA 为例，使用上文设置的 `PILOT_RUN="$RUN"`。比较其它数据集时，把 `DATASET` 改为相应的目录，并指定对应的 `PILOT_RUN`，输出路径要保持独立。也可分别传入 `--protocol` 指定分类或定位模板。修改掩膜总量时，预处理、投影、渲染和导入使用同一份自定义协议。
 
@@ -71,10 +75,13 @@ EVALUATION="$OUTPUT_ROOT/eval/$(basename "$DATASET")"
 "$CRISP_PYTHON" scripts/verify_zju_classifier.py --root "$EVALUATION/classification" --pilot "$PILOT_RUN" --also-cpu
 
 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/zju_full_detector.py \
-  --set "$DATASET" --root "$EVALUATION/detector" --pilot "$PILOT_RUN" --worker 0
+  --set "$DATASET" --root "$EVALUATION/detector" --pilot "$PILOT_RUN" --worker 0 \
+  --match-classifier "$EVALUATION/classification"
 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/verify_zju_full.py localization \
   --root "$EVALUATION/detector" --pilot "$PILOT_RUN" --replay
 ```
+
+在同一实验根目录下按[配对协议](ZJU_Q95.md)保存检查文件、各方法的 `eval/<方法>/cls` 和 `eval/<方法>/loc` 后，可以用 `summarize_zju_mixed.py --out 新目录` 重新生成汇总，保留历史文件。上面的单组示例直接查看各自的 `summary.csv` 与 `localization_summary.csv` 即可。
 
 ## 恢复和兼容
 

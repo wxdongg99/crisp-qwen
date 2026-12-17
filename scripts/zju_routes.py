@@ -54,3 +54,16 @@ def resolve_routes(root, step=None):
         require(all(c.get(key) == first.get(key) for c in configs.values()), f"Incompatible {key}")
     require(len({r["step"] for r in routes.values()}) == 1, "Specify a common --pattern-step")
     return first, routes
+
+
+def verify_route(routes, target, record, parity):
+    """Bind a bank record to the target fabric, independent of the adapter implementation."""
+    if routes is None:
+        return
+    require(
+        target in routes
+        and record.get("pattern") == target
+        and record.get("weight_sha") == routes[target]["weight_sha"]
+        and (parity is None or parity.get("targets", {}).get(target) == 0),
+        "Wrong pattern route",
+    )

@@ -8,9 +8,12 @@ require_qwen()
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
+import sys
+from unittest.mock import patch
+from PIL import Image
+from zju_vae import VAE
 import unittest
-from qwen_pilot import check_launch, modes_for
+from qwen_pilot import main, modes_for
 
 
 class EvaluationTests(unittest.TestCase):
@@ -24,29 +27,43 @@ class EvaluationTests(unittest.TestCase):
     def test_resume_only_same_adapter_and_mode(self):
         with TemporaryDirectory() as directory:
             d = Path(directory)
-            (d / "manifest.json").write_text("[]")
-            w = d / "pytorch_lora_weights.safetensors"
-            w.write_bytes(b"first")
-            a = SimpleNamespace(
-                data=d,
-                dest=d / "out",
-                model="demo",
-                steps=40,
-                seeds=[42, 43],
-                tokens=None,
-                adapter=d,
-                resume=False,
-                only_lora=True,
-            )
-            check_launch(a)
-            record = json.loads((a.dest / "launch.json").read_text())
-            self.assertTrue(record["only_lora"])
-            a.resume = True
-            check_launch(a)
-            a.only_lora = False
+            pair = d / "pairs/k"
+            pair.mkdir(parents=True)
+            Image.new("RGB", (256, 256)).save(pair / "guide.png")
+            (d / "manifest.json").write_text(json.dumps([dict(key="k", split="val", caption="test")]))
+            weights = d / "pytorch_lora_weights.safetensors"
+            weights.write_bytes(b"first")
+            dest = d / "out"
+
+            def execute(spec, jobs, run):
+                for job in jobs:
+                    for _, records in job.settings:
+                        for record in records:
+                            run.save(Image.new("RGBA", (256, 256)), record)
+
+            def launch(*options):
+                args = [
+                    "qwen_pilot.py",
+                    "--data",
+                    str(d),
+                    "--adapter",
+                    str(d),
+                    "--dest",
+                    str(dest),
+                    *options,
+                ]
+                with patch.object(sys, "argv", args), patch(
+                    "qwen_pilot.resolve_vae", return_value=VAE(d, {"kind": "texture-fix"})
+                ), patch("zju_render._execute", side_effect=execute):
+                    main()
+
+            launch("--only-lora")
+            header = json.loads((dest / "run.json").read_text())
+            self.assertEqual((header["version"], header["adapter"]), (2, "lora"))
+            self.assertTrue(header["identity"]["only_lora"])
+            launch("--only-lora", "--resume")
             with self.assertRaises(ValueError):
-                check_launch(a)
-            a.only_lora = True
-            w.write_bytes(b"changed")
+                launch("--resume")
+            weights.write_bytes(b"changed")
             with self.assertRaises(ValueError):
-                check_launch(a)
+                launch("--only-lora", "--resume")

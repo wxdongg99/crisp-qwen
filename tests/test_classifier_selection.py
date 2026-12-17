@@ -11,7 +11,7 @@ import torch
 from summarize_zju_mixed import report
 from train_zju_classifier import export_classifier
 from verify_zju_classifier import verify_winner
-from zju_cls_data import winning_epoch
+from zju_cls_data import final_results, winning_epoch
 from zju_cls_engine import BestEpoch
 from zju_common import atomic_json, read
 from zju_protocol import CLASSES, CONFIGS, HOLDOUT, REAL_IDS, VALIDATION, classification_plan
@@ -45,7 +45,11 @@ class ClassifierSelectionTests(unittest.TestCase):
 
     def test_default_and_frozen_protocols(self):
         template = read(CONFIGS / "zju_classification.json")
-        self.assertEqual(template["selection"], "best_test")
+        self.assertEqual(template["selection"], "final")
+        self.assertEqual(
+            classification_plan({k: v for k, v in template.items() if k != "selection"}, 16)["selection"],
+            "final",
+        )
         for value, expected in (
             ("best_test", "best_test"),
             ("final", "final"),
@@ -107,6 +111,12 @@ class ClassifierSelectionTests(unittest.TestCase):
         self.assertFalse(
             np.array_equal(np.load(self.dest / "logits.npy"), np.load(self.dest / "final_logits.npy"))
         )
+        metrics, diagnostic = final_results(self.dest, result, self.rows)
+        self.assertEqual(metrics["primary"]["n"], HOLDOUT)
+        self.assertEqual(metrics["primary"]["accuracy"], 0.0)
+        self.assertEqual(diagnostic["best_accuracy_48"], 1.0)
+        self.assertEqual(diagnostic["best_minus_final"], 1.0)
+        self.assertEqual(diagnostic["selected_epoch"], 1)
         atomic_json(self.dest / "test_rows.json", self.rows)
         with patch("verify_zju_classifier.check_input", return_value=self.dest / "test_rows.json"):
             plan = dict(classes=CLASSES, steps_per_epoch=1)
@@ -121,18 +131,41 @@ class ClassifierSelectionTests(unittest.TestCase):
         base = dict(
             method="a",
             seed=0,
-            images=HOLDOUT + VALIDATION,
-            accuracy=0.75,
+            images=HOLDOUT,
+            accuracy=0.5,
             selected_epoch=2,
-            final_accuracy=0.25,
+            best_accuracy_48=0.75,
+            final_accuracy_48=0.25,
+            best_minus_final=0.5,
         )
-        report(self.dest, [base, dict(base, seed=1, selected_epoch=4)])
+        report(
+            self.dest,
+            [base, dict(base, seed=1, selected_epoch=4, best_accuracy_48=0.5, best_minus_final=0.25)],
+        )
         stats = read(self.dest / "paired_summary.json")["a"]
         self.assertNotIn("selected_epoch", stats)
-        self.assertEqual(stats["final_accuracy"]["mean"], 0.25)
+        self.assertEqual(stats["accuracy"]["mean"], 0.5)
+        self.assertEqual(stats["best_minus_final"]["mean"], 0.375)
+        self.assertAlmostEqual(stats["best_minus_final"]["sample_sd"], np.std([0.5, 0.25], ddof=1))
         text = (self.dest / "REPORT.md").read_text()
         self.assertIn("最高验证 Top-1", text)
         self.assertIn("定位每种子 36", text)
-        self.assertIn("分类每种子 48", text)
+        self.assertIn("分类每种子 36", text)
+        self.assertIn("37.50 ±", text)
         with self.assertRaisesRegex(ValueError, "Mixed selection"):
-            report(self.dest, [base, dict(method="b", seed=1, images=HOLDOUT + VALIDATION, accuracy=0.5)])
+            report(self.dest, [base, dict(method="b", seed=1, images=HOLDOUT, accuracy=0.5)])
+
+    @patch("torch.cuda.max_memory_allocated", return_value=0)
+    def test_final_only_never_fabricates_a_peak(self, unused):
+        (self.dest / "last.pt").write_bytes(b"state")
+        export_classifier(
+            self.net, self.dest, [], None, self.test, self.rows, dict(method="fixture", seed=0)
+        )
+        result = read(self.dest / "result.json")
+        metrics, diagnostics = final_results(self.dest, result, self.rows)
+        self.assertEqual(metrics["primary"]["n"], HOLDOUT)
+        self.assertEqual(set(diagnostics), {"final_accuracy_48"})
+        self.assertFalse((self.dest / "best.pt").exists())
+        result["metrics"]["primary"]["correct"] += 1
+        with self.assertRaisesRegex(ValueError, "Final primary"):
+            final_results(self.dest, result, self.rows)

@@ -14,7 +14,7 @@ from PIL import Image
 from zju_common import atomic_json, digest, hash_bytes, read, require, staged_dir
 from zju_maskbank import validate_rotation, validate_source
 from zju_pairs import fingerprint
-from zju_protocol import CLASSES, DEFAULT_BANK, IMAGE_SIZE, bank_plan
+from zju_protocol import CLASSES, DEFAULT_BANK, HOLDOUT, IMAGE_SIZE, bank_plan, classifier_run
 from zju_run import render_kind, verified_records
 
 
@@ -76,20 +76,46 @@ def valid_name(name):
     }
 
 
-def bind_detector(root, path, template=DEFAULT_BANK):
+def classifier_cohort(folder, data):
+    """Only read frozen inputs. Classification and localization can train in parallel."""
+    plan = classifier_run(folder)
+    info = read(folder / "inputs/manifest.json")
+    rows = folder / "inputs/test_rows.json"
+    require(
+        plan.get("set_manifest_sha") == info["bank_sha"] == data.sha
+        and plan.get("set_name") == data.name
+        and data.name in plan["methods"]
+        and digest(rows) == info["files"]["test_rows.json"],
+        "Different classifier inputs",
+    )
+    by_split = {}
+    entries = read(rows)
+    for split in ("holdout", "normal"):
+        pixels = sorted(r["sha"] for r in entries if r["split"] == split)
+        require(len(pixels) == len(set(pixels)) == HOLDOUT, f"Invalid classifier {split} cohort")
+        by_split[split] = pixels
+    return dict(seeds=plan["seeds"], classifier_test=by_split)
+
+
+def bind_detector(root, path, template=DEFAULT_BANK, classifier=None):
     """Pin an external immutable set to a fresh evaluation, leaving its pixels in place."""
     data = GeneratedSet(path)
     require(data.name, "Expected a named set")
     root.mkdir(parents=True, exist_ok=True)
+    cohort = classifier_cohort(classifier, data) if classifier else {}
     file = root / "protocol.json"
     if file.exists():
         prior = read(file)
+        require(
+            all(prior.get(k) == v for k, v in cohort.items()), "Cannot change the frozen detector cohort"
+        )
         require(
             prior.get("set_manifest_sha") == data.sha and Path(prior["set_dir"]).samefile(path),
             "Output directory already bound to a different source",
         )
     else:
         raw = read(template)
+        raw.update(cohort)
         raw.update(
             set_dir=str(path.resolve()),
             set_manifest_sha=data.sha,

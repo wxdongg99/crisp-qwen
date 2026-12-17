@@ -27,6 +27,8 @@ NORMAL_POOL = NORMALS_PER_PATTERN * len(CLASSES)
 RENDER_SEEDS = (42, 43)
 PILOT_RENDER_STEPS = 40
 DEFAULT_BANK = CONFIGS / "zju_cfg345.json"
+PRIMARY_LOCALIZATION = ("macro_ap", "small_ap", "pro")
+SMALL_AREA = 0.2
 
 
 def positive(value, name):
@@ -64,7 +66,7 @@ CLASSIFIER_SELECTIONS = ("best_test", "final")
 
 
 def classification_selection(raw):
-    mode = raw.get("selection", "best_test")
+    mode = raw.get("selection", "final")
     # Signed historical protocols described the final-only rule in prose.
     if isinstance(mode, str) and mode.startswith("final only"):
         return "final"
@@ -115,6 +117,16 @@ def classifier_run(root):
     sizes = {entry["rows"] for entry in cached.values()}
     require(len(sizes) == 1, "Methods must use the same number of images")
     return classification_plan(raw, sizes.pop())
+
+
+def check_classifier_cohort(plan, hashes):
+    reference = plan.get("classifier_test")
+    if reference is not None:
+        require(
+            sorted(hashes[:HOLDOUT]) == reference["holdout"]
+            and sorted(hashes[HOLDOUT:]) == reference["normal"],
+            "Detector and classifier test cohorts disagree",
+        )
 
 
 def detector_plan(raw, positives=None):

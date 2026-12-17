@@ -9,7 +9,6 @@ from PIL import Image
 from zju_common import digest, read
 from zju_protocol import GUIDE_SLOTS, PILOT_RENDER_STEPS, RENDER_SEEDS
 from zju_render import Batch, RenderSpec, render
-from zju_run import identify
 from zju_vae import add_vae, default_model, resolve_vae
 
 
@@ -37,12 +36,6 @@ def launch_spec(args):
     if args.only_lora:
         identity["only_lora"] = True
     return identity
-
-
-def check_launch(args):
-    spec = launch_spec(args)
-    args.dest.mkdir(parents=True, exist_ok=args.resume)
-    identify(args.dest, "render", spec, "launch.json", args.resume)
 
 
 def condition(data, row):

@@ -1,11 +1,22 @@
 """Report paired downstream results only after both replay verifiers pass for every method."""
 
 import argparse
+import csv
+import math
 from pathlib import Path
 from statistics import mean, stdev
 
+from zju_cls_data import final_results
 from zju_common import atomic_json, atomic_text, digest, read, require, write_csv
-from zju_protocol import CLASSES, HOLDOUT, VALIDATION, bank_plan, classifier_run
+from zju_protocol import (
+    CLASSES,
+    HOLDOUT,
+    PRIMARY_LOCALIZATION,
+    SMALL_AREA,
+    VALIDATION,
+    bank_plan,
+    classifier_run,
+)
 
 PIXEL = ("ap_p", "auroc_p", "f1_p", "pro", "auroc_i")
 
@@ -25,141 +36,241 @@ def result_row(method, seed, m, measures=None):
     )
     row.update({f"recall_{label}": v for label, v in zip(CLASSES, m["recall"])})
     if measures is not None:
+        ap = measures["class_ap"]
+        require(set(ap) == set(CLASSES), "Missing pattern AP")
+        row["macro_ap"] = mean(ap.values())
+        for key in ("small_ap", "large_ap"):
+            if measures[key] is not None:
+                row[key] = measures[key]
         row.update({k: measures[k] for k in PIXEL})
-        row.update({f"ap_{label}": measures["class_ap"][label] for label in CLASSES})
+        row.update({f"ap_{label}": ap[label] for label in CLASSES})
     return row
+
+
+def area_records(detector, proof, method, seeds):
+    """Older verified runs kept area AP only in the verifier's per-seed CSV."""
+    path = detector / "localization.csv"
+    if "localization_sha" in proof:
+        require(proof["area_threshold"] == SMALL_AREA, "Different area threshold")
+        require(digest(path) == proof["localization_sha"], "Changed localization table")
+    with path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    require(
+        len(rows) == len(seeds)
+        and {int(r["seed"]) for r in rows} == set(seeds)
+        and all(r["cfg"] == method for r in rows),
+        "Wrong localization seeds or method",
+    )
+    return {int(r["seed"]): r for r in rows}
+
+
+def checked_areas(row, metrics):
+    for key, value in {**metrics["class_ap"], **{k: metrics[k] for k in PIXEL}}.items():
+        require(math.isclose(float(row[key]), value, abs_tol=1e-10), "Stale localization table")
+    areas = {k: float(row[k]) if row[k] else None for k in ("small_ap", "large_ap")}
+    require(all(v is None or 0 <= v <= 1 for v in areas.values()), "Invalid area AP")
+    return dict(metrics, **areas)
+
+
+def verified_inputs(root, name, bank, signatures):
+    run = root / "eval" / name
+    check = read(root / f"checks/{name}.json")
+    index = root / "sets" / name / "manifest.json"
+    require(
+        check["paired_sha"] == bank["paired_sha"]
+        and check["manifest_sha"] == bank["manifest_sha"]
+        and check["set_sha"] == digest(index)
+        and check["pixel_differences"] == 0,
+        name,
+    )
+    detector, cls = run / "loc", run / "cls"
+    loc = bank_plan(detector / "protocol.json")
+    clf = classifier_run(cls)
+    seeds = loc["seeds"]
+    require(seeds == clf["seeds"] and len(seeds) > 1, "Unpaired seeds")
+    require(
+        clf["set_manifest_sha"] == check["set_sha"] == loc["set_manifest_sha"],
+        "Stale downstream inputs",
+    )
+    paired(
+        signatures,
+        "cohort",
+        None,
+        (
+            seeds,
+            loc["epochs"],
+            clf["epochs"],
+            clf["selection"],
+            digest(cls / "inputs/test.npy"),
+            digest(cls / "inputs/test_rows.json"),
+        ),
+    )
+    loc_proof, cls_proof = read(detector / "verified.json"), read(cls / "verified.json")
+    require(
+        loc_proof["runs"] == len(seeds)
+        and loc_proof["test"] == 2 * HOLDOUT
+        and loc_proof["max_prediction_delta"] is not None
+        and loc_proof["test_intersections"] == 0,
+        "Localization replay missing",
+    )
+    require(
+        cls_proof.get("selection", "final") == clf["selection"]
+        and cls_proof["paired_seeds"] == seeds
+        and cls_proof["gpu_label_differences"] == 0
+        and cls_proof["runs"] == len(clf["methods"]) * len(seeds),
+        "Classifier replay missing",
+    )
+    areas = area_records(detector, loc_proof, name, seeds)
+    real = read(cls / "inputs/test_rows.json")
+    require(
+        cls_proof["protocol_sha256"] == digest(cls / "protocol.json")
+        and cls_proof["source_manifest_sha256"] == digest(cls / "inputs/manifest.json")
+        and digest(cls / "inputs/test_rows.json")
+        == read(cls / "inputs/manifest.json")["files"]["test_rows.json"],
+        "Stale classifier verification",
+    )
+    return loc, clf, areas, real, cls_proof
+
+
+def verified_location(detector, name, seed, loc, area, signatures):
+    loc_record = read(detector / f"localization/{name}/{seed}/result.json")
+    paired(
+        signatures,
+        "localization",
+        seed,
+        [loc_record[k] for k in ("full_init", "pair_sha", "gt_sha", "test_sha", "schedule_sha", "steps")],
+    )
+    require(
+        (loc_record["scale"], loc_record["seed"], loc_record["epoch"]) == (name, seed, loc["epochs"])
+        and loc_record["protocol_sha"] == digest(detector / "protocol.json")
+        and loc_record["manifest_sha"] == loc["set_manifest_sha"],
+        "Stale localization result",
+    )
+    return checked_areas(area, loc_record["metrics"])
 
 
 def collect(root, names):
     bank = read(root / "checks/bank.json")
-    require(digest(root / "data/manifest.json") == bank["manifest_sha"], "Changed Q95 manifest")
+    require(digest(root / "data/manifest.json") == bank["manifest_sha"], "Changed input manifest")
     signatures = {}
     rows = []
     for name in names:
-        check = read(root / f"checks/{name}.json")
-        index = root / "sets" / name / "manifest.json"
-        require(
-            check["paired_sha"] == bank["paired_sha"]
-            and check["manifest_sha"] == bank["manifest_sha"]
-            and check["set_sha"] == digest(index)
-            and check["pixel_differences"] == 0,
-            name,
-        )
         run = root / "eval" / name
-        detector = run / "loc"
+        loc, clf, areas, real, proof = verified_inputs(root, name, bank, signatures)
         cls = run / "cls"
-        loc = bank_plan(detector / "protocol.json")
-        clf = classifier_run(cls)
-        seeds = loc["seeds"]
-        require(seeds == clf["seeds"] and len(seeds) > 1, "Unpaired seeds")
-        require(
-            clf["set_manifest_sha"] == check["set_sha"] == loc["set_manifest_sha"],
-            "Stale downstream inputs",
-        )
-        paired(
-            signatures,
-            "cohort",
-            None,
-            (
-                seeds,
-                loc["epochs"],
-                clf["epochs"],
-                clf["selection"],
-                digest(cls / "inputs/test.npy"),
-                digest(cls / "inputs/test_rows.json"),
-            ),
-        )
-        a, b = read(detector / "verified.json"), read(cls / "verified.json")
-        require(
-            a["runs"] == len(seeds)
-            and a["test"] == 2 * HOLDOUT
-            and a["max_prediction_delta"] is not None
-            and a["test_intersections"] == 0,
-            "Localization replay missing",
-        )
-        require(
-            b.get("selection", "final") == clf["selection"]
-            and b["paired_seeds"] == seeds
-            and b["gpu_label_differences"] == 0
-            and b["runs"] == len(clf["methods"]) * len(seeds),
-            "Classifier replay missing",
-        )
-        for seed in seeds:
-            loc_record = read(detector / f"localization/{name}/{seed}/result.json")
-            paired(
-                signatures,
-                "localization",
-                seed,
-                [
-                    loc_record[k]
-                    for k in ("full_init", "pair_sha", "gt_sha", "test_sha", "schedule_sha", "steps")
-                ],
-            )
+        for seed in loc["seeds"]:
+            measures = verified_location(run / "loc", name, seed, loc, areas[seed], signatures)
             for method in clf["methods"]:
                 require(method in (name, "base"), "Unexpected classifier")
                 rec = read(cls / f"runs/{method}/{seed}/result.json")
                 paired(signatures, "classification", seed, [rec[k] for k in ("init", "schedule")])
-                best = clf["selection"] == "best_test"
-                m = rec["metrics"]["legacy" if best else "primary"]
                 require(
-                    m["n"] == (HOLDOUT + VALIDATION if best else HOLDOUT),
-                    "Unexpected classification denominator",
+                    (rec["method"], rec["seed"], rec.get("selection", "final"))
+                    == (method, seed, clf["selection"])
+                    and rec["protocol"] == proof["protocol_sha256"]
+                    and rec["input_manifest"] == proof["source_manifest_sha256"],
+                    "Stale classifier result",
                 )
-                entry = result_row(method, seed, m, loc_record["metrics"] if method == name else None)
-                if best:
-                    require(
-                        rec["selection"] == "best_test"
-                        and rec["best_sha"] == digest(cls / f"runs/{method}/{seed}/best.pt"),
-                        "Stale classifier selection",
-                    )
-                    entry.update(
-                        selected_epoch=rec["selected_epoch"],
-                        final_accuracy=rec["final_metrics"]["legacy"]["accuracy"],
-                    )
+                final, comparison = final_results(cls / f"runs/{method}/{seed}", rec, real)
+                entry = result_row(method, seed, final["primary"], measures if method == name else None)
+                entry.update(comparison)
                 rows.append(entry)
     require(len({(r["method"], r["seed"]) for r in rows}) == len(rows), "Duplicate seed or control")
     return rows
 
 
-def report(root, rows, *, localization_positives=HOLDOUT):
-    positives = rows[0]["images"]
-    require(all(r["images"] == positives for r in rows), "Mixed classification denominators")
-    best = "selected_epoch" in rows[0]
-    require(all(("selected_epoch" in r) == best for r in rows), "Mixed selection protocols")
-    rule = (
-        f"分类按每个方法和种子在 {positives} 张验证图上的最高 Top-1 选轮，同分取最早一轮。选轮分数不代表独立测试成绩。定位固定末轮。"
-        if best
-        else "固定末轮。"
-    )
-    metrics = ["accuracy", "macro_f1", *PIXEL]
-    if best:
-        metrics.insert(1, "final_accuracy")
-    lines = [
-        "# ZJU 混合底图评测",
-        "",
-        f"{rule}分类每种子 {positives} 张真实缺陷图，定位每种子 {localization_positives} 张真实缺陷图和 {HOLDOUT} 张独立正常图。表内为百分数，按下游种子计算均值和样本标准差。",
-        "",
-        "|方法|"
-        + ("最高验证 Top-1|末轮 Top-1" if best else "分类准确率")
-        + "|Macro F1|AP-P|AUROC-P|F1-P|PRO|AUROC-I|",
-        "|---|" + "---:|" * len(metrics),
-    ]
+def summarize(rows):
     summary = {}
     for method in dict.fromkeys(r["method"] for r in rows):
         samples = [r for r in rows if r["method"] == method]
+        require(len({r["seed"] for r in samples}) == len(samples), "Duplicate seed or control")
+        require(all(r.keys() == samples[0].keys() for r in samples), "Missing paired metrics")
         stats = {}
-        for metric in samples[0].keys() - {"method", "seed", "correct", "images", "selected_epoch"}:
+        for metric in sorted(
+            samples[0].keys() - {"method", "seed", "correct", "images", "selected_epoch"}
+        ):
             values = [r[metric] for r in samples]
-            stats[metric] = dict(mean=mean(values), sample_sd=stdev(values), seeds=len(values))
+            stats[metric] = dict(
+                mean=mean(values), sample_sd=stdev(values) if len(values) > 1 else None, seeds=len(values)
+            )
         summary[method] = stats
-        text = [
-            f"{stats[k]['mean'] * 100:.2f} ± {stats[k]['sample_sd'] * 100:.2f}" if k in stats else "—"
-            for k in metrics
+    return summary
+
+
+def table(summary, columns):
+    lines = ["|方法|" + "|".join(columns.values()) + "|", "|---|" + "---:|" * len(columns)]
+    for method, stats in summary.items():
+        cells = [method]
+        for k in columns:
+            if k not in stats:
+                cells.append("—")
+                continue
+            val = stats[k]
+            text = f"{val['mean'] * 100:.2f}"
+            if val["sample_sd"] is not None:
+                text += f" ± {val['sample_sd'] * 100:.2f}"
+            cells.append(text)
+        lines.append("|" + "|".join(cells) + "|")
+    return lines
+
+
+def report(root, rows, *, localization_positives=HOLDOUT):
+    positives = rows[0]["images"]
+    require(all(r["images"] == positives for r in rows), "Mixed classification denominators")
+    tracked = "selected_epoch" in rows[0]
+    require(all(("selected_epoch" in r) == tracked for r in rows), "Mixed selection protocols")
+    if tracked:
+        require(
+            all(
+                math.isclose(
+                    r["best_minus_final"], r["best_accuracy_48"] - r["final_accuracy_48"], abs_tol=1e-12
+                )
+                and r["best_minus_final"] >= 0
+                for r in rows
+            ),
+            "Invalid paired accuracy gap",
+        )
+    summary = summarize(rows)
+    cohort = "补充评测" if positives == HOLDOUT + VALIDATION else "末轮评测"
+    columns = {"accuracy": "Top-1", "macro_f1": "Macro F1"}
+    columns.update(zip(PRIMARY_LOCALIZATION, ("布种平均 AP", "小缺陷 AP", "PRO")))
+    columns.update(ap_p="总体 AP-P", auroc_p="AUROC-P", f1_p="F1-P", auroc_i="AUROC-I")
+    lines = [
+        f"# ZJU 混合底图{cohort}",
+        "",
+        f"分类每种子 {positives} 张真实缺陷图，定位每种子 {localization_positives} 张真实缺陷图和 {HOLDOUT} 张独立正常图。"
+        f"分类和定位均用末轮权重。下游 {len({r['seed'] for r in rows})} 个种子的均值 ± 样本标准差，单位为 %。",
+        "",
+        f"每个种子先对四个布种的 AP 等权平均。小缺陷 AP 使用面积占比 ≤ {SMALL_AREA:.0%} 的缺陷图和全部正常图。总体 AP-P 汇集全部像素。",
+        "",
+        *table(summary, columns),
+        "",
+    ]
+    if "final_accuracy_48" in rows[0]:
+        lines.extend(
+            [
+                f"## 补充对照 · {HOLDOUT + VALIDATION} 张分类验证图",
+                "",
+                "007–009 参与过生成器验证。最高验证 Top-1 只用于旧协议对照。差值逐种子在同一批图上计算。没有逐轮预测时用 — 表示不可计算。",
+                "",
+                *table(
+                    summary,
+                    {
+                        "final_accuracy_48": "末轮 Top-1",
+                        "best_accuracy_48": "最高验证 Top-1",
+                        "best_minus_final": "最佳轮 − 末轮（百分点）",
+                    },
+                ),
+                "",
+            ]
+        )
+    if tracked:
+        lines += [
+            "本批运行启用了 best_test，逐轮评分覆盖了 010–018。末轮权重按预定训练预算取用，不能把最佳轮的留出子集当作独立测试结果。",
+            "",
         ]
-        lines.append("|" + "|".join([method, *text]) + "|")
-    lines.extend(
-        ["", "base 是单独的未编辑底图分类对照。每种方法只生成一套图像，三个种子用于训练下游模型。", ""]
-    )
+    if "base" in summary:
+        lines += ["base 是未编辑底图分类对照。每种方法只生成一套图像。", ""]
     keys = dict.fromkeys(k for row in rows for k in row)
     write_csv(root / "paired_seeds.csv", [{**keys, **r} for r in rows])
     atomic_json(root / "paired_summary.json", summary)
@@ -170,5 +281,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--methods", nargs="+", default=["ldm", "lora", "patterns"])
+    p.add_argument(
+        "--out", type=Path, help="Write a new report directory without changing the source run"
+    )
     args = p.parse_args()
-    report(args.root, collect(args.root, args.methods))
+    rows = collect(args.root, args.methods)
+    if args.out:
+        args.out.mkdir(parents=True, exist_ok=False)
+    report(args.out or args.root, rows)

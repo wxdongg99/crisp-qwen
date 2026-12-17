@@ -23,7 +23,7 @@ cache=$(mktemp -d)
 trap 'rm -rf -- "$cache"' EXIT
 PYTHONPYCACHEPREFIX="$cache" "$python_bin" -m compileall -q "${paths[@]}"
 "$python_bin" analysis/restore.py
-"$python_bin" -O -m unittest tests.test_repository tests.test_zju_cohort
+"$python_bin" -O -m unittest tests.test_repository tests.test_zju_cohort tests.test_evaluation_policy
 if [[ $mode == --core ]]; then
   "$python_bin" -m unittest tests.test_model_download tests.test_zju_normals tests.test_zju_rotation \
     tests.test_zju_pairs tests.test_zju_maskbank tests.test_zju_run

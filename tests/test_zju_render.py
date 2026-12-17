@@ -88,6 +88,8 @@ class RenderTests(unittest.TestCase):
         first = dest / "cfg-3/pattern16_000.png"
         stamp = first.stat().st_mtime_ns
         (dest / "result.json").unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete render.*result.json"):
+            list(verified_records(dest, read(dest / "launch.json"), self.keys))
         ledger.write_bytes(records[0] + records[2])
         self.seeds.clear()
         resumed = replace(self.spec, resume=True)

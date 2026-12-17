@@ -89,9 +89,69 @@ class AdapterTests(unittest.TestCase):
                 v for k, v in pipe.transformer.named_parameters() if "lora_A." + label + "." in k
             )
             self.assertTrue((layer == (1 if label == "pattern16" else 2)).all())
+        probe = pipe.transformer.transformer_blocks[0].attn.to_q
+        x = torch.ones(1, probe.in_features)
+        adapted = probe(x)
+        switch("qwen")
+        torch.testing.assert_close(probe(x), probe.base_layer(x))
+        self.assertFalse(torch.equal(adapted, probe(x)))
+        switch("pattern16")
+        torch.testing.assert_close(probe(x), adapted)
         routes["pattern18"] = dict(routes["pattern16"], weight_sha="corrupt")
         with self.assertRaises(ValueError):
             switch("pattern18")
+
+    def test_base_after_lora_disables_then_reactivates_without_reloading(self):
+        pipe = MagicMock()
+        pipe.get_active_adapters.return_value = ["first"]
+        switch = LoRA.load_for_inference(pipe, SimpleNamespace(routes=None, weights=self.root))
+        switch("qwen")
+        pipe.disable_lora.assert_not_called()
+        switch("lora")
+        switch("qwen")
+        pipe.disable_lora.assert_called_once()
+        switch("lora")
+        pipe.enable_lora.assert_called_once()
+        pipe.load_lora_weights.assert_called_once()
+
+    def test_tail_without_projection_uses_global_sampler(self):
+        from zju_cfg import run
+        from zju_common import atomic_json
+
+        folder = self.root / "pattern16" / "step-00010"
+        folder.mkdir(parents=True)
+        atomic_json(folder.parent / "config.json", dict(tune="tail", pattern="pattern16", spatial=False))
+        atomic_json(folder / "validation.json", dict(step=10, adapter_sha="test"))
+        atomic_json(self.root / "preview.json", [dict(key="pattern16_000", label="pattern16")])
+        a = SimpleNamespace(
+            checkpoint=folder,
+            tokens=None,
+            pattern_root=None,
+            pattern_step=None,
+            model="model",
+            vae="original",
+            protocol=None,
+            full=False,
+            cfg=None,
+            bank=None,
+            data=self.root,
+            dest=self.root / "out",
+            scales=[3],
+            steps=2,
+            batch=1,
+            shard=0,
+            shards=1,
+            limit=None,
+            negative="",
+            resume=False,
+        )
+        with patch("zju_cfg.resolve_vae"), patch("zju_cfg.render") as render:
+            run(a)
+        spec = render.call_args.args[0]
+        self.assertEqual((spec.kind, spec.guidance), ("tail", "global"))
+        self.assertEqual(spec.routes[None]["checkpoint"], str(folder))
+        self.assertTrue(Tail.needs_coverage({"spatial": True}))
+        self.assertFalse(LoRA.needs_coverage({}))
 
     def test_tail_switch_restores_projection_and_weights(self):
         options = TailOptions("tiny", storage="full", text_noise=0.05)

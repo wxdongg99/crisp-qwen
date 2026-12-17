@@ -14,7 +14,16 @@ from summarize_zju_mixed import paired, report
 from zju_common import atomic_json, digest, hash_bytes, read, write_csv
 from zju_maskbank import generation_seed
 from zju_pairs import fingerprint, mark, prompt_for
-from zju_protocol import CLASSES, DEFAULT_BANK, IMAGE_SIZE, NORMAL_POOL, NORMALS_PER_PATTERN
+from zju_protocol import (
+    CLASSES,
+    CONFIGS,
+    DEFAULT_BANK,
+    HOLDOUT,
+    IMAGE_SIZE,
+    NORMAL_POOL,
+    NORMALS_PER_PATTERN,
+    check_classifier_cohort,
+)
 from zju_sets import GeneratedSet, bind_detector, build
 
 
@@ -177,6 +186,46 @@ class GeneratedSetTests(unittest.TestCase):
         self.assertEqual(read(plan)["scales"], ["shared"])
         self.assertEqual(bind_detector(self.out, self.data).sha, dataset.sha)
         self.assertEqual(plan.read_bytes(), saved)
+
+    def test_pair_detector_to_signed_classifier_inputs(self):
+        source = self.root / "classifier"
+        inputs = source / "inputs"
+        inputs.mkdir(parents=True)
+        dataset = GeneratedSet(self.data)
+        raw = dict(
+            read(CONFIGS / "zju_classification.json"),
+            methods=[dataset.name],
+            set_name=dataset.name,
+            set_manifest_sha=dataset.sha,
+            seeds=[19, 42],
+        )
+        atomic_json(source / "protocol.json", raw)
+        rows = [
+            dict(sha=f"{split}_{i}", split=split)
+            for split in ("holdout", "val", "normal")
+            for i in range(HOLDOUT)
+        ]
+        atomic_json(inputs / "test_rows.json", rows)
+        atomic_json(
+            inputs / "manifest.json",
+            dict(
+                bank_sha=dataset.sha,
+                files={"test_rows.json": digest(inputs / "test_rows.json")},
+                protocol_sha=digest(source / "protocol.json"),
+                methods={dataset.name: dict(rows=len(dataset.rows))},
+            ),
+        )
+        bind_detector(self.out, self.data, classifier=source)
+        plan = read(self.out / "protocol.json")
+        self.assertEqual(plan["seeds"], raw["seeds"])
+        hashes = [r["sha"] for r in rows if r["split"] != "val"]
+        check_classifier_cohort(plan, hashes)
+        hashes[0] = rows[HOLDOUT]["sha"]
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            check_classifier_cohort(plan, hashes)
+        atomic_json(inputs / "test_rows.json", [])
+        with self.assertRaisesRegex(ValueError, "classifier inputs"):
+            bind_detector(self.out, self.data, classifier=source)
 
     def test_changed_manifest_requires_a_new_evaluation(self):
         bind_detector(self.out, self.data)

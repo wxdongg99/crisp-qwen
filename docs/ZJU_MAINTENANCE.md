@@ -45,6 +45,9 @@ PY
 
 ## 适配器和校验
 
+渲染用适配器的 `checkpoint` 解析单份权重，按布种的清单由 [zju_routes.py](../scripts/zju_routes.py) 校验。`config["spatial"]` 只记录 tail 是否训练了 LFP 投影。`needs_coverage(config)` 表示采样是否必须提供覆盖率。`--no-spatial` 的 tail 默认可以全局引导，显式传 `--cfg` 和 `--bank` 可使用分区引导。带投影的 tail 仍需要覆盖率。v2 必须有 `run.json`、`result.json` 和图像账本才能导入，未完成时先用原命令加 `--resume` 续跑。
+
+
 新增训练权重时，在 [zju_adapters.py](../scripts/zju_adapters.py) 实现适配器并加入 ADAPTERS。训练入口读取其默认学习率、快照计划、前向准备和条件处理，渲染入口读取提示词、文本钩子和载入函数。适配器负责专属权重核验，协议、样本顺序、优化器步数和随机状态由共用代码检查。已有存储模型可以复用。新的序列化格式仍需对应的读写和完整性测试。按布种的 tail 继续保留压缩增量，降低常驻磁盘空间。
 
 [默认训练](ZJU_IMG2IMG_FLOW.md)依次训练独立布种 LoRA。传 `--pattern pattern16` 选择单一布种的训练和验证子集，传 `--tune tail` 才切换到最后两块微调。每种布料单独建目录，`--pattern-root` 通过目标类别选权重，`--scales 3` 进行全局 CFG。每次只激活一个 LoRA。流训练核验器的 `--runs` 可比较同类权重的完整记录。旧 `--tail-runs` 保留短提示词 tail 限制。[独立 LoRA 2k 补充实验](ZJU_PATTERN_LORA.md)已通过四布种全量生成和三种子评测。

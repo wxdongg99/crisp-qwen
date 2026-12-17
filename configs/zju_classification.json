@@ -12,8 +12,8 @@
     "pattern18",
     "pattern19"
   ],
-  "primary": "Top-1 on 007..018 (48 real defects). Select the first highest-accuracy epoch separately per method and seed.",
-  "secondary": "Report all other metrics at the same epoch. The 010..018 subset (36) overlaps selection. Retain the final epoch separately.",
+  "primary": "Final-epoch Top-1 on 010..018 (36 real defects). No evaluation-based checkpoint selection.",
+  "secondary": "Final-epoch metrics on 007..018 (48 defects) and controls. Optional best_test is a retrospective comparison on 48 images.",
   "controls": "Train with only the unedited normal bases mapped to the same generated slots and class labels. Test all models on 36 separate normal/test images and the 36 images from 010..018 with GT regions replaced by interpolation. These are diagnostic only.",
   "classifier": "ImageNet ResNet34, replace fc with 4 outputs, full fine-tuning, raw 256px RGB/255, no extra normalization or augmentation.",
   "weights_sha256": "b627a593bcbe140c234610266fe4f8ae95ea42fc881d091c9b6052e6b1d0590f",
@@ -31,7 +31,7 @@
   "weight_decay": 0,
   "lr": 0.0001,
   "gamma": 0.2,
-  "selection": "best_test",
+  "selection": "final",
   "lr_drop_fractions": [
     0.8,
     0.9

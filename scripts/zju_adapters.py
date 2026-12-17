@@ -3,6 +3,7 @@
 import json
 import math
 import struct
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,7 +13,8 @@ from peft import get_peft_model_state_dict
 from safetensors.torch import load_file
 
 from qwen_compat import collate_lora_metadata
-from zju_common import digest, require
+from zju_common import digest, read, require
+from zju_routes import route_info
 from zju_compact import DELTA, linear_matrix, reference, save_delta
 from zju_flow import model_with_lora
 from zju_protocol import GUIDE_SLOTS, TAIL_COUNT
@@ -68,7 +70,22 @@ def canonical_lora(path):
 
 class Inference:
     restore_from_export = None
-    spatial = False
+
+    @staticmethod
+    def global_context():
+        return nullcontext()
+
+    @staticmethod
+    def needs_coverage(config):
+        return False
+
+    @classmethod
+    def checkpoint(cls, folder, config):
+        weight_sha = digest(folder / cls.filename)
+        receipt = folder / "validation.json"
+        if receipt.is_file():
+            require(read(receipt)["adapter_sha"] == weight_sha, "Changed checkpoint weights")
+        return config, None, dict(adapter=str(folder), weight_sha=weight_sha)
 
     @staticmethod
     def prompt(row, config):
@@ -84,6 +101,10 @@ class Inference:
 
 
 class Tokens(Inference):
+    @classmethod
+    def checkpoint(cls, folder, config):
+        return config, None, dict(tokens=str(folder), adapter=None, weight_sha=digest(folder))
+
     @staticmethod
     def text_hook(pipe, spec):
         return FabricTokens(pipe, spec.weights)
@@ -110,10 +131,18 @@ class LoRA(Inference):
     @classmethod
     def load_for_inference(cls, pipe, spec):
         loaded = set()
+        disabled = False
 
         def switch(target):
+            nonlocal disabled
             if target == "qwen":
+                if loaded and not disabled:
+                    pipe.disable_lora()
+                    disabled = True
                 return
+            if disabled:
+                pipe.enable_lora()
+                disabled = False
             if spec.routes:
                 route = spec.routes[target]
                 if target not in loaded:
@@ -125,8 +154,9 @@ class LoRA(Inference):
                     loaded.add(target)
                 pipe.set_adapters(target)
                 require(pipe.get_active_adapters() == [target], "Wrong pattern adapter")
-            else:
+            elif not loaded:
                 pipe.load_lora_weights(str(spec.weights), local_files_only=True)
+                loaded.add(target)
                 require(len(pipe.get_active_adapters()) == 1, "Missing adapter")
             pipe.transformer.eval()
 
@@ -190,8 +220,22 @@ class LoRA(Inference):
 
 
 class Tail(Inference):
-    spatial = True
     eager = True
+
+    @staticmethod
+    def global_context():
+        # Even a tail without LFP mixes FP32 trainable blocks and a BF16 base.
+        return torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False)
+
+    @staticmethod
+    def needs_coverage(config):
+        # The saved flag describes the learned projection, not the sampler.
+        return config["spatial"]
+
+    @classmethod
+    def checkpoint(cls, folder, config):
+        config, route = route_info(folder, config.get("pattern"))
+        return config, {None: route}, route
 
     @staticmethod
     def load_for_inference(pipe, spec):

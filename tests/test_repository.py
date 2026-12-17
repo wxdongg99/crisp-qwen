@@ -62,7 +62,12 @@ class RepositoryTests(unittest.TestCase):
                 pixels(wrong)
 
     def test_document_links(self):
-        for path in [ROOT / "README.md", ROOT / "analysis/README.md", *(ROOT / "docs").glob("*.md")]:
+        for path in [
+            ROOT / "README.md",
+            ROOT / "CONTRIBUTING.md",
+            ROOT / "analysis/README.md",
+            *(ROOT / "docs").glob("*.md"),
+        ]:
             for link in re.findall(r"\]\(([^)\s]+)\)", path.read_text(encoding="utf-8")):
                 if link.startswith(("https://", "http://", "#", "/", "mailto:")):
                     continue

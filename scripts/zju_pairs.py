@@ -66,7 +66,14 @@ def interpolate(image, mask):
     return Image.fromarray(src.round().clip(0, 255).astype("uint8"))
 
 
-def export(small, raw, dest):
+def normal_rgb(path, resample):
+    """Use the same spatial kernel for pilot backgrounds and independent test normals."""
+    kernels = {"lanczos": Image.Resampling.LANCZOS, "bicubic": Image.Resampling.BICUBIC}
+    with Image.open(path) as source:
+        return source.convert("RGB").resize(IMAGE_SIZE, kernels[resample])
+
+
+def export(small, raw, dest, normal_resample="lanczos"):
     from datasets import Dataset, Features
     from datasets import Image as ImageFeature
     from datasets import Value, load_dataset
@@ -107,6 +114,9 @@ def export(small, raw, dest):
                 mask_sha256=hashlib.sha256(mask.tobytes()).hexdigest(),
                 caption=prompt_for(label),
             )
+            # Absence means legacy bicubic. Preserve the original manifest on replay.
+            if normal_resample != "bicubic":
+                row["normal_resample"] = normal_resample
             folder = dest / "pairs" / key
             folder.mkdir()
             tgt.save(folder / "target.png")
@@ -122,11 +132,7 @@ def export(small, raw, dest):
                 require(mark(proxy, mask).tobytes() == guide.tobytes(), "Proxy changes visible pixels")
                 proxy.save(folder / "proxy.png")
                 identifier = ids[i - len(SPLITS["train"])]
-                base = (
-                    Image.open(raw / f"Images/{identifier}.jpg")
-                    .convert("RGB")
-                    .resize(IMAGE_SIZE, Image.Resampling.BICUBIC)
-                )
+                base = normal_rgb(raw / f"Images/{identifier}.jpg", normal_resample)
                 row.update(base_id=identifier, base_sha256=fingerprint(base))
                 if row["base_sha256"] in seen:
                     raise ValueError(f"Duplicate base {identifier}")
@@ -158,5 +164,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     for arg in ("small", "raw", "dest"):
         ap.add_argument("--" + arg, type=Path, required=True)
-    args = ap.parse_args()
-    export(args.small, args.raw, args.dest)
+    ap.add_argument(
+        "--normal-resample",
+        choices=("lanczos", "bicubic"),
+        default="lanczos",
+        help="Use bicubic only to recreate the historical pairs and normal test split.",
+    )
+    export(**vars(ap.parse_args()))

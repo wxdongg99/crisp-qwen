@@ -2,17 +2,24 @@
 
 本实验复用 [全量 CFG 实验](ZJU_CFG345.md)中的 AdamW 全图 2k 权重输出，评估 CFG 3、4、5 三档。类别的固定顺序为 pattern16、pattern17、pattern18、pattern19。这是布种分类，得分不能替代异常与正常的二分类，也不能说明模型学会了跨布种区分缺陷类型。
 
-## 新运行的默认选轮规则
+## 如何比较新方法
 
-从 2026-12-17 起，[分类配置](../configs/zju_classification.json) 默认使用 `best_test`，与本地 CRISP 的分类选轮标准一致。每种生成方法、每个分类种子独立训练到预定轮数。每轮用 eval 模式计算 007–018 全部 48 张真实缺陷图的四分类 Top-1，取准确率最高的一轮，并列保留最早的一轮。训练准确率、正常图和插值图不参与选轮。所有布种召回率、Macro F1、混淆矩阵以及 36 张子集均使用这同一轮权重。
+[新分类协议](../configs/zju_classification.json)默认为 `final`。先固定训练预算，训练过程不逐轮读取真实图分数。末轮权重在 010–018 共 36 张真实缺陷图上报四布种 Top-1。每类 9 张。007–009 已用于生成器验证，007–018 共 48 张的成绩只列在附表。两组缺陷图相互嵌套，不能把分母相加。重复分析同一数据集也会影响方案选择。
 
-48 张图同时用于选轮和报分，最高分属于验证集成绩。010–018 的 36 张也包含在选轮样本内，不能称为独立测试集。定位器仍固定末轮。跨种子汇总先逐种子选轮再计算均值和样本标准差。不同选轮规则的实验不能直接混入同一汇总。
+| 运行选项 | 主表与逐图预测 | 48 张补充对照 |
+|---|---|---|
+| 默认 `--selection final` | 末轮，36 张 | 末轮。没有逐轮预测，最高轮和差值留空 |
+| `--selection best_test` | 仍用固定末轮，36 张 | 保存最高轮、末轮和两者之差。并列保留最早一轮 |
 
-- `best.pt` 和 `logits.npy` 保存选中轮权重和预测。`result.json` 中的 `selected_epoch` 从 1 开始，`metrics` 为该轮所有指标，`train` 含逐轮验证预测、正确数和准确率。
-- `last.pt` 用于续跑，中间断点同时包含截至该轮的最佳权重。结束时保留 `final.pt`、`final_logits.npy` 和 `final_metrics`，可对照末轮。只保留一份优化器状态。
-- 核验输出 `replay.csv` 列出各方法、种子的选中轮、验证准确率和末轮准确率。`summary.csv` 中 `legacy/accuracy` 为 48 张的最高验证准确率，`legacy/final_accuracy` 为末轮，`primary/accuracy` 为同一选中轮的 36 张子集。字段名沿用早期实验约定。
+`best_test` 用于与旧 CRISP 记录对照。它在每轮结束时查看 48 张图，其中包含全部 36 张留出图。最高分有选择偏差。不能把最高轮在其中 36 张上的表现称为独立测试成绩。新汇总从末轮 logits 复算两组指标，已看过的历史样本不会因此重新成为未见过的测试数据。
 
-新实验使用默认模板即可。在准备输入时向 `scripts/zju_classification.py` 传入 `--selection final` 可复现末轮方式。已有目录按签名协议继续运行，旧版 `final only` 协议仍读取末轮。旧目录未保存每轮验证结果，无法从末轮权重还原历史峰值。
+### 文件与单位
+
+- 默认运行的 `final.pt`、`logits.npy` 和 `result.json` 中的 `metrics` 均对应末轮。可恢复状态在 `last.pt`。
+- 旧口径对照保留原文件含义。`best.pt`、`logits.npy` 和 `metrics` 对应最高轮，`selected_epoch` 从 1 开始。末轮另存 `final.pt`、`final_logits.npy` 和 `final_metrics`。核验器检查逐轮预测和最早最高轮，分别回放两份模型。
+- 新版 `per_seed.csv` 和 `summary.csv` 中，`primary/accuracy` 为末轮 36 张，`legacy/accuracy` 为末轮 48 张。若启用对照，额外列出 `best_accuracy_48` 和 `best_minus_final`。同一种子内先算 48 张最佳轮准确率减去 48 张末轮准确率，再汇总均值和样本标准差。CSV 和 JSON 保存 0–1 的值，报告中的差值乘 100 表示百分点。
+- 准备输入时传 `--no-base` 可跳过未编辑底图对照，`--include-base` 可显式开启。混用同一批底图的方法只在第一组启用，后续各组传 `--no-base`。若底图配对不同，应分开汇总。
+- 已冻结的 `protocol.json` 与输入哈希保持原样。若要改变选轮或底图对照，请新建目录。旧版核验器写出的 CSV 保留旧含义，以当时的协议为准。
 
 ## 底图与标签
 
@@ -56,7 +63,7 @@ CFG 3 与 CFG 4 配对时 5 个种子均更高，与 CFG 5 配对时 4 胜 1 平
 
 ## 复现
 
-以下命令默认按新规则选轮。复现上方历史末轮实验时，在生成分类输入那条命令后加上 `--selection final`。新实验可以在准备输入前设置 [分类模板](../configs/zju_classification.json) 的 `epochs`。组装时根据样本行数、重复次数和批大小推导每轮更新量，训练和核验共用同一个运行目录内的协议。参考[配置与历史回放](ZJU_MAINTENANCE.md)。
+以下命令默认使用末轮。若要同时输出最高轮对照，请在准备分类输入时显式加上 `--selection best_test`。新实验可以在准备输入前设置 [分类模板](../configs/zju_classification.json) 的 `epochs`。组装时根据样本行数、重复次数和批大小推导每轮更新量，训练和核验共用同一个运行目录内的协议。参考[配置与历史回放](ZJU_MAINTENANCE.md)。
 
 在 Qwen 仓库根目录运行。使用与定位相同的 PyTorch 2.4.1、torchvision 0.19.1、NumPy、Pillow 和 scikit-learn 环境。`CRISP_PYTHON` 指向该环境的 Python，`PILOT_RUN` 指向 ZJU pilot，`FULL_RUN` 指向含 `sets/manifest.json` 和完整 CFG 图像目录的全量运行。预训练权重从本地 Torch Hub 缓存的 `resnet34-b627a593.pth` 读取，完整哈希见协议。训练前核验权重和数据指纹。
 

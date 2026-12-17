@@ -11,9 +11,16 @@ from PIL import Image
 
 from zju_common import atomic_json, deterministic, digest, hash_bytes, pixel_ap, read, require, write_csv
 from zju_edit_metrics import diagnostics, pixels
-from zju_loc_data import check_test, tensor, test_data
+from zju_loc_data import area_ap, check_test, tensor, test_data
 from zju_pairs import CLASSES
-from zju_protocol import HOLDOUT, bank_plan, learning_rate, make_schedule
+from zju_protocol import (
+    PRIMARY_LOCALIZATION,
+    SMALL_AREA,
+    bank_plan,
+    check_classifier_cohort,
+    learning_rate,
+    make_schedule,
+)
 from zju_sets import GeneratedSet, fabric, setting_name
 
 
@@ -147,8 +154,10 @@ def write_localization(root, plan, records, gt, denom, replay):
     summary = []
     for s in plan["scales"]:
         subset = [r for r in records if r["cfg"] == s]
-        for field in ["ap_p", "auroc_p", "f1_p", "pro", "auroc_i", "small_ap", "large_ap", *CLASSES]:
+        for field in [*PRIMARY_LOCALIZATION, "ap_p", "auroc_p", "f1_p", "auroc_i", "large_ap", *CLASSES]:
             v = [r[field] for r in subset]
+            if all(x is None for x in v):
+                continue
             summary.append(
                 dict(
                     cfg=s,
@@ -166,7 +175,10 @@ def write_localization(root, plan, records, gt, denom, replay):
         test_pixels=gt.size,
         positive_pixels=int(gt.sum()),
         per_fabric=denom,
-        primary="ap_p",
+        primary=list(PRIMARY_LOCALIZATION),
+        localization_sha=digest(root / "localization.csv"),
+        small_defects=int(((gt.mean((1, 2)) > 0) & (gt.mean((1, 2)) <= SMALL_AREA)).sum()),
+        area_threshold=SMALL_AREA,
         test_intersections=0,
         max_ap_delta=max(abs(r["ap_p"] - r["recomputed_ap"]) for r in records),
         max_prediction_delta=max(r["max_replay_error"] for r in records) if replay else None,
@@ -207,14 +219,12 @@ def localization(root, pilot, replay):
     images, gt, labels = test_data(pilot)
     test_hashes = [hash_bytes(x) for x in images]
     check_test(test_hashes, gt)
+    check_classifier_cohort(plan, test_hashes)
     gt_hashes = {hash_bytes(m) for m in gt if m.any()}
     for r in rows:
         require(r["mask_sha"] not in gt_hashes and r["base_sha"] not in test_hashes, r["key"])
         require(not any(v["rgb_sha"] in test_hashes for v in r["renders"].values()), r["key"])
     areas = gt.mean((1, 2))
-    small = areas <= 0.2
-    large = (areas > 0.2) | (areas == 0)
-    require(small.sum() + large.sum() == len(gt) + HOLDOUT, "Area grouping")
     denom = {
         label: dict(
             anomalous=int(((labels == label) & (areas > 0)).sum()),
@@ -247,14 +257,22 @@ def localization(root, pilot, replay):
                     cfg=s,
                     seed=seed,
                     **{k: metrics[k] for k in ("ap_p", "auroc_p", "f1_p", "pro", "auroc_i")},
-                    small_ap=pixel_ap(gt[small], scores[small]),
-                    large_ap=pixel_ap(gt[large], scores[large]),
+                    macro_ap=mean(by_label.values()),
+                    **area_ap(gt, scores),
                     **by_label,
                     recomputed_ap=ap,
                     max_replay_error=err,
                 )
             )
-            print("verified", s, seed, "AP", round(ap * 100, 3), "max score difference", err, flush=True)
+            print(
+                "verified",
+                s,
+                seed,
+                {k: records[-1][k] for k in PRIMARY_LOCALIZATION},
+                "max score difference",
+                err,
+                flush=True,
+            )
     write_localization(root, plan, records, gt, denom, replay)
 
 

@@ -13,6 +13,7 @@ from torchvision.models import resnet34
 from zju_cls_data import (
     class_metrics,
     class_order,
+    final_results,
     method_scale,
     real_data,
     selection_labels,
@@ -211,7 +212,7 @@ def summarize(protocol, groups, scores):
                 ["unchanged_after_fill"] if group == "primary" else []
             )
             if protocol["selection"] == "best_test" and group == "legacy":
-                fields.append("final_accuracy")
+                fields.extend(["best_accuracy_48", "best_minus_final"])
             for field in fields:
                 v = [r[field] for r in selected]
                 summary.append(
@@ -241,6 +242,8 @@ def write_results(root, protocol, groups, rows, keys, scores, confusions, audit,
         write(root / (name + ".csv"), data)
     proof = dict(
         runs=len(audit),
+        primary="final_holdout",
+        primary_images=len(groups["primary"]),
         rendered_inputs=protocol["input_rows"] * sum(m != "base" for m in protocol["methods"]),
         normal_control_unique_inputs=read(root / "inputs/manifest.json")["methods"]
         .get("base", {})
@@ -262,12 +265,13 @@ def write_results(root, protocol, groups, rows, keys, scores, confusions, audit,
     print(proof)
 
 
-def predict_and_compare(d, weights, result, real_cpu, test_gpu, sizes, labels, also_cpu):
-    logits = np.load(d / "logits.npy", allow_pickle=False)
+def predict_and_compare(d, weights, result, real_cpu, test_gpu, sizes, labels, also_cpu, *, final=False):
+    logits = np.load(d / ("final_logits.npy" if final else "logits.npy"), allow_pickle=False)
     require(logits.shape == (len(real_cpu), len(labels)) and np.isfinite(logits).all(), d)
     model = resnet34(weights=None, num_classes=len(labels))
     model.load_state_dict(weights, strict=True)
-    require(model_hash(model) == result["model_state_hash"], d)
+    if not final:
+        require(model_hash(model) == result["model_state_hash"], d)
     predicted = logits.argmax(1)
     cpu_pred = replay(model, real_cpu, sizes).argmax(1) if also_cpu else None
     repeated = replay(layout(model), test_gpu, sizes)
@@ -312,6 +316,24 @@ def per_group(result, labels, truth, predicted, groups, d):
     return n_match, scores, confusions
 
 
+def replay_run(d, weights, result, real_cpu, test_gpu, sizes, labels, also_cpu, rows):
+    logits, predicted, cpu_pred, delta = predict_and_compare(
+        d, weights, result, real_cpu, test_gpu, sizes, labels, also_cpu
+    )
+    metrics, diagnostic = final_results(d, result, rows)
+    if result.get("selection") == "best_test":
+        diagnostic["best_cpu_disagreements"] = int((cpu_pred != predicted).sum()) if also_cpu else None
+        # The winner was replayed above. Build every primary table and prediction
+        # from the separately saved final weights, including the 36-image slice.
+        final = torch.load(d / "final.pt", map_location="cpu", weights_only=True)
+        logits, predicted, cpu_pred, final_delta = predict_and_compare(
+            d, final, result, real_cpu, test_gpu, sizes, labels, also_cpu, final=True
+        )
+        delta = max(delta, final_delta)
+        del final
+    return logits, predicted, cpu_pred, delta, metrics, diagnostic
+
+
 def aggregate(root, pilot, also_cpu):
     deterministic()
     protocol, rows, test = validate(root, pilot)
@@ -319,8 +341,6 @@ def aggregate(root, pilot, also_cpu):
     real_cpu = torch.from_numpy(test).float().div_(255.0)
     labels = protocol["classes"]
     groups = test_groups(rows)
-    if protocol["selection"] == "best_test":
-        groups = {"legacy": groups["legacy"], **groups}
     sizes = test_batches(rows)
     require(
         read(root / "inputs/manifest.json")["test"] == {k: len(v) for k, v in groups.items()},
@@ -336,18 +356,17 @@ def aggregate(root, pilot, also_cpu):
         for seed in protocol["seeds"]:
             d = root / "runs" / method / str(seed)
             result, weights = verify_state(root, d, expected, method, seed, protocol)
-            logits, predicted, cpu_pred, delta = predict_and_compare(
-                d, weights, result, real_cpu, test_gpu, sizes, labels, also_cpu
+            logits, predicted, cpu_pred, delta, metrics, diagnostic = replay_run(
+                d, weights, result, real_cpu, test_gpu, sizes, labels, also_cpu, rows
             )
-            n_match, group_scores, group_confusions = per_group(
-                result, labels, truth, predicted, groups, d
+            _, group_scores, group_confusions = per_group(
+                dict(result, metrics=metrics), labels, truth, predicted, groups, d
             )
-            if protocol["selection"] == "best_test":
-                for row in group_scores:
-                    row.update(
-                        selected_epoch=result["selected_epoch"],
-                        final_accuracy=result["final_metrics"][row["group"]]["accuracy"],
-                    )
+            for row in group_scores:
+                if row["group"] == "legacy":
+                    row.update(diagnostic)
+                else:
+                    row.update(dict.fromkeys(diagnostic, ""))
             scores.extend(group_scores)
             confusions.extend(group_confusions)
             audit.append(
@@ -360,12 +379,12 @@ def aggregate(root, pilot, also_cpu):
                 )
             )
 
+            audit[-1].update(diagnostic)
             if protocol["selection"] == "best_test":
                 audit[-1].update(
-                    selected_epoch=result["selected_epoch"],
                     validation_correct=result["metrics"]["legacy"]["correct"],
-                    validation_accuracy=result["metrics"]["legacy"]["accuracy"],
-                    final_accuracy=result["final_metrics"]["legacy"]["accuracy"],
+                    validation_accuracy=diagnostic["best_accuracy_48"],
+                    final_accuracy=diagnostic["final_accuracy_48"],
                 )
             for i, r in enumerate(rows):
                 keys.append(
@@ -386,9 +405,7 @@ def aggregate(root, pilot, also_cpu):
                 method,
                 seed,
                 "correct",
-                result["metrics"]["legacy" if protocol["selection"] == "best_test" else "primary"][
-                    "correct"
-                ],
+                metrics["primary"]["correct"],
                 "max delta",
                 delta,
                 "CPU differences",

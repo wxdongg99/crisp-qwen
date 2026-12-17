@@ -3,10 +3,9 @@
 from collections import Counter
 
 import numpy as np
-import torch
 from PIL import Image
 
-from zju_common import read, require
+from zju_common import digest, read, require
 from zju_pairs import fingerprint, interpolate
 from zju_protocol import CLASSES, HOLDOUT, IMAGE_SIZE, REAL_IDS, SPLITS, VALIDATION
 
@@ -14,6 +13,8 @@ from zju_protocol import CLASSES, HOLDOUT, IMAGE_SIZE, REAL_IDS, SPLITS, VALIDAT
 def class_order(n, repeat, batch_size, epochs):
     """Reproduce a shuffled DataLoader of repeated examples with no random transforms."""
     require(n * repeat % batch_size == 0, "Batch must divide the repeated dataset")
+    import torch
+
     loader = torch.utils.data.DataLoader(
         range(n * repeat), batch_size=n * repeat, shuffle=True, num_workers=0
     )
@@ -140,7 +141,9 @@ def selection_labels(rows):
     n = test_batches(rows)[0]
     require(
         n == HOLDOUT + VALIDATION
-        and {r["key"] for r in rows[:n]} == {k for k, v in REAL_IDS.items() if v != "train"},
+        and {r["key"]: r["split"] for r in rows[:n]}
+        == {k: v for k, v in REAL_IDS.items() if v != "train"}
+        and all(r["key"].startswith(r["label"] + "_") for r in rows[:n]),
         "Expected all non-training defects for checkpoint selection",
     )
     return [CLASSES.index(r["label"]) for r in rows[:n]]
@@ -163,3 +166,40 @@ def winning_epoch(history, truth):
             "Validation history mismatch",
         )
     return max(history, key=lambda row: row["validation_correct"])
+
+
+def final_results(folder, result, rows):
+    """Recompute both denominators from the final logits, even for legacy best_test runs."""
+    tracked = result.get("selection", "final") == "best_test"
+    filename = "final_logits" if tracked else "logits"
+    path = folder / (filename + ".npy")
+    require(digest(path) == result[filename + "_sha"], path)
+    logits = np.load(path, allow_pickle=False)
+    require(logits.shape == (len(rows), len(CLASSES)) and np.isfinite(logits).all(), path)
+    pred = logits.argmax(1)
+    truth = np.array(selection_labels(rows))
+    groups = test_groups(rows)
+    source = result["final_metrics"] if tracked else result["metrics"]
+    for group, expected in (("primary", HOLDOUT), ("legacy", HOLDOUT + VALIDATION)):
+        ids = groups[group]
+        require(
+            len(ids) == expected and class_metrics(truth[ids], pred[ids]) == source[group],
+            f"Final {group} metrics changed",
+        )
+    final = source["legacy"]["accuracy"]
+    comparison = dict(final_accuracy_48=final)
+    if tracked:
+        winner = winning_epoch(result["train"], truth.tolist())
+        require(
+            result["selection_group"] == "legacy"
+            and result["selected_epoch"] == winner["epoch"]
+            and result["metrics"]["legacy"]["accuracy"] == winner["validation_accuracy"]
+            and result["train"][-1]["validation_predictions"] == pred[: len(truth)].tolist()
+            and result["best_sha"] == digest(folder / "best.pt"),
+            "Stale classifier selection",
+        )
+        best = winner["validation_accuracy"]
+        comparison.update(
+            selected_epoch=winner["epoch"], best_accuracy_48=best, best_minus_final=best - final
+        )
+    return source, comparison

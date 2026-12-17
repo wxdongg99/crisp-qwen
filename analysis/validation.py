@@ -7,10 +7,10 @@ import numpy as np
 import torch
 
 from summarize_zju_mixed import collect, report, result_row
-from zju_cls_data import class_metrics, test_groups
+from zju_cls_data import final_results, test_groups
 from zju_common import atomic_json, deterministic, digest, hash_bytes, pixel_ap, read, require, staged_dir
-from zju_loc_data import check_test, evaluate, test_data
-from zju_protocol import CLASSES, HOLDOUT, REAL_IDS, VALIDATION
+from zju_loc_data import area_ap, check_test, evaluate, test_data
+from zju_protocol import HOLDOUT, REAL_IDS, SMALL_AREA, VALIDATION
 from zju_sets import GeneratedSet
 
 
@@ -25,13 +25,8 @@ def classification(folder, method, seed, target_hashes):
     require({rows[i]["sha"] for i in ids} == target_hashes, "Defects differ between tasks")
     run = folder / "runs" / method / str(seed)
     rec = read(run / "result.json")
-    path = run / "logits.npy"
-    require(digest(path) == rec["logits_sha"], path)
-    logits = np.load(path, allow_pickle=False)
-    truth = [CLASSES.index(rows[i]["label"]) for i in ids]
-    measured = class_metrics(truth, logits[ids].argmax(1))
-    require(measured == rec["metrics"]["legacy"], "Classification scores changed")
-    return measured
+    metrics, comparison = final_results(run, rec, rows)
+    return metrics["legacy"], comparison
 
 
 def check_training_set(dataset, hashes, gt):
@@ -71,9 +66,7 @@ def localization(folder, out, images, gt, classes, hashes):
     require(
         abs(pixel_ap(gt, scores) - scores_info["ap_p"]) < 1e-10, "Independent AP calculation disagrees"
     )
-    area = gt.mean((1, 2))
-    for label, ids in (("small_ap", area <= 0.2), ("large_ap", (area > 0.2) | (area == 0))):
-        scores_info[label] = pixel_ap(gt[ids], scores[ids])
+    scores_info.update(area_ap(gt, scores))
     atomic_json(
         out / "result.json",
         dict(
@@ -104,7 +97,7 @@ def validate(root, pilot, dest, methods):
         for row in original:
             method, seed = row["method"], row["seed"]
             run = root / "eval" / (controls[0] if method == "base" else method)
-            cls = classification(run / "cls", method, seed, set(hashes[:positives]))
+            cls, comparison = classification(run / "cls", method, seed, set(hashes[:positives]))
             loc = None
             if method != "base":
                 loc = localization(
@@ -116,10 +109,7 @@ def validate(root, pilot, dest, methods):
                     hashes,
                 )
             entry = result_row(method, seed, cls, loc)
-            if "selected_epoch" in row:
-                entry.update(selected_epoch=row["selected_epoch"], final_accuracy=row["final_accuracy"])
-            if loc:
-                entry.update(small_ap=loc["small_ap"], large_ap=loc["large_ap"])
+            entry.update(comparison)
             results.append(entry)
         report(stage, results, localization_positives=positives)
         atomic_json(
@@ -131,7 +121,7 @@ def validate(root, pilot, dest, methods):
                 pixels=gt.size,
                 gt_sha=hash_bytes(gt),
                 image_hashes=hashes,
-                large=int((gt.mean((1, 2)) > 0.2).sum()),
+                large=int((gt.mean((1, 2)) > SMALL_AREA).sum()),
                 training_intersections=0,
                 classification_runs=len(results),
                 localization_runs=sum("ap_p" in r for r in results),

@@ -41,3 +41,15 @@ class ClassificationTests(unittest.TestCase):
         )
         self.assertTrue(set(parts["primary"]).issubset(set(parts["legacy"])))
         self.assertFalse(set(parts["primary"]) & set(parts["normal"]))
+
+    def test_area_groups_share_all_normals_and_cut_at_twenty_percent(self):
+        from zju_loc_data import area_ap
+        from zju_common import pixel_ap
+
+        gt = np.zeros((4, 2, 5), dtype=bool)
+        gt[0, 0, :2] = True
+        gt[1, 0, :3] = True
+        scores = np.arange(gt.size).reshape(gt.shape)
+        values = area_ap(gt, scores)
+        for key, ids in (("small_ap", [0, 2, 3]), ("large_ap", [1, 2, 3])):
+            self.assertEqual(values[key], pixel_ap(gt[ids], scores[ids]))
