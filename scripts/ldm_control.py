@@ -24,6 +24,7 @@ def main():
     p.add_argument("--seeds", nargs="+", type=int, default=[42, 43])
     args = p.parse_args()
     from ldm.data.personalized import imagenet_templates_small
+    from ldm.psp import psp_options, saved_width
     from ldm.util import instantiate_from_config
     from omegaconf import OmegaConf
 
@@ -34,11 +35,11 @@ def main():
     cfg.model.params.unet_config.params.use_sdpa = False
     torch.manual_seed(23)
     net = instantiate_from_config(cfg.model)
-    net.prepare_spatial_encoder(optimze_together=True)
+    ckpt = torch.load(args.checkpoint, map_location="cpu", mmap=True, weights_only=False)
+    net.prepare_spatial_encoder(optimze_together=True, **psp_options(saved_width(ckpt["state_dict"])))
     net.embedding_manager.prepare_bg_token_embeddings(k_bg=4)
     net.training_stage = net.embedding_manager.training_stage = "A"
     net.embedding_manager.freeze_bg_token_embeddings(True)
-    ckpt = torch.load(args.checkpoint, map_location="cpu", mmap=True, weights_only=False)
     print("checkpoint", args.checkpoint, ckpt["global_step"])
     net.load_state_dict(ckpt["state_dict"], strict=True)
     net.cuda().eval()
