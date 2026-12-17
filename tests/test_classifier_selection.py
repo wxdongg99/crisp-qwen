@@ -1,0 +1,138 @@
+"""Classification winner, tie, resume, and separate validation/holdout contracts."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+from summarize_zju_mixed import report
+from train_zju_classifier import export_classifier
+from verify_zju_classifier import verify_winner
+from zju_cls_data import winning_epoch
+from zju_cls_engine import BestEpoch
+from zju_common import atomic_json, read
+from zju_protocol import CLASSES, CONFIGS, HOLDOUT, REAL_IDS, VALIDATION, classification_plan
+
+
+class ClassifierSelectionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest = Path(tmp.name)
+        self.rows = [
+            dict(key=k, label=k.split("_")[0], split=s) for k, s in REAL_IDS.items() if s != "train"
+        ]
+        holdout = [row for row in self.rows if row["split"] == "holdout"]
+        for split in ["normal", "filled"]:
+            self.rows.extend(dict(row, split=split) for row in holdout)
+        classes = len(CLASSES)
+        self.test = torch.eye(classes)[[CLASSES.index(r["label"]) for r in self.rows]][:, None, None, :]
+        self.net = torch.nn.Sequential(torch.nn.Flatten(), torch.nn.Linear(classes, classes, bias=False))
+        self.selector = BestEpoch(self.test, self.rows)
+        self.history = []
+
+    def step(self, scale):
+        with torch.no_grad():
+            self.net[1].weight.copy_(torch.eye(len(CLASSES)) * scale)
+        row = dict(epoch=len(self.history) + 1)
+        self.selector.observe(self.net, row)
+        self.assertTrue(self.net.training)
+        self.assertEqual(len(row["validation_predictions"]), HOLDOUT + VALIDATION)
+        self.history.append(row)
+
+    def test_default_and_frozen_protocols(self):
+        template = read(CONFIGS / "zju_classification.json")
+        self.assertEqual(template["selection"], "best_test")
+        for value, expected in (
+            ("best_test", "best_test"),
+            ("final", "final"),
+            ("final only. Historical.", "final"),
+        ):
+            plan = classification_plan(dict(template, selection=value), len(CLASSES) * 4)
+            self.assertEqual(plan["selection"], expected)
+        with self.assertRaises(ValueError):
+            classification_plan(dict(template, selection="best_train"), len(CLASSES) * 4)
+
+    def test_only_all_defects_count_and_first_tie_wins(self):
+        # Both epochs predict the holdout correctly. Only the second gets validation correct.
+        for i, row in enumerate(self.rows):
+            if row["split"] == "val":
+                self.test[i] = self.test[i].roll(1, -1)
+        self.step(1)
+        self.assertEqual(self.history[0]["validation_correct"], HOLDOUT)
+        for i, row in enumerate(self.rows):
+            if row["split"] == "val":
+                self.test[i] = self.test[i].roll(-1, -1)
+        self.step(2)
+        self.step(3)
+        self.assertEqual(winning_epoch(self.history, self.selector.truth)["epoch"], 2)
+        self.assertTrue(torch.equal(self.selector.weights["1.weight"], torch.eye(len(CLASSES)) * 2))
+        self.history[2]["validation_correct"] -= 1
+        with self.assertRaisesRegex(ValueError, "history mismatch"):
+            winning_epoch(self.history, self.selector.truth)
+
+    @patch("torch.cuda.max_memory_allocated", return_value=0)
+    def test_resume_and_earlier_winner_replay(self, unused):
+        self.step(1)
+        self.step(-1)
+        last = self.dest / "last.pt"
+        state = dict(
+            net=self.net.state_dict(), history=self.history, **self.selector.checkpoint(last, False)
+        )
+        torch.save(state, last)
+        self.selector = BestEpoch(self.test, self.rows)
+        self.selector.restore(torch.load(last, weights_only=True), last, False)
+        self.step(-2)
+        state = dict(
+            net=self.net.state_dict(), history=self.history, **self.selector.checkpoint(last, True)
+        )
+        torch.save(state, last)
+        self.selector.restore(state, last, True)
+        export_classifier(
+            self.net,
+            self.dest,
+            self.history,
+            self.selector,
+            self.test,
+            self.rows,
+            dict(method="fixture", seed=0),
+        )
+        result = read(self.dest / "result.json")
+        self.assertEqual(result["selected_epoch"], 1)
+        self.assertEqual(result["metrics"]["legacy"]["accuracy"], 1.0)
+        self.assertLess(result["final_metrics"]["legacy"]["accuracy"], 1.0)
+        self.assertFalse(
+            np.array_equal(np.load(self.dest / "logits.npy"), np.load(self.dest / "final_logits.npy"))
+        )
+        atomic_json(self.dest / "test_rows.json", self.rows)
+        with patch("verify_zju_classifier.check_input", return_value=self.dest / "test_rows.json"):
+            plan = dict(classes=CLASSES, steps_per_epoch=1)
+            verify_winner(self.dest, self.dest, result, state, plan)
+            with self.assertRaisesRegex(ValueError, "selected epoch"):
+                verify_winner(self.dest, self.dest, dict(result, selected_epoch=3), state, plan)
+            (self.dest / "best.pt").write_bytes(b"corrupt")
+            with self.assertRaisesRegex(ValueError, "weights"):
+                verify_winner(self.dest, self.dest, result, state, plan)
+
+    def test_report_distinguishes_selection_and_denominators(self):
+        base = dict(
+            method="a",
+            seed=0,
+            images=HOLDOUT + VALIDATION,
+            accuracy=0.75,
+            selected_epoch=2,
+            final_accuracy=0.25,
+        )
+        report(self.dest, [base, dict(base, seed=1, selected_epoch=4)])
+        stats = read(self.dest / "paired_summary.json")["a"]
+        self.assertNotIn("selected_epoch", stats)
+        self.assertEqual(stats["final_accuracy"]["mean"], 0.25)
+        text = (self.dest / "REPORT.md").read_text()
+        self.assertIn("最高验证 Top-1", text)
+        self.assertIn("定位每种子 36", text)
+        self.assertIn("分类每种子 48", text)
+        with self.assertRaisesRegex(ValueError, "Mixed selection"):
+            report(self.dest, [base, dict(method="b", seed=1, images=HOLDOUT + VALIDATION, accuracy=0.5)])

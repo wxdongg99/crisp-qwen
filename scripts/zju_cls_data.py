@@ -133,3 +133,33 @@ def method_scale(method, renders):
     prefix, _, scale = method.partition("-")
     require(prefix == "cfg" and scale in renders, f"Unavailable rendering: {method}")
     return scale
+
+
+def selection_labels(rows):
+    """Real defects only, in exactly the same order and batch used for replay."""
+    n = test_batches(rows)[0]
+    require(
+        n == HOLDOUT + VALIDATION
+        and {r["key"] for r in rows[:n]} == {k for k, v in REAL_IDS.items() if v != "train"},
+        "Expected all non-training defects for checkpoint selection",
+    )
+    return [CLASSES.index(r["label"]) for r in rows[:n]]
+
+
+def winning_epoch(history, truth):
+    """Recompute Top-1 from saved predictions. Strict improvement preserves the first tie."""
+    require(history and len(truth) > 0, "Missing validation history")
+    for epoch, row in enumerate(history, 1):
+        pred = row["validation_predictions"]
+        require(
+            len(pred) == len(truth) and all(type(p) is int and 0 <= p < len(CLASSES) for p in pred),
+            "Invalid validation predictions",
+        )
+        count = sum(p == y for p, y in zip(pred, truth))
+        require(
+            row["epoch"] == epoch
+            and row["validation_correct"] == count
+            and row["validation_accuracy"] == count / len(truth),
+            "Validation history mismatch",
+        )
+    return max(history, key=lambda row: row["validation_correct"])

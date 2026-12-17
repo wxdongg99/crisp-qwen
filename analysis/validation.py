@@ -116,10 +116,12 @@ def validate(root, pilot, dest, methods):
                     hashes,
                 )
             entry = result_row(method, seed, cls, loc)
+            if "selected_epoch" in row:
+                entry.update(selected_epoch=row["selected_epoch"], final_accuracy=row["final_accuracy"])
             if loc:
                 entry.update(small_ap=loc["small_ap"], large_ap=loc["large_ap"])
             results.append(entry)
-        report(stage, results)
+        report(stage, results, localization_positives=positives)
         atomic_json(
             stage / "verified.json",
             dict(

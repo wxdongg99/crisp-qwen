@@ -10,14 +10,23 @@ from zju_cls_data import class_metrics as class_metrics
 from zju_cls_data import class_order as class_order
 from zju_cls_data import method_scale, read_rgb, real_data, test_groups
 from zju_common import atomic_json, digest, read, require, staged_dir
-from zju_protocol import CLASSES, CONFIGS, NORMAL_POOL, NORMALS_PER_PATTERN, SIZE, classification_plan
+from zju_protocol import (
+    CLASSES,
+    CLASSIFIER_SELECTIONS,
+    CONFIGS,
+    NORMAL_POOL,
+    NORMALS_PER_PATTERN,
+    SIZE,
+    classification_plan,
+    classification_selection,
+)
 from zju_protocol import learning_rate as learning_rate
 from zju_sets import GeneratedSet, fabric
 
 __all__ = ["build", "class_order", "class_metrics", "test_groups", "learning_rate", "real_data"]
 
 
-def build(full, pilot, out, source=None, template=CONFIGS / "zju_classification.json"):
+def build(full, pilot, out, source=None, template=CONFIGS / "zju_classification.json", selection=None):
     data_set = GeneratedSet(source if source else full / "sets")
     bank, per, mode = data_set.rows, data_set.per, data_set.mode
     renders = bank[0]["renders"]
@@ -25,6 +34,10 @@ def build(full, pilot, out, source=None, template=CONFIGS / "zju_classification.
     protocol_path = out / "protocol.json"
     if not protocol_path.exists():
         raw = read(template)
+        if selection is not None and selection != classification_selection(raw):
+            raw.update(selection=selection)
+            raw.pop("primary", None)
+            raw.pop("secondary", None)
         if data_set.name:
             raw.update(
                 methods=[data_set.name] + (["base"] if raw.get("include_base", True) else []),
@@ -33,6 +46,10 @@ def build(full, pilot, out, source=None, template=CONFIGS / "zju_classification.
             )
         atomic_json(protocol_path, raw)
     protocol = classification_plan(read(protocol_path), len(bank))
+    require(
+        selection is None or selection == protocol["selection"],
+        "Cannot change a frozen classification protocol",
+    )
     if data_set.name:
         require(protocol.get("set_manifest_sha") == data_set.sha, "Different classifier set")
     rows, test = real_data(pilot)
@@ -98,4 +115,9 @@ if __name__ == "__main__":
     for key in ("pilot", "out"):
         ap.add_argument("--" + key, type=Path, required=True)
     ap.add_argument("--protocol", dest="template", type=Path, default=CONFIGS / "zju_classification.json")
+    ap.add_argument(
+        "--selection",
+        choices=CLASSIFIER_SELECTIONS,
+        help="Override the template for a fresh run. best_test selects the highest Top-1 on 007..018, keeping the first tie.",
+    )
     build(**vars(ap.parse_args()))

@@ -2,6 +2,18 @@
 
 本实验复用 [全量 CFG 实验](ZJU_CFG345.md)中的 AdamW 全图 2k 权重输出，评估 CFG 3、4、5 三档。类别的固定顺序为 pattern16、pattern17、pattern18、pattern19。这是布种分类，得分不能替代异常与正常的二分类，也不能说明模型学会了跨布种区分缺陷类型。
 
+## 新运行的默认选轮规则
+
+从 2026-12-17 起，[分类配置](../configs/zju_classification.json) 默认使用 `best_test`，与本地 CRISP 的分类选轮标准一致。每种生成方法、每个分类种子独立训练到预定轮数。每轮用 eval 模式计算 007–018 全部 48 张真实缺陷图的四分类 Top-1，取准确率最高的一轮，并列保留最早的一轮。训练准确率、正常图和插值图不参与选轮。所有布种召回率、Macro F1、混淆矩阵以及 36 张子集均使用这同一轮权重。
+
+48 张图同时用于选轮和报分，最高分属于验证集成绩。010–018 的 36 张也包含在选轮样本内，不能称为独立测试集。定位器仍固定末轮。跨种子汇总先逐种子选轮再计算均值和样本标准差。不同选轮规则的实验不能直接混入同一汇总。
+
+- `best.pt` 和 `logits.npy` 保存选中轮权重和预测。`result.json` 中的 `selected_epoch` 从 1 开始，`metrics` 为该轮所有指标，`train` 含逐轮验证预测、正确数和准确率。
+- `last.pt` 用于续跑，中间断点同时包含截至该轮的最佳权重。结束时保留 `final.pt`、`final_logits.npy` 和 `final_metrics`，可对照末轮。只保留一份优化器状态。
+- 核验输出 `replay.csv` 列出各方法、种子的选中轮、验证准确率和末轮准确率。`summary.csv` 中 `legacy/accuracy` 为 48 张的最高验证准确率，`legacy/final_accuracy` 为末轮，`primary/accuracy` 为同一选中轮的 36 张子集。字段名沿用早期实验约定。
+
+新实验使用默认模板即可。在准备输入时向 `scripts/zju_classification.py` 传入 `--selection final` 可复现末轮方式。已有目录按签名协议继续运行，旧版 `final only` 协议仍读取末轮。旧目录未保存每轮验证结果，无法从末轮权重还原历史峰值。
+
 ## 底图与标签
 
 下方历史实验是 `matched` 同布种配对，底图来源与类别一一对应。新的 `mixed` 模式沿用 LDM 的共享轮换，监督标签始终取目标类别。混用时每张底图在 4 个目标类别下出现次数相同，底图对照会故意把相同 RGB 配给四种标签。在完整训练清单上，单靠底图像素且推理确定的预测器只能达到 25% 准确率。这个性质不保证真实测试集准确率恰好为 25%。生成图本身仍检查同图多标签冲突。比较两种配对时须分开保存各自的输入和结果。
@@ -28,7 +40,7 @@ CFG 3 与 CFG 4 配对时 5 个种子均更高，与 CFG 5 配对时 4 胜 1 平
 
 20 个模型各完成 50,000 次更新。GPU 回放的 logits 与原记录完全一致，原设置允许 cuDNN 对 FP32 卷积使用 TF32。CPU 复算的 2,400 个类别预测有 2 个和原 GPU 结果不同，关闭 GPU 的 TF32 卷积后全部与 CPU 相同。一个差异来自 CFG 3 种子 7 的 pattern17_012，另一个为 CFG 5 种子 7 的插值图 pattern19_010。按严格 FP32 回放，主评测 CFG 3 为 67.78%，其余两档不变。保留原 GPU 评测为主结果。实验代码版本为 3578b85。
 
-## 数据与对照
+## 历史实验的数据与对照
 
 - 每档 4 种布各 500 张，合计 2,000 张，原始 PNG 转 RGB。训练不读掩膜，图像为 256 × 256，像素除以 255，不额外做 ImageNet 标准化或增广。按本机旧分类器的方式，每轮将每张图重复 5 次再随机打乱。
 - 本轮增加同预算的正常底图对照。将每个生成样本换回它对应的正常底图，保留原布种标签和抽样顺序。2,000 个训练位置只有 16 张独立正常图，每种布 4 张，历史同布种设置下每张对应 125 个编号。该对照检查底纹本身可提供多少分类信息。
@@ -36,7 +48,7 @@ CFG 3 与 CFG 4 配对时 5 个种子均更高，与 CFG 5 配对时 4 胜 1 平
 - **旧口径**单独报告真实异常图 007–018，每类 12 张共 48 张。其中 12 张用于生成器验证。旧评测选取真实测试集准确率最高的轮次，本轮只使用固定的最终权重。不能直接对比旧测试峰值。
 - **底纹诊断**把分类器应用于另选的 36 张独立 normal.test，按其真实布种打分。还对主评测的 36 张异常图按 GT 区域做可见邻域插值，检查分类预测是否改变。插值不会恢复真实无缺陷图，可能有边缘线索或插值伪影。两个诊断都不参与训练或模型选择。
 
-## 训练口径
+## 历史实验的训练口径
 
 [预设协议](../configs/zju_classification.json)使用 ImageNet 预训练 ResNet-34，把最终线性层替换为 4 类并微调整个网络。Adam，交叉熵，无标签平滑与权重衰减。各跑种子 0、1、7、19、42。每轮 10,000 个样本位置，batch 8，共 1,250 次更新。第 1–32 轮学习率 1e-4，第 33–36 轮 2e-5，第 37–40 轮 4e-6，总共 50,000 次更新。训练结束后一次性进行所有测试。
 
@@ -44,7 +56,7 @@ CFG 3 与 CFG 4 配对时 5 个种子均更高，与 CFG 5 配对时 4 胜 1 平
 
 ## 复现
 
-以下是本报告的原始配置。新实验只需在准备输入前设置 [分类模板](../configs/zju_classification.json) 的 `epochs`。组装时根据样本行数、重复次数和批大小推导每轮更新量，训练和核验共用同一个运行目录内的协议。参考[配置与历史回放](ZJU_MAINTENANCE.md)。
+以下命令默认按新规则选轮。复现上方历史末轮实验时，在生成分类输入那条命令后加上 `--selection final`。新实验可以在准备输入前设置 [分类模板](../configs/zju_classification.json) 的 `epochs`。组装时根据样本行数、重复次数和批大小推导每轮更新量，训练和核验共用同一个运行目录内的协议。参考[配置与历史回放](ZJU_MAINTENANCE.md)。
 
 在 Qwen 仓库根目录运行。使用与定位相同的 PyTorch 2.4.1、torchvision 0.19.1、NumPy、Pillow 和 scikit-learn 环境。`CRISP_PYTHON` 指向该环境的 Python，`PILOT_RUN` 指向 ZJU pilot，`FULL_RUN` 指向含 `sets/manifest.json` 和完整 CFG 图像目录的全量运行。预训练权重从本地 Torch Hub 缓存的 `resnet34-b627a593.pth` 读取，完整哈希见协议。训练前核验权重和数据指纹。
 
@@ -54,7 +66,6 @@ CFG 3 与 CFG 4 配对时 5 个种子均更高，与 CFG 5 配对时 4 胜 1 平
 source configs/paths.env
 set -e
 mkdir "$CLASSIFIER_RUN"
-cp configs/zju_classification.json "$CLASSIFIER_RUN/protocol.json"
 "$CRISP_PYTHON" -B scripts/zju_classification.py --full "$FULL_RUN" --pilot "$PILOT_RUN" --out "$CLASSIFIER_RUN"
 for gpu in 0 1; do
   CUDA_VISIBLE_DEVICES="$gpu" "$CRISP_PYTHON" -B -u scripts/train_zju_classifier.py --root "$CLASSIFIER_RUN" --worker "$gpu" &
@@ -65,6 +76,6 @@ wait "${pids[1]}"
 CUDA_VISIBLE_DEVICES=0 "$CRISP_PYTHON" -B -u scripts/verify_zju_classifier.py --root "$CLASSIFIER_RUN" --pilot "$PILOT_RUN" --also-cpu
 ```
 
-单卡可仅启动 worker 0。各工作进程通过文件锁领取任务，重复运行同一条训练命令会检查已完成的结果并从最近完整断点继续未完成任务。结果存放在 `runs/{cfg-3,cfg-4,cfg-5,base}/{seed}/`。每份包含训练断点、最终模型、120 行预测 logits 和汇总结果。120 行对应 48 张旧口径异常图、36 张独立正常图及 36 张主评测图的插值版本，主评测复用前 48 行中的 36 行。
+单卡可仅启动 worker 0。各工作进程通过文件锁领取任务，重复运行同一条训练命令会检查已完成的结果并从最近完整断点继续未完成任务。结果存放在 `runs/{cfg-3,cfg-4,cfg-5,base}/{seed}/`。每份包含训练断点、模型、120 行预测 logits 和汇总结果。120 行依次对应 48 张异常图、36 张独立正常图及 36 张插值图。
 
 核验脚本检查学习率轨迹、更新次数、BatchNorm 计数、模型与优化器、缓存、图像标签、采样顺序、预测和混淆矩阵。使用独立的预测回放和 scikit-learn 复算 macro-F1。`summary.csv` 为五种子均值和样本标准差，`per_seed.csv` 为逐种子结果，`predictions.csv` 与 `confusion.csv` 为逐图和混淆矩阵明细。准确率、召回率及 F1 字段为 0–1。

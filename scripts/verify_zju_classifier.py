@@ -1,4 +1,4 @@
-"""Independently replay and aggregate the fixed-final ZJU four-pattern classifiers."""
+"""Independently replay and aggregate the selected ZJU four-pattern classifiers."""
 
 import argparse
 import hashlib
@@ -10,7 +10,16 @@ import numpy as np
 import torch
 from torchvision.models import resnet34
 
-from zju_cls_data import class_order, method_scale, real_data, test_batches, test_groups
+from zju_cls_data import (
+    class_metrics,
+    class_order,
+    method_scale,
+    real_data,
+    selection_labels,
+    test_batches,
+    test_groups,
+    winning_epoch,
+)
 from zju_cls_engine import check_input, init_model, layout, model_hash, normalized, pretrained
 from zju_common import atomic_json, deterministic, digest, read, require
 from zju_common import write_csv as write
@@ -116,7 +125,47 @@ def verify_state(root, d, initial, method, seed, plan=None):
     require(
         all(int(v) == plan["steps"] for k, v in final.items() if k.endswith("num_batches_tracked")), d
     )
+    if plan["selection"] == "best_test":
+        return result, verify_winner(root, d, result, state, plan)
+    require("best_sha" not in result, "Unexpected best-epoch receipt in final-only run")
     return result, final
+
+
+def verify_winner(root, d, result, state, plan):
+    rows = read(check_input(root, "test_rows.json"))
+    truth = selection_labels(rows)
+    winner = winning_epoch(state["history"], truth)
+    require(
+        result["selection"] == "best_test"
+        and result["selection_group"] == "legacy"
+        and result["selected_epoch"] == winner["epoch"],
+        "Wrong selected epoch",
+    )
+    require(digest(d / "best.pt") == state["best_sha"] == result["best_sha"], "Changed selected weights")
+    best = torch.load(d / "best.pt", map_location="cpu", weights_only=True)
+    require(
+        best.keys() == state["net"].keys()
+        and all(
+            int(v) == winner["epoch"] * plan["steps_per_epoch"]
+            for k, v in best.items()
+            if k.endswith("num_batches_tracked")
+        ),
+        "Checkpoint epoch does not match BatchNorm counters",
+    )
+    require(digest(d / "final_logits.npy") == result["final_logits_sha"], "Changed final predictions")
+    for filename, stats, expected in (
+        ("logits.npy", "metrics", winner),
+        ("final_logits.npy", "final_metrics", state["history"][-1]),
+    ):
+        logits = np.load(d / filename, allow_pickle=False)
+        require(logits.shape == (len(rows), len(plan["classes"])) and np.isfinite(logits).all(), filename)
+        pred = logits[: len(truth)].argmax(1)
+        require(
+            pred.tolist() == expected["validation_predictions"]
+            and class_metrics(truth, pred) == result[stats]["legacy"],
+            "Selected or final Top-1 mismatch",
+        )
+    return best
 
 
 @torch.no_grad()
@@ -161,6 +210,8 @@ def summarize(protocol, groups, scores):
             fields = ["accuracy", "macro_f1", *labels] + (
                 ["unchanged_after_fill"] if group == "primary" else []
             )
+            if protocol["selection"] == "best_test" and group == "legacy":
+                fields.append("final_accuracy")
             for field in fields:
                 v = [r[field] for r in selected]
                 summary.append(
@@ -203,6 +254,10 @@ def write_results(root, protocol, groups, rows, keys, scores, confusions, audit,
         protocol_sha256=digest(root / "protocol.json"),
         source_manifest_sha256=digest(root / "inputs/manifest.json"),
     )
+    if protocol["selection"] == "best_test":
+        proof.update(
+            selection="best_test", selection_group="legacy", selection_images=len(groups["legacy"])
+        )
     atomic_json(root / "verified.json", proof)
     print(proof)
 
@@ -264,6 +319,8 @@ def aggregate(root, pilot, also_cpu):
     real_cpu = torch.from_numpy(test).float().div_(255.0)
     labels = protocol["classes"]
     groups = test_groups(rows)
+    if protocol["selection"] == "best_test":
+        groups = {"legacy": groups["legacy"], **groups}
     sizes = test_batches(rows)
     require(
         read(root / "inputs/manifest.json")["test"] == {k: len(v) for k, v in groups.items()},
@@ -285,6 +342,12 @@ def aggregate(root, pilot, also_cpu):
             n_match, group_scores, group_confusions = per_group(
                 result, labels, truth, predicted, groups, d
             )
+            if protocol["selection"] == "best_test":
+                for row in group_scores:
+                    row.update(
+                        selected_epoch=result["selected_epoch"],
+                        final_accuracy=result["final_metrics"][row["group"]]["accuracy"],
+                    )
             scores.extend(group_scores)
             confusions.extend(group_confusions)
             audit.append(
@@ -297,6 +360,13 @@ def aggregate(root, pilot, also_cpu):
                 )
             )
 
+            if protocol["selection"] == "best_test":
+                audit[-1].update(
+                    selected_epoch=result["selected_epoch"],
+                    validation_correct=result["metrics"]["legacy"]["correct"],
+                    validation_accuracy=result["metrics"]["legacy"]["accuracy"],
+                    final_accuracy=result["final_metrics"]["legacy"]["accuracy"],
+                )
             for i, r in enumerate(rows):
                 keys.append(
                     dict(
@@ -316,7 +386,9 @@ def aggregate(root, pilot, also_cpu):
                 method,
                 seed,
                 "correct",
-                result["metrics"]["primary"]["correct"],
+                result["metrics"]["legacy" if protocol["selection"] == "best_test" else "primary"][
+                    "correct"
+                ],
                 "max delta",
                 delta,
                 "CPU differences",

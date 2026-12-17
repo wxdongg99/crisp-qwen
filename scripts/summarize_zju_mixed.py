@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import mean, stdev
 
 from zju_common import atomic_json, atomic_text, digest, read, require, write_csv
-from zju_protocol import CLASSES, HOLDOUT, bank_plan, classifier_run
+from zju_protocol import CLASSES, HOLDOUT, VALIDATION, bank_plan, classifier_run
 
 PIXEL = ("ap_p", "auroc_p", "f1_p", "pro", "auroc_i")
 
@@ -64,6 +64,7 @@ def collect(root, names):
                 seeds,
                 loc["epochs"],
                 clf["epochs"],
+                clf["selection"],
                 digest(cls / "inputs/test.npy"),
                 digest(cls / "inputs/test_rows.json"),
             ),
@@ -77,7 +78,8 @@ def collect(root, names):
             "Localization replay missing",
         )
         require(
-            b["paired_seeds"] == seeds
+            b.get("selection", "final") == clf["selection"]
+            and b["paired_seeds"] == seeds
             and b["gpu_label_differences"] == 0
             and b["runs"] == len(clf["methods"]) * len(seeds),
             "Classifier replay missing",
@@ -97,32 +99,56 @@ def collect(root, names):
                 require(method in (name, "base"), "Unexpected classifier")
                 rec = read(cls / f"runs/{method}/{seed}/result.json")
                 paired(signatures, "classification", seed, [rec[k] for k in ("init", "schedule")])
-                m = rec["metrics"]["primary"]
-                require(m["n"] == HOLDOUT, "Unexpected classification denominator")
-                rows.append(
-                    result_row(method, seed, m, loc_record["metrics"] if method == name else None)
+                best = clf["selection"] == "best_test"
+                m = rec["metrics"]["legacy" if best else "primary"]
+                require(
+                    m["n"] == (HOLDOUT + VALIDATION if best else HOLDOUT),
+                    "Unexpected classification denominator",
                 )
+                entry = result_row(method, seed, m, loc_record["metrics"] if method == name else None)
+                if best:
+                    require(
+                        rec["selection"] == "best_test"
+                        and rec["best_sha"] == digest(cls / f"runs/{method}/{seed}/best.pt"),
+                        "Stale classifier selection",
+                    )
+                    entry.update(
+                        selected_epoch=rec["selected_epoch"],
+                        final_accuracy=rec["final_metrics"]["legacy"]["accuracy"],
+                    )
+                rows.append(entry)
     require(len({(r["method"], r["seed"]) for r in rows}) == len(rows), "Duplicate seed or control")
     return rows
 
 
-def report(root, rows):
+def report(root, rows, *, localization_positives=HOLDOUT):
     positives = rows[0]["images"]
     require(all(r["images"] == positives for r in rows), "Mixed classification denominators")
+    best = "selected_epoch" in rows[0]
+    require(all(("selected_epoch" in r) == best for r in rows), "Mixed selection protocols")
+    rule = (
+        f"分类按每个方法和种子在 {positives} 张验证图上的最高 Top-1 选轮，同分取最早一轮。选轮分数不代表独立测试成绩。定位固定末轮。"
+        if best
+        else "固定末轮。"
+    )
     metrics = ["accuracy", "macro_f1", *PIXEL]
+    if best:
+        metrics.insert(1, "final_accuracy")
     lines = [
         "# ZJU 混合底图评测",
         "",
-        f"固定末轮。分类每种子 {positives} 张真实缺陷图，定位每种子 {positives} 张真实缺陷图和 {HOLDOUT} 张独立正常图。表内为百分数，按下游种子计算均值和样本标准差。",
+        f"{rule}分类每种子 {positives} 张真实缺陷图，定位每种子 {localization_positives} 张真实缺陷图和 {HOLDOUT} 张独立正常图。表内为百分数，按下游种子计算均值和样本标准差。",
         "",
-        "|方法|分类准确率|Macro F1|AP-P|AUROC-P|F1-P|PRO|AUROC-I|",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "|方法|"
+        + ("最高验证 Top-1|末轮 Top-1" if best else "分类准确率")
+        + "|Macro F1|AP-P|AUROC-P|F1-P|PRO|AUROC-I|",
+        "|---|" + "---:|" * len(metrics),
     ]
     summary = {}
     for method in dict.fromkeys(r["method"] for r in rows):
         samples = [r for r in rows if r["method"] == method]
         stats = {}
-        for metric in samples[0].keys() - {"method", "seed", "correct", "images"}:
+        for metric in samples[0].keys() - {"method", "seed", "correct", "images", "selected_epoch"}:
             values = [r[metric] for r in samples]
             stats[metric] = dict(mean=mean(values), sample_sd=stdev(values), seeds=len(values))
         summary[method] = stats

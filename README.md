@@ -32,6 +32,8 @@ pip install -r requirements.txt
 The model card requires a recent diffusers (QwenImage21Pipeline) and
 transformers with Qwen3VL support.
 
+New ZJU classifiers select the earliest epoch with the highest Top-1 on all 48 validation defects per method and seed. Reports include the last epoch for comparison. The validation score reflects checkpoint selection. Localization remains fixed at the final epoch. See [classification settings](docs/ZJU_CLASSIFICATION.md) for historical replay.
+
 ## Tests
 
 From the root, configure the two interpreters in a local copy of [paths.env.example](configs/paths.env.example). The runner hides GPUs, sets offline mode and checks the archive. No model weights are needed.

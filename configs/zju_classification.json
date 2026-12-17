@@ -12,9 +12,9 @@
     "pattern18",
     "pattern19"
   ],
-  "primary": "Final epoch top-1 on real anomalous 010..018 per pattern, 36 images. Report mean and sample standard deviation over matched seeds.",
-  "secondary": "Macro F1, per-pattern recall, confusion counts. Also report fixed final on legacy 007..018 (48, includes 12 generator validation images).",
-  "controls": "Train with only the unedited normal bases mapped to the same generated slots and class labels. Test all models on 36 separate normal/test images and the 36 primary images with GT regions replaced by interpolation. These are diagnostic only.",
+  "primary": "Top-1 on 007..018 (48 real defects). Select the first highest-accuracy epoch separately per method and seed.",
+  "secondary": "Report all other metrics at the same epoch. The 010..018 subset (36) overlaps selection. Retain the final epoch separately.",
+  "controls": "Train with only the unedited normal bases mapped to the same generated slots and class labels. Test all models on 36 separate normal/test images and the 36 images from 010..018 with GT regions replaced by interpolation. These are diagnostic only.",
   "classifier": "ImageNet ResNet34, replace fc with 4 outputs, full fine-tuning, raw 256px RGB/255, no extra normalization or augmentation.",
   "weights_sha256": "b627a593bcbe140c234610266fe4f8ae95ea42fc881d091c9b6052e6b1d0590f",
   "seeds": [
@@ -31,7 +31,7 @@
   "weight_decay": 0,
   "lr": 0.0001,
   "gamma": 0.2,
-  "selection": "final only. No test use in training, model selection or early stopping.",
+  "selection": "best_test",
   "lr_drop_fractions": [
     0.8,
     0.9

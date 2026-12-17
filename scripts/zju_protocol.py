@@ -60,11 +60,21 @@ def _budget(raw, rows, batch, milestone_key, step_key):
     return _derived(raw, steps=epochs * per_epoch, **{step_key: per_epoch, milestone_key: milestones})
 
 
+CLASSIFIER_SELECTIONS = ("best_test", "final")
+
+
+def classification_selection(raw):
+    mode = raw.get("selection", "best_test")
+    # Signed historical protocols described the final-only rule in prose.
+    if isinstance(mode, str) and mode.startswith("final only"):
+        return "final"
+    require(mode in CLASSIFIER_SELECTIONS, "Invalid classifier checkpoint selection")
+    return mode
+
+
 def classification_plan(raw, rows):
-    require(
-        raw["classes"] == CLASSES and raw["selection"].startswith("final only"),
-        "Invalid cohort or selection",
-    )
+    require(raw["classes"] == CLASSES, "Invalid classifier cohort")
+    raw = dict(raw, selection=classification_selection(raw))
     require(raw["methods"] and len(set(raw["methods"])) == len(raw["methods"]), "Invalid methods")
     require(
         all(

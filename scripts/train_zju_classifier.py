@@ -1,4 +1,4 @@
-"""Fixed-final multi-seed pattern classification. Each worker requires one visible GPU."""
+"""Multi-seed pattern classification. Each worker requires one visible GPU."""
 
 import argparse
 import gc
@@ -9,9 +9,18 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from zju_cls_data import class_metrics, test_groups
-from zju_cls_engine import Classifier, check_input, model_hash, normalized, predict, pretrained
-from zju_common import atomic_json, atomic_save, deterministic, digest, read, require, run_queue
+from zju_cls_data import class_metrics, test_groups, winning_epoch
+from zju_cls_engine import BestEpoch, Classifier, check_input, model_hash, normalized, predict, pretrained
+from zju_common import (
+    atomic_json,
+    atomic_save,
+    atomic_target,
+    deterministic,
+    digest,
+    read,
+    require,
+    run_queue,
+)
 from zju_protocol import CLASSES, SIZE, classifier_run, learning_rate
 from zju_run import identify
 
@@ -30,7 +39,7 @@ def evaluate(scores, rows):
     return result
 
 
-def restore_history(cl, last, signature):
+def restore_history(cl, last, signature, selector=None):
     plan = cl.plan
     history = []
     if last.exists():
@@ -41,20 +50,41 @@ def restore_history(cl, last, signature):
             and state["steps"] == len(state["history"]) * plan["steps_per_epoch"],
             last,
         )
+        if selector is not None:
+            selector.restore(state, last, state["steps"] == plan["steps"])
         cl.restore(state)
         history = state["history"]
         del state
     return history
 
 
-def train_epochs(cl, last, signature, history):
+def train_epochs(cl, last, signature, history, selector=None):
     plan = cl.plan
     method, seed = signature["method"], signature["seed"]
     for epoch in range(len(history), plan["epochs"]):
         stats = run_epoch(cl, epoch)
+        if selector is not None:
+            selector.observe(cl.net, stats)
+            print(
+                "validation",
+                method,
+                seed,
+                "epoch",
+                epoch + 1,
+                "correct",
+                stats["validation_correct"],
+                "/",
+                len(selector.truth),
+                "best",
+                selector.correct,
+                flush=True,
+            )
         history.append(stats)
         count = stats["steps"]
         if (epoch + 1) % plan["save_every"] == 0 or epoch in (0, plan["epochs"] - 1):
+            selection = (
+                selector.checkpoint(last, epoch + 1 == plan["epochs"]) if selector is not None else {}
+            )
             atomic_save(
                 dict(
                     signature=signature,
@@ -64,6 +94,7 @@ def train_epochs(cl, last, signature, history):
                     history=history,
                     cpu_rng=torch.get_rng_state(),
                     gpu_rng=torch.cuda.get_rng_state(),
+                    **selection,
                 ),
                 last,
             )
@@ -142,7 +173,10 @@ def train(root, weights, seed, method, use_graph):
     )
     identify(dest, "classification", signature)
     last = dest / "last.pt"
-    history = restore_history(cl, last, signature)
+    rows = read(check_input(root, "test_rows.json"))
+    test = normalized(np.load(check_input(root, "test.npy"), allow_pickle=False))
+    selector = BestEpoch(test, rows) if plan["selection"] == "best_test" else None
+    history = restore_history(cl, last, signature, selector)
     print(
         "start",
         method,
@@ -153,28 +187,60 @@ def train(root, weights, seed, method, use_graph):
         cl.schedule_sha[:12],
         flush=True,
     )
-    train_epochs(cl, last, signature, history)
+    train_epochs(cl, last, signature, history, selector)
+    export_classifier(cl.net, dest, history, selector, test, rows, signature)
+
+
+def export_classifier(net, dest, history, selector, test, rows, signature):
     final = dest / "final.pt"
-    atomic_save(cl.net.state_dict(), final)
-    rows = read(check_input(root, "test_rows.json"))
-    test = normalized(np.load(check_input(root, "test.npy"), allow_pickle=False))
-    scores = predict(cl.net, test, rows)
-    np.save(dest / "logits.npy", scores)
+    atomic_save(net.state_dict(), final)
+    extra = {}
+    if selector is not None:
+        winner = winning_epoch(history, selector.truth)
+        final_scores = predict(net, test, rows)
+        final_logits = dest / "final_logits.npy"
+        save_logits(final_logits, final_scores)
+        extra.update(
+            selection="best_test",
+            selection_group="legacy",
+            selected_epoch=winner["epoch"],
+            best_sha=digest(dest / "best.pt"),
+            final_logits_sha=digest(final_logits),
+            final_metrics=evaluate(final_scores, rows),
+        )
+        net.load_state_dict(selector.weights, strict=True)
+    scores = predict(net, test, rows)
     results = evaluate(scores, rows)
+    if selector is not None:
+        require(
+            scores[: len(selector.truth)].argmax(1).tolist() == winner["validation_predictions"],
+            "Selected epoch did not replay",
+        )
+    save_logits(dest / "logits.npy", scores)
     receipt = dict(
+        **extra,
         **signature,
         train=history,
         metrics=results,
-        state_sha=digest(last),
+        state_sha=digest(dest / "last.pt"),
         final_sha=digest(final),
-        model_state_hash=model_hash(cl.net),
+        model_state_hash=model_hash(net),
         logits_sha=digest(dest / "logits.npy"),
         peak_mib=torch.cuda.max_memory_allocated() / 2**20,
     )
     atomic_json(dest / "result.json", receipt)
     print(
-        "DONE", method, seed, {name: results[name]["correct"] for name in test_groups(rows)}, flush=True
+        "DONE",
+        signature["method"],
+        signature["seed"],
+        {name: results[name]["correct"] for name in test_groups(rows)},
+        flush=True,
     )
+
+
+def save_logits(path, scores):
+    with atomic_target(path) as tmp, tmp.open("wb") as f:
+        np.save(f, scores, allow_pickle=False)
 
 
 def main():
@@ -198,6 +264,13 @@ def main():
         done = a.root / "runs" / method / str(seed) / "result.json"
         if done.exists():
             z = read(done)
+            if cfg["selection"] == "best_test":
+                require(
+                    z.get("selection") == "best_test"
+                    and z["best_sha"] == digest(done.parent / "best.pt")
+                    and z["final_logits_sha"] == digest(done.parent / "final_logits.npy"),
+                    done,
+                )
             require(
                 z["protocol"] == digest(a.root / "protocol.json")
                 and z["input_manifest"] == digest(a.root / "inputs/manifest.json")

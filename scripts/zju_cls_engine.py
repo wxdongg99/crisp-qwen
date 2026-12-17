@@ -8,8 +8,8 @@ import torch
 from torch import nn
 from torchvision.models import resnet34
 
-from zju_cls_data import class_order, test_batches
-from zju_common import digest, read, require
+from zju_cls_data import class_order, selection_labels, test_batches, winning_epoch
+from zju_common import atomic_save, digest, read, require
 from zju_protocol import CLASSES, SIZE, classification_plan, learning_rate
 
 
@@ -55,6 +55,62 @@ def model_hash(net):
 
 def layout(net):
     return net.to(device="cuda", memory_format=torch.channels_last)
+
+
+class BestEpoch:
+    """Save a CPU copy only on a new high. No extra optimizer or per-epoch checkpoint files."""
+
+    def __init__(self, test, rows):
+        self.truth = selection_labels(rows)
+        self.images = test[: len(self.truth)].permute(0, 3, 1, 2)
+        self.correct = -1
+        self.weights = None
+
+    @torch.no_grad()
+    def observe(self, net, stats):
+        training = net.training
+        net.eval()
+        try:
+            logits = net(self.images)
+            require(
+                logits.shape == (len(self.truth), len(CLASSES)) and torch.isfinite(logits).all(),
+                "Invalid validation logits",
+            )
+            pred = logits.argmax(1).tolist()
+        finally:
+            net.train(training)
+        correct = sum(a == b for a, b in zip(pred, self.truth))
+        stats.update(
+            validation_predictions=pred,
+            validation_correct=correct,
+            validation_accuracy=correct / len(pred),
+        )
+        if correct > self.correct:
+            self.correct = correct
+            self.weights = {
+                k: x.detach().to(device="cpu", copy=True) for k, x in net.state_dict().items()
+            }
+
+    def checkpoint(self, last, finished):
+        # Intermediate last.pt is self-contained. Publish best.pt before the final last.pt.
+        if not finished:
+            return {"best_net": self.weights}
+        path = last.with_name("best.pt")
+        atomic_save(self.weights, path)
+        return {"best_sha": digest(path)}
+
+    def restore(self, state, last, finished):
+        self.correct = winning_epoch(state["history"], self.truth)["validation_correct"]
+        if finished:
+            path = last.with_name("best.pt")
+            require(state.get("best_sha") == digest(path), "Changed selected weights")
+            self.weights = torch.load(path, map_location="cpu", weights_only=True)
+        else:
+            self.weights = state.get("best_net")
+            require(
+                self.weights and self.weights.keys() == state["net"].keys(),
+                "Missing best classifier weights",
+            )
 
 
 class Classifier:
