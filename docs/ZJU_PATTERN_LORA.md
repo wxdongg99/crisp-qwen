@@ -143,7 +143,7 @@ CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py --data "$MIXED_RUN/data
   --full --scales 3 --batch 4 --steps 40 --dest "$INDEPENDENT_RUN/render"
 ```
 
-务必显式传 `--tune lora`。兼容历史命令的训练入口在只传 `--pattern` 时会选择 tail。上例可在单卡上依次训练和渲染。本次实际使用两张 RTX 4090，训练按 16、18 和 17、19 分配。渲染按 16、17 和 18、19 分配，各 1,000 张，保持原有每批 4 张的连续顺序。两个分片的导入使用同一条 `--render` 后接两个目录。
+本页保留 Q95 的历史命令。当前[默认入口](ZJU_IMG2IMG_FLOW.md)只传 `--pattern` 就训练该类 LoRA，省略 `--pattern` 和 `--name` 会依次训练四类 LoRA。上例可在单卡上依次训练和渲染。本次实际使用两张 RTX 4090，训练按 16、18 和 17、19 分配。渲染按 16、17 和 18、19 分配，各 1,000 张，保持原有每批 4 张的连续顺序。两个分片的导入使用同一条 `--render` 后接两个目录。
 
 ## 样本核验
 

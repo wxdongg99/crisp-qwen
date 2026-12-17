@@ -91,7 +91,7 @@ def validate_flow(flow, data, rows, indices, pattern=None):
 
 
 class FlowStep:
-    """The token layout is constant because the 24 prompts have identical image slots."""
+    """Cache a common condition layout followed by one contiguous target image."""
 
     shapes = [(1, GRID, GRID), (1, GRID, GRID)]
 
@@ -99,10 +99,19 @@ class FlowStep:
         self.model = model
         self.lfp = objective == "lfp"
         device = next(model.parameters()).device
+        require(
+            bank["condition"].shape == bank["target"].shape
+            and bank["target"].shape[1:] == (TARGET_TOKENS, LATENT_CHANNELS),
+            "Expected one grid each for the guide and the target",
+        )
         self.img_mask = bank["img_mask"].to(device)
         require(
-            model.config.causal_condition and self.img_mask.sum() == 2 * GUIDE_SLOTS,
-            "Expected a causal layout with two guide spans",
+            model.config.causal_condition
+            and self.img_mask.shape == (1, bank["prompt"].shape[1] + GUIDE_SLOTS)
+            and self.img_mask.dtype == torch.bool
+            and self.img_mask[0, :-GUIDE_SLOTS].sum() == GUIDE_SLOTS
+            and self.img_mask[0, -GUIDE_SLOTS:].all(),
+            "Expected a causal guide layout ending in target image slots",
         )
         # Same operations as QwenImage21Transformer2DModel.forward, with indices
         # and positions created once outside CUDA graph capture.
@@ -112,7 +121,16 @@ class FlowStep:
         self.positions = layout.nonzero(as_tuple=True)[0]
         self.rotary = model.pos_embed(self.shapes, layout, device=layout.device)
         ids, self.is_target = model.build_token_metadata(layout, self.shapes)
-        self.segments = prefix_segments(ids, int((~self.is_target).sum()))
+        # Both forwards slice the output by position. Check that against the pinned
+        # model's target metadata once, outside the captured training step.
+        prefix_len = len(layout) - TARGET_TOKENS
+        require(
+            self.is_target.shape == layout.shape
+            and not self.is_target[:prefix_len].any()
+            and self.is_target[prefix_len:].all(),
+            "Target image tokens must be the final contiguous span",
+        )
+        self.segments = prefix_segments(ids, prefix_len)
         self.fixed = [
             torch.empty_like(bank[k][:1], device=device)
             for k in ("condition", "target", "prompt", "mask")
@@ -167,6 +185,7 @@ class FlowStep:
                 )[0]
             else:
                 v = self.static_forward(images, prompt, t)
+        # Only x was interpolated with noise. The prefix has no velocity label.
         sq = (v[:, -TARGET_TOKENS:].float() - (noise - x).float()).square()
         g, fg, bg = region_losses(sq, mask)
         objective = (fg + bg) * 0.5 if self.lfp else g

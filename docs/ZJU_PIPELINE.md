@@ -2,7 +2,7 @@
 
 先在仓库根目录复制 [路径模板](../configs/paths.env.example) 到 `configs/paths.env`，按机器填写两个 Python 环境、原始数据和输出位置。这个本地文件已被 Git 忽略。训练和采样使用固定版本的 Qwen 环境，分类和定位使用 CRISP 环境。
 
-新实验使用 [Q95 标准正常底图](ZJU_Q95.md)。历史重放使用当时的清单和对应 VAE，不要覆盖旧目录。
+新实验使用统一的 ZJU PNG 数据集，按目标布种独立训练 LoRA。先读[Img2Img 训练与数据流](ZJU_IMG2IMG_FLOW.md)，其中包含从原图配对到按类别切换权重的命令。[Q95 对照](ZJU_Q95.md)沿用历史清单和对应 VAE，复现时请另建目录。
 
 ## 接入一个新实验
 
@@ -19,7 +19,17 @@
 
 ## 从渲染结果构建数据集
 
-新入口要求完整编号。普通预览不能冒充完整训练集。示例假设已按[布种模型说明](ZJU_PATTERNS.md)导出四组参数，并已准备[混合正常底图](ZJU_MASK500.md)。只有生成全量数据时才执行第一条渲染命令。若已经有完整输出，可直接执行导入。分片运行可在 `--render` 后列出全部分片目录。
+新入口要求完整编号。普通预览不能冒充完整训练集。默认独立 LoRA 完成全量生成后，沿用[训练指南](ZJU_IMG2IMG_FLOW.md)的 `RUN`。在同一目录准备评测所需的正常图，并将生成图导入命名数据集。若已有对应的 `probe` 目录，可跳过 `zju_probe_data.py`。
+
+```bash
+PILOT_RUN="$RUN"
+"$QWEN_PYTHON" scripts/zju_probe_data.py --data "$RUN/data" --small "$ZJU_SMALL" \
+  --raw "$ZJU_RAW" --dest "$RUN/probe"
+"$CRISP_PYTHON" scripts/zju_sets.py --data "$RUN/bank" \
+  --render "$RUN/render" --setting cfg-3 --dest "$OUTPUT_ROOT/sets/pattern-lora"
+```
+
+下面是 **tail 对照**，假设已按[布种模型说明](ZJU_PATTERNS.md)导出四组参数，并已准备[混合正常底图](ZJU_MASK500.md)。只有生成全量数据时才执行第一条渲染命令。若已经有完整输出，可直接执行导入。分片运行可在 `--render` 后列出全部分片目录。
 
 ```bash
 source configs/paths.env
@@ -49,12 +59,11 @@ source configs/paths.env
 
 新分类实验默认按 48 张验证图的最高 Top-1 为每种方法、每个种子单独选轮。并列保留最早一轮，同时保存末轮。定位仍用固定末轮。复现历史分类分数时，在准备输入时指定 `--selection final`。详见[选轮和核验](ZJU_CLASSIFICATION.md)。
 
-把 `DATASET` 改为需要评测的目录，输出路径要保持独立。也可分别传入 `--protocol` 指定分类或定位模板。修改掩膜总量时，预处理、投影、渲染和导入使用同一份自定义协议。
+下例以独立 LoRA 为例，使用上文设置的 `PILOT_RUN="$RUN"`。比较其它数据集时，把 `DATASET` 改为相应的目录，并指定对应的 `PILOT_RUN`，输出路径要保持独立。也可分别传入 `--protocol` 指定分类或定位模板。修改掩膜总量时，预处理、投影、渲染和导入使用同一份自定义协议。
 
 ```bash
-source configs/paths.env
 export CUDA_VISIBLE_DEVICES=0
-DATASET="$OUTPUT_ROOT/sets/routed-tail"
+DATASET="$OUTPUT_ROOT/sets/pattern-lora"
 EVALUATION="$OUTPUT_ROOT/eval/$(basename "$DATASET")"
 
 "$CRISP_PYTHON" scripts/zju_classification.py --set "$DATASET" --pilot "$PILOT_RUN" --out "$EVALUATION/classification"

@@ -1,0 +1,79 @@
+"""Exercise the default run planner without loading a model or starting a GPU job."""
+
+from tests import require_qwen
+
+require_qwen()
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from train_zju_lfp import parse_args, run, training_jobs
+from zju_adapters import LoRA
+from zju_lfp import FLOW
+from zju_protocol import CLASSES
+
+
+class PatternDefaults(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def args(self, *opts):
+        return parse_args(["--root", str(self.root), *opts])
+
+    def saved(self, label, *, tune="lora", steps=123):
+        out = self.root / label
+        out.mkdir()
+        (out / "config.json").write_text(json.dumps(dict(pattern=label, tune=tune, steps=steps)))
+        (out / "latest").write_text(f"step-{steps:05}")
+
+    def test_default_runs_four_separate_loras(self):
+        with patch("train_zju_lfp.train") as mock:
+            run(self.args())
+        self.assertEqual([c.args[0].pattern for c in mock.call_args_list], CLASSES)
+        self.assertEqual(len({id(c.args[2]) for c in mock.call_args_list}), len(CLASSES))
+        for args, out, adapter in (c.args for c in mock.call_args_list):
+            self.assertIsInstance(adapter, LoRA)
+            self.assertEqual(out, self.root / args.pattern)
+            self.assertEqual(args.steps * len(CLASSES), FLOW["steps"])
+            self.assertEqual((args.objective, args.optimizer, args.lr), ("global", "adamw", 1e-4))
+
+    def test_single_and_explicit_ablations(self):
+        def one(*opts):
+            (job,) = training_jobs(self.args(*opts))
+            return job
+
+        pattern = one("--pattern", CLASSES[0])
+        self.assertEqual((pattern.name, pattern.tune), (CLASSES[0], "lora"))
+        shared = one("--name", "global")
+        self.assertIsNone(shared.pattern)
+        self.assertEqual(shared.steps, FLOW["steps"])
+        tail = one("--pattern", CLASSES[-1], "--tune", "tail", "--steps", "99")
+        self.assertEqual((tail.tune, tail.steps), ("tail", 99))
+        with self.assertRaises(ValueError):
+            one("--name", CLASSES[0])
+
+    def test_resume_existing_and_start_unseen_classes_with_same_budget(self):
+        with self.assertRaisesRegex(ValueError, "No committed"):
+            training_jobs(self.args("--resume"))
+        self.saved(CLASSES[0])
+        jobs = training_jobs(self.args("--resume"))
+        self.assertEqual([j.pattern for j in jobs if j.resume], CLASSES[:1])
+        self.assertEqual({j.steps for j in jobs}, {123})
+        self.saved(CLASSES[1], tune="tail")
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            training_jobs(self.args("--resume"))
+
+    def test_preserve_legacy_tail_and_preflight_every_output(self):
+        self.saved(CLASSES[-1], tune="tail")
+        (job,) = training_jobs(self.args("--resume", "--pattern", CLASSES[-1]))
+        self.assertEqual(job.tune, "tail")
+        with self.assertRaises(FileExistsError):
+            run(self.args())
+        self.assertFalse((self.root / CLASSES[0]).exists())
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            training_jobs(self.args("--resume", "--tune", "lora"))

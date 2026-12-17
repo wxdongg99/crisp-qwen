@@ -1,6 +1,7 @@
-"""Shared ZJU flow-training loop. See zju_adapters for model policies and zju_run for recovery."""
+"""Train independent ZJU LoRAs by default. A named run without --pattern pools the classes."""
 
 import argparse
+import gc
 import math
 import os
 import time
@@ -23,13 +24,63 @@ from zju_tail import adamw_parameters
 from zju_vae import add_vae, default_model, resolve_vae
 
 
-def run(a):
-    if a.pattern and a.name is None:
-        a.name = a.pattern
-    if a.name is None:
-        raise ValueError("Specify --name for a shared run")
-    if a.tune is None:
-        a.tune = "tail" if a.pattern else "lora"
+def training_jobs(args):
+    """Resolve all destinations before training. Never silently replace an existing class."""
+    labels = CLASSES if args.pattern is None and args.name is None else [args.pattern]
+    jobs = []
+    saved = []
+    for label in labels:
+        a = argparse.Namespace(**vars(args))
+        a.pattern = label
+        a.name = label if args.name is None else args.name
+        if Path(a.name).name != a.name or a.name in ("", ".", ".."):
+            raise ValueError("Use a run name")
+        if a.name in CLASSES and a.name != label:
+            raise ValueError("Use --pattern for a pattern folder")
+        out = a.root / a.name
+        a.resume = args.resume and out.exists()
+        if a.resume:
+            if not (out / "latest").is_file():
+                raise ValueError(f"No committed snapshot in {out}")
+            cfg = read(out / "config.json")
+            if cfg.get("pattern") != label:
+                raise ValueError(f"Unexpected target pattern in {out}")
+            saved.append(cfg)
+        elif out.exists():
+            raise FileExistsError(out)
+        jobs.append(a)
+    if args.resume and not saved:
+        raise ValueError("No committed snapshot to resume")
+
+    # Keep the signed schedule for old runs, including pre-default per-pattern tails.
+    prior = saved[0] if saved else {}
+    tune = args.tune or prior.get("tune", "lora")
+    steps = args.steps if args.steps is not None else prior.get("steps")
+    if steps is None:
+        steps = FLOW["steps"]
+        if tune == "lora" and labels[0] is not None:
+            steps, remainder = divmod(steps, len(CLASSES))
+            if remainder:
+                raise ValueError("Uneven default LoRA budget: specify --steps per pattern")
+    if any(c.get("tune", "lora") != tune or c["steps"] != steps for c in saved):
+        raise ValueError("Requested adapter or step budget conflicts with saved runs")
+    for job in jobs:
+        job.tune, job.steps = tune, steps
+    return jobs
+
+
+def run(args):
+    jobs = training_jobs(args)
+    for job in jobs:
+        print("plan", job.name, job.pattern or "shared", job.tune, job.steps, flush=True)
+    for job in jobs:
+        run_one(job)
+        # Drop references held by hooks and CUDA graphs before loading another DiT.
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
+def run_one(a):
     adapter = ADAPTERS[a.tune](a)
     if a.lr is None:
         a.lr = adapter.default_lr
@@ -40,13 +91,8 @@ def run(a):
         or (a.stop_after is not None and a.stop_after < 1)
     ):
         raise ValueError("Use positive steps and a finite positive learning rate")
-    root = a.root
-    out = root / a.name
-    if Path(a.name).name != a.name or a.name in ("", ".", ".."):
-        raise ValueError("Use a run name")
+    out = a.root / a.name
     out.mkdir(exist_ok=a.resume)
-    if a.resume and not (out / "latest").exists():
-        raise ValueError("No committed snapshot")
     with locked(out / ".train.lock"):
         train(a, out, adapter)
 
@@ -200,22 +246,32 @@ def train(a, out, adapter):
     print("completed", end, flush=True)
 
 
-if __name__ == "__main__":
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     add_vae(p)
     p.add_argument("--root", type=Path, required=True)
-    p.add_argument("--name", help="Run folder, defaults to the pattern for per-class runs")
+    p.add_argument("--name", help="Name a shared run, or rename a single --pattern run")
     p.add_argument("--model", default=default_model())
-    p.add_argument("--objective", choices=["global", "lfp"], required=True)
-    p.add_argument("--steps", type=int, default=FLOW["steps"])
+    p.add_argument("--objective", choices=["global", "lfp"], default="global")
+    p.add_argument(
+        "--steps",
+        type=int,
+        help="Updates per model. Independent LoRA divides the default budget equally.",
+    )
     p.add_argument("--optimizer", choices=("adamw", "muon"), default="adamw")
     p.add_argument(
-        "--pattern", choices=CLASSES, help="Train and validate one target pattern independently"
+        "--pattern",
+        choices=CLASSES,
+        help="Train only this pattern. Without --name or --pattern train all patterns separately.",
     )
     p.add_argument(
         "--storage", choices=["compact", "full"], help="Per-pattern tail runs default to compact storage"
     )
-    p.add_argument("--tune", choices=ADAPTERS, help="Default: tail for --pattern, LoRA otherwise")
+    p.add_argument(
+        "--tune",
+        choices=ADAPTERS,
+        help="Defaults to LoRA for new runs. Use tail for the two-block ablation.",
+    )
     p.add_argument(
         "--no-spatial", action="store_true", help="Omit the target mask projection in the tail ablation"
     )
@@ -231,5 +287,9 @@ if __name__ == "__main__":
     p.add_argument("--resume", action="store_true")
     p.add_argument("--stop-after", type=int)
     p.add_argument("--smoke", action="store_true")
+    return p.parse_args(argv)
+
+
+if __name__ == "__main__":
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-    run(p.parse_args())
+    run(parse_args())

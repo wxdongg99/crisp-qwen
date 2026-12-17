@@ -1,0 +1,185 @@
+# Qwen-Image-2.1 在 ZJU 上怎样训练 Img2Img
+
+**默认按目标布种独立训练四份 LoRA。** 四份模型使用同一个冻结的 Qwen-Image-2.1 基座，分别学习 pattern16、17、18、19 的编辑任务。每次给模型一张带洋红色遮挡的图、一句编辑指令和带噪的目标图潜变量，让它预测目标图在当前噪声水平下的速度。训练目标是潜空间流匹配（Flow Matching）。
+
+如果只想了解切片，直接看[为什么取最后 256 个 token](#为什么取最后-256-个-token)。如果要复现以前的短提示词、最后两个 DiT 块和 LFP 投影，见[原来的两块微调实验](#原来的两块微调实验)。下面的张量形状对应仓库使用的 256 × 256 分辨率。
+
+## 一张图怎样变成训练样本
+
+以 `pattern18_003` 为例。目标是一张真实缺陷图，GT 掩膜指出瑕疵区域。对图和掩膜做同一次几何变换，再用不透明洋红色覆盖图中掩膜为真的像素。这样，模型可以参考周围的布纹和缺陷轮廓，条件图里看不到原缺陷的颜色与细节。
+
+```text
+真实缺陷图 + GT 掩膜
+    │
+    ├─ 同步增强后的完整图 ── 冻结的 Texture-Fix VAE 编码 ── x（干净目标）
+    │                                                      └─ 加噪得到 zσ
+    ├─ 增强后再遮挡的引导图 ── 同一 VAE 编码 ─────────────── c（条件图）
+    │                  └─ 配上含 pattern18 的指令 ── 冻结的 Qwen3-VL ── 图文特征
+    └─ 增强后的二值掩膜 ── CRISP 的 LFP/TBF 投影 ── m（16 × 16 覆盖率）
+
+       c、zσ、图文特征、时间步 ── DiT + pattern18 LoRA ── 目标图速度预测
+                                                   └─ 与 ε − x 比较，更新本类 LoRA
+```
+
+[数据划分](../scripts/zju_protocol.py)对每个布种单独按编号执行。[配对脚本](../scripts/zju_pairs.py)中的 `prompt_for` 构造含目标布种名的长编辑指令，`mark` 把掩膜内 RGB 写为 `(255, 0, 255)`。默认长指令要求按给定形状填入织造缺陷、去掉洋红并保持周边布纹、光照与构图。
+
+| 编号 | 每类 | 四类合计 | 用途 |
+|---|---:|---:|---|
+| 001–006 | 6 | 24 | 训练生成器 |
+| 007–009 | 3 | 12 | 监测生成器损失，不更新参数 |
+| 010–018 | 9 | 36 | 生成器留出集，不进入训练缓存 |
+
+[增强与视图清单](../scripts/zju_lfp.py)为每张训练原图准备 24 个视图。前 4 个为原图及翻转组合，后 20 个做保留整块缺陷的裁剪、缩放和亮度变化。验证图只保留原始视图。由此得到 576 个训练视图和 12 个验证视图，共 588 行。每份 LoRA 实际使用其中 144 个训练视图和 3 张验证图。这 144 个视图仍然来自同一布种的 6 张原图。
+
+**训练和批量生成的条件图来源不同。** 训练时用真实异常图遮挡后作为条件，未遮挡版本提供配对真值。推理时才在正常底图上画生成掩膜，目标图从噪声开始，不需要真实缺陷图。
+
+## 冻结特征与每步变化的量
+
+[特征缓存](../scripts/cache_zju_lfp.py)在无梯度模式下执行。完整 [Texture-Fix VAE](MODEL.md) 负责图像编码和最终解码，Qwen3-VL 同时读取编辑指令和遮挡图。两者的参数都不更新。标准化使用 VAE 自己的 `latents_mean` 和 `latents_std`。
+
+| 缓存键 | 独立 LoRA 长指令的实测形状 | 含义 |
+|---|---|---|
+| `target` | `[588, 256, 64]` | 完整图的 VAE 后验采样值，建缓存时采一次 |
+| `condition` | `[588, 256, 64]` | 遮挡图的 VAE 后验众数，不加流匹配噪声 |
+| `prompt` | `[588, 125, 4096]` | 图文上下文，含条件图占位。换图后即使文字相同也需重新计算 |
+| `img_mask` | `[1, 189]` | 每个位置是图像槽还是非图像位置，同一缓存共用布局 |
+| `mask` | `[588, 256]` | 每个目标位置的缺陷覆盖率，范围 0–1 |
+
+这里给出的是[独立 LoRA 2k 实验](ZJU_PATTERN_LORA.md)的缓存实测值。提示长度会随指令和模板变化。新 PNG 实验需要重新构建配对、视图和特征，旧 JPEG 缓存不能代表新 PNG 输入。切换 VAE 也要重建特征。
+
+[训练调度](../scripts/zju_pattern.py)先生成统一的原图、视图和时间步序列，再按目标类别筛选，保留原序列中的位置。每份 LoRA 独立初始化参数和优化器。默认种子相同，历史运行的四份初始参数哈希相同，后续更新互不传递。训练日志中的 `source_step` 从 1 开始，流匹配噪声的种子是 `10_000_000 × seed + source_step − 1`。
+
+## 一步流匹配在预测什么
+
+在 [FlowInputs 和 FlowStep.compute](../scripts/zju_flow.py) 中，一次取一个目标潜变量 $x$、条件潜变量 $c$、图文特征和覆盖率。训练从调度器的 1,000 个索引中抽取一个索引，取出对应的时间步 $t$ 与噪声系数 $\sigma$，再采样与 $x$ 同形状的高斯噪声 $\varepsilon$。送入时间嵌入的量是调度器时间步除以 1,000，插值系数取自调度器的 `sigmas`。同一缓存行反复使用时，干净目标与条件不变，每步按调度序列重新取时间步并生成噪声。
+
+$$
+z_\sigma=(1-\sigma)x+\sigma\varepsilon,
+\qquad
+v^*=\frac{\partial z_\sigma}{\partial\sigma}=\varepsilon-x.
+$$
+
+这里的“速度”指潜变量沿这条插值路径对 $\sigma$ 的变化率。$\sigma=0$ 时是干净目标，$\sigma=1$ 时是纯噪声。生成时调度器从高噪声往低噪声走，因此使用同一方向定义的速度配合负的步长。训练每次只监督抽到的一个时刻，不需要执行整个生成循环。
+
+下面省略了精度转换和条件参数。代码中的 `noise - x` 只针对完整目标图，和 `condition` 没有做减法。
+
+```python
+noisy = (1 - sigma) * x + sigma * noise
+images = torch.cat([condition, noisy], dim=1)
+v = transformer(images, prompt, t, ...)  # 示意，包含联合序列的输出
+target_v = v[:, -TARGET_TOKENS:, :]
+sq = (target_v.float() - (noise - x).float()).square()
+loss = sq.mean()  # 默认 global，batch 1
+```
+
+## 为什么取最后 256 个 token
+
+**目标网格决定切片长度，拼接顺序决定切片位置，速度标签决定监督范围。**
+
+1. **数量。** 当前 VAE 的空间下采样倍数为 16。每张 256 × 256 图编码为 `[B, 64, 1, 16, 16]`，经 [pack_latents](../scripts/qwen_compat.py) 展平为 `[B, 256, 64]`。每个位置含 64 个潜变量通道。代码从 `GRID × GRID` 得到 `TARGET_TOKENS`。256 个位置涵盖整张目标图，包括前景和背景。
+2. **位置。** DiT 图像输入先拼条件图，再拼带噪目标图，得到 `[B, 512, 64]`。图文模板里的每个图像槽展开为 4 个潜变量位置。条件图占用原有的 64 个槽，另在序列末尾追加 64 个目标图槽。文本与条件图组成前缀，末尾连续的 256 个位置才与目标图一一对应。
+3. **监督。** 只有 $x$ 被插值成 $z_\sigma$，所以只定义了 256 个目标位置的速度标签。直接拿整个联合输出去减 `noise - x` 会维度不符。给前缀补零并计入 MSE 则额外要求模型把前缀输出压向零，还会改变目标项权重。
+
+以实测长指令缓存为例，125 个图文位置已经包含 64 个条件图槽，再追加 64 个目标图槽。`img_mask` 在展开前有 189 个位置，展开后有 573 个位置。区间用 Python 的左闭右开写法。
+
+```text
+                文本等    条件图     文本等      目标图
+展开前            8        64        53          64
+展开后            8       256        53         256
+联合序列        [0:8]   [8:264]   [264:317]   [317:573]
+                                                └─ v[:, -256:, :]
+```
+
+例如对 `pattern18_003`，目标网格左上角的位置对应联合序列中的第 317 号位置（从 0 开始），右下角对应第 572 号位置。即使只看图像输入，前 256 个是条件，后 256 个才是目标。历史短指令缓存的排列为 `8 + 256 + 12 + 256 = 532`，目标起点改成 276，仍可用同一段尾部切片。
+
+**前缀仍参与学习。** 当前模型启用 `causal_condition`。前缀使用零时间步调制，不读取未来的目标图。目标位置读取前缀，也能读取目标图内的其他位置。目标误差可通过注意力反传到参与条件计算的 LoRA 参数。冻结的 VAE 和 Qwen3-VL 保持不动。带 KV 缓存推理时首步建立前缀缓存，后续可以只处理目标位置。
+
+[两层 CPU 模型测试](../tests/test_qwen_contracts.py)验证了这一区别。让前缀预测故意出错、目标预测完全正确，全图损失仍为 0。若只把最后一个位置的 64 个通道都增加 1，损失为 $1/256$。真实两层模型的目标损失对条件潜变量有非零梯度。
+
+改变分辨率或在目标图后追加文本时，应先核对 `build_token_metadata` 返回的目标位置。当前 [FlowStep](../scripts/zju_flow.py) 在创建 CUDA Graph 前检查目标图是否确实占据最后一段。不能把这个切片直接套到任意多图布局上。
+
+## 参数更新与三种容易混淆的掩膜
+
+默认 LoRA 使用 [LoRA 适配器](../scripts/zju_adapters.py) 和 [configure_lora](../scripts/zju_flow.py)。32 个 DiT 块的注意力 `to_q`、`to_k`、`to_v`、`to_out.0` 各增加一对低秩矩阵。基座权重冻结，rank 8、alpha 8、dropout 0。每类有 256 个可训练张量，合计 8,388,608 个参数。这里的 256 个张量与目标图的 256 个位置只是数值巧合。
+
+使用 BF16 基座和自动混合精度，LoRA 训练参数为 FP32。默认 AdamW、学习率 1e-4、权重衰减 1e-4、梯度范数上限 1、batch 1、种子 23。每步清梯度、计算损失、反向、裁剪，再执行一次更新。
+
+| 对象 | 作用 | 默认独立 LoRA 怎么用 |
+|---|---|---|
+| 像素 GT 或生成掩膜 | 确定图中要改的区域 | 构造不透明洋红引导图 |
+| `img_mask` 与 `is_target` | 标出序列中的图像槽和目标位置 | 决定 token 排列、注意力和时间调制，不标识瑕疵 |
+| LFP 覆盖率 `mask` | 给每个目标位置提供前景权重 | 全图损失下只计算前景、背景诊断值 |
+
+[LFP 预处理](../scripts/zju_lfp.py)调用 CRISP 的冻结第一阶段 VAE 与 TBF，产生 32 × 32 二值支持区。原掩膜面积超过 20% 时使用双线性回退，再将 2 × 2 邻域平均成 16 × 16 覆盖率。这里的 CRISP VAE 只负责掩膜投影，图像潜变量由 Qwen 的 VAE 生成。
+
+默认 `--objective global` 对所有目标位置和通道取平均。可选 `--objective lfp` 分别用 $m$ 和 $1-m$ 对各位置误差加权，各自除以权重和，再按 1:1 合并。某区域权重和为零时该项回退为全图均值。两种目标的速度标签与切片相同。
+
+## 原来的两块微调实验
+
+此前的 8k 短指令实验和现在的独立 LoRA 都是 Img2Img 流匹配。下面区分两者，避免把旧实验超参数带入新默认值。
+
+| 项目 | 现在的独立 LoRA | 历史 DiT tail 主实验 |
+|---|---|---|
+| 提示词 | 含目标布种名的长编辑指令 | `a photo of sks defect` |
+| 可训练参数 | 仅注意力 LoRA，每类约 839 万 | 第 30、31 块的原参数及 4,096 个投影参数，合计 436,212,224 |
+| LFP 显式空间注入 | 无 | 第 30 块入口将覆盖率经零初始化的无偏置线性层投影后加到目标位置 |
+| 文本噪声 | 无 | 训练时只对用户正文的 6 个 token 加噪，标准差为各 token 的 RMS × 0.05 |
+| 学习率与预算 | 1e-4，每类 2,000 步 | 5e-6，四类共享 8,000 步 |
+
+短指令实验用 [cache_zju_short.py](../scripts/cache_zju_short.py) 重算图文特征，空间注入与文本扰动见 [zju_tail.py](../scripts/zju_tail.py)。它仍使用全图速度 MSE。验证时关闭文本噪声。历史的[共享 tail](ZJU_DIT.md)和[独立 tail](ZJU_PATTERNS.md)有单独的复现命令。
+
+## 训练、恢复与推理
+
+从仓库根目录执行。先按[环境说明](TRAINING_ENV.md)配置两个 Python 环境和[路径文件](../configs/paths.env.example)。下例使用全新的输出目录，`ZJU_SMALL` 指向统一的 256 PNG 数据集。CRISP 配置和断点只用于 LFP，按机器设置为配套的可信文件。
+
+```bash
+set -e
+source configs/paths.env
+RUN="$OUTPUT_ROOT/zju-png-independent-lora"
+mkdir -p "$RUN/train"
+"$QWEN_PYTHON" scripts/zju_pairs.py --small "$ZJU_SMALL" --raw "$ZJU_RAW" --dest "$RUN/data"
+
+(
+  cd "$CRISP_RUN"
+  CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" \
+    "$CRISP_PYTHON" "$QWEN_REPO/scripts/zju_lfp.py" \
+    --data "$RUN/data" --out "$RUN/train/inputs" \
+    --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" \
+    --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt"
+)
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/cache_zju_lfp.py \
+  --inputs "$RUN/train/inputs" --output "$RUN/train/features.safetensors"
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/train_zju_lfp.py --root "$RUN/train"
+CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py \
+  --root "$RUN/train" --pilot "$RUN"
+```
+
+[训练入口](../scripts/train_zju_lfp.py)使用[训练计划](../configs/zju_lfp_8k.json)中的总预算。省略 `--name` 和 `--pattern` 时依次训练四类 LoRA，当前默认每类 2,000 步。显式 `--steps N` 指每个模型的步数。四类都跑 `--steps 8000` 会执行 32,000 次更新。
+
+- 单独跑一类用 `--pattern pattern18`。双卡可以把四类分成两组，每卡顺序执行两次单类命令，不要同时启动两个全量命令。
+- 仅传 `--name global` 会按历史接口训练四类共享模型。复现两块微调用 `--tune tail` 并使用短指令缓存。旧的 [train_zju_lora.py](../scripts/train_zju_lora.py) 是上游训练器的先导实验封装，和本页的默认入口分开。
+- 以相同参数重新执行训练命令并加 `--resume`。已有类别按 `latest` 恢复，尚未创建的类别从头开始。没有提交过快照的残留目录会报错。每类先验证未更新的基座，之后在 120、1,000、2,000 步验证并保存。每次用本类 3 张验证图 × 4 个固定时间步索引和噪声，共 12 次前向。
+- [快照](../scripts/zju_run.py)分目录保存。以 `train/pattern18/step-02000/` 为例，`pytorch_lora_weights.safetensors` 是 BF16 推理权重，`state.pt` 保存 FP32 训练参数、优化器与随机状态，`validation.json` 和 `train.jsonl` 记录指标与样本来源。
+
+生成时默认采用[混合底图](../scripts/zju_maskbank.py)。按编号轮转同一批 16 张正常图，每类 500 个掩膜，共 2,000 组。下面显式选用全局 CFG 3 和 40 个推理步。
+
+```bash
+"$QWEN_PYTHON" scripts/zju_maskbank.py --masks "$ZJU_MASKS" --small "$ZJU_SMALL" \
+  --raw "$ZJU_RAW" --out "$RUN/bank" --base-mode mixed
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py \
+  --pattern-root "$RUN/train" --pattern-step 2000 --data "$RUN/bank" \
+  --dest "$RUN/render" --full --scales 3 --steps 40 --batch 4
+```
+
+例如底图来自 pattern16，生成目标是 pattern18，[权重路由](../scripts/zju_routes.py)和[批量渲染](../scripts/zju_render.py)仍使用 pattern18 的 LoRA 和提示词。选择依据为 `label`，`base_pattern` 只标记底图来源。分区 CFG 是可选的另一种推理方式，见 [zju_regional.py](../scripts/zju_regional.py)。下游分类和定位另用[统一评测流程](ZJU_PIPELINE.md)。
+
+## 代码依据与检查方法
+
+- [仓库内固定版本的官方 Img2Img 训练器](../third_party/diffusers/examples/dreambooth/train_dreambooth_lora_qwenimage21_img2img.py)中搜索 `packed_noisy_model_input`。可核对条件在前、目标在后、截取目标预测和 `noise - model_input`。本地训练另有独立布种采样与可选的 LFP 损失。
+- [固定版本的 Transformer 实现](https://github.com/huggingface/diffusers/blob/94af227f2421bd8547ad8a3c52f33e1b170a078a/src/diffusers/models/transformers/transformer_qwenimage21.py#L826-L1032)中的 `build_token_metadata` 和 `forward` 定义图像槽展开、目标掩码及前缀缓存。[同版推理实现](https://github.com/huggingface/diffusers/blob/94af227f2421bd8547ad8a3c52f33e1b170a078a/src/diffusers/pipelines/qwenimage21/pipeline_qwenimage21.py#L749-L812)也按目标长度切片。版本来源见 [UPSTREAM.md](../third_party/diffusers/UPSTREAM.md) 和 [requirements.txt](../requirements.txt)。
+- 本地默认 LoRA 用静态前向和 CUDA Graph。首次更新前会与 Diffusers 原生前向逐项比对损失和梯度。用 `--eager` 可选用原生前向。运行下列 CPU 检查无需下载模型。
+
+```bash
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest \
+  tests.test_qwen_contracts tests.test_zju_pattern_defaults tests.test_zju_pattern
+```

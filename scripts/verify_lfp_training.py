@@ -17,7 +17,7 @@ from zju_common import atomic_json, digest, read, require
 from zju_compact import FORMAT, linear_matrix
 from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_views
 from zju_pattern import schedule_sha, training_schedule, validation_rows
-from zju_protocol import LATENT_CHANNELS, TAIL_COUNT, TARGET_TOKENS, VALIDATION
+from zju_protocol import CLASSES, LATENT_CHANNELS, TAIL_COUNT, TARGET_TOKENS, VALIDATION
 from zju_tail import PROMPT
 
 
@@ -282,6 +282,8 @@ def audit_arm(root, arm, cfg, meta, through, tail_runs):
 
 def audit(root, pilot, through, tail_runs=None, runs=None):
     info = validate_inputs(root, pilot)
+    if not (tail_runs or runs) and any((root / label).exists() for label in CLASSES):
+        runs = CLASSES
     panel = tail_runs or runs
     arms = panel or ["lfp", "global"]
     plans = audit_plans(root, arms, through, bool(panel), require_tail=bool(tail_runs))
@@ -289,6 +291,8 @@ def audit(root, pilot, through, tail_runs=None, runs=None):
     meta = read(root / "inputs/views.json")
     summary = []
     patterns = [c.get("pattern") for c in plans]
+    if arms == CLASSES:
+        require(patterns == CLASSES, "Expected independent weights in target pattern order")
     if any(patterns):
         require(all(patterns), "Cannot mix shared and independent panels")
     lengths = {}

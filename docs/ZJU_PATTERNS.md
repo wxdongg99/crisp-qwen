@@ -51,7 +51,7 @@
 
 ## 如何分开训练
 
-每个训练进程从相同原始基座初始化，独立更新 DiT 的第 30、31 块和零初始化 LFP 投影。模型之间不传递参数、梯度或 AdamW 状态。VAE、Qwen3-VL、其余网络和输入缓存共用。[训练入口](../scripts/train_zju_lfp.py) 传入 `--pattern` 后，默认启用末两块训练、紧凑存档和同名输出目录。原共享模型命令仍可用。
+每个训练进程从相同原始基座初始化，独立更新 DiT 的第 30、31 块和零初始化 LFP 投影。模型之间不传递参数、梯度或 AdamW 状态。VAE、Qwen3-VL、其余网络和输入缓存共用。[训练入口](../scripts/train_zju_lfp.py)现在默认使用[独立 LoRA](ZJU_IMG2IMG_FLOW.md)。复现本页的末两块训练时，显式传入 `--tune tail --pattern 布种名`，默认使用紧凑存档和同名输出目录。
 
 每类仅使用本类的 001–006 六张原图，24 个视图合计 144 行。验证限于本类 007–009 三张原图，每张四个固定时间点。010–018 全程留出。视图索引和种子均沿用共享训练的全局编号。[样本顺序](../scripts/zju_pattern.py) 从原有混合序列中筛选，取满每类的步数。最后一轮不整除时，少数样本的暴露次数会不同，逐步记录 `source_step` 便于核验。
 
@@ -85,7 +85,7 @@ export CUBLAS_WORKSPACE_CONFIG=:4096:8
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export CUDA_VISIBLE_DEVICES=0
 for label in pattern16 pattern17 pattern18 pattern19; do
-  "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$PATTERN_RUN" --pattern "$label" \
+  "$QWEN_PYTHON" -u scripts/train_zju_lfp.py --root "$PATTERN_RUN" --tune tail --pattern "$label" \
     --steps 2000 --objective global --lr 5e-6 --text-noise 0.05
 done
 ```

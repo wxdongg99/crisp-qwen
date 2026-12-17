@@ -116,6 +116,39 @@ class QwenContracts(unittest.TestCase):
         self.assertGreater(sum(float(t.abs().sum()) for t in expected[1]), 0)
         torch.testing.assert_close(evaluate(False), expected, rtol=1e-5, atol=1e-6)
 
+    def test_velocity_supervises_only_the_final_grid_and_depends_on_the_guide(self):
+        bank = self.bank
+        flow = FlowStep(self.net, bank, "global")
+        guide = bank["condition"].clone().requires_grad_()
+        target = bank["target"]
+        noise = torch.randn_like(target)
+        t = torch.tensor([0.25])
+        data = [guide, target, bank["prompt"], bank["mask"], noise, t, t]
+        length = len(flow.is_target)
+        self.assertEqual(int(flow.is_target.sum()), TARGET_TOKENS)
+        self.assertTrue(flow.is_target[-TARGET_TOKENS:].all())
+
+        # Make the prefix deliberately wrong and the target velocity exact.
+        output = torch.full((1, length, LATENT_CHANNELS), 123.0)
+        output[:, -TARGET_TOKENS:] = noise - target
+        with patch.object(flow, "static_forward", return_value=output) as forward:
+            self.assertEqual(float(flow.compute(data)[0]), 0)
+            images = forward.call_args.args[0]
+            torch.testing.assert_close(images[:, :TARGET_TOKENS], guide)
+            torch.testing.assert_close(images[:, TARGET_TOKENS:], 0.75 * target + 0.25 * noise)
+            output[:, -1] += 1
+            self.assertAlmostEqual(float(flow.compute(data)[0]), 1 / TARGET_TOKENS, places=7)
+
+        # A real two-block model still carries a gradient through the prefix.
+        flow.compute(data, reference=True)[0].backward()
+        self.assertGreater(float(guide.grad.abs().sum()), 0)
+
+    def test_reject_moved_target_slots_before_capture(self):
+        slots = self.bank["img_mask"].clone()
+        slots[0, 0], slots[0, -1] = True, False
+        with self.assertRaisesRegex(ValueError, "target image slots"):
+            FlowStep(self.net, dict(self.bank, img_mask=slots), "global")
+
     def test_tail_zero_init_and_cached_decoding(self):
         x = torch.cat([self.bank["condition"], self.bank["target"]], 1)
 

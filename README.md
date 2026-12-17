@@ -69,6 +69,18 @@ The [ZJU VAE study](docs/ZJU_VAE_P0.md) compares two-pixel checkerboard energy, 
 reconstruction and masked perceptual error at 256 and native 512 pixels. It includes a
 paired decoder-only test on the independent pattern models.
 
+## Default ZJU training
+
+The [Img2Img training and data flow guide](docs/ZJU_IMG2IMG_FLOW.md) traces a PNG pair through
+the frozen VAE and Qwen3-VL, explains why only the last 256 tokens have velocity labels,
+and includes the cache, training, validation and rendering commands.
+
+After preparing `inputs/` and `features.safetensors`, run
+`python scripts/train_zju_lfp.py --root TRAIN_DIR`. This trains four independent LoRAs
+in sequence, one per target fabric (currently 2,000 updates each). Use `--pattern pattern18`
+for a single fabric. Supplying only `--name` selects a shared run for historical comparisons.
+The last-two-block ablation requires `--tune tail` and a short-prompt cache.
+
 ## ZJU experiment settings
 
 Start with [the shared pipeline guide](docs/ZJU_PIPELINE.md) and [paths.env.example](configs/paths.env.example).
