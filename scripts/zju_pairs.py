@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from zju_common import require
+from zju_common import indexed_images, require
 from zju_protocol import CLASSES as CLASSES
 from zju_protocol import IMAGE_SIZE, REAL_IDS, SPLITS
 
@@ -77,7 +77,7 @@ def export(small, raw, dest):
     seen = {}
     records = []
     for label in CLASSES:
-        files = sorted((small / "fabric/test" / label).glob("*.jpg"), key=lambda p: int(p.stem))
+        files = list(indexed_images(small / "fabric/test" / label).values())
         if [int(p.stem) for p in files] != [i for ids in SPLITS.values() for i in ids]:
             raise ValueError(f"Missing or extra indexed ZJU samples of {label}")
         ids = json.loads((raw / f"ImageSets/Patterns/{label}.json").read_text())["normal"]["train"]

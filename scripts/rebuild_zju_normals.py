@@ -14,12 +14,20 @@ POOL = Path("fabric/train/good/all")
 QUALITY = 95
 
 
-def encode(path):
+def resized(path):
     with Image.open(path) as source:
         require(source.mode == "L" and source.size == (512, 512), path)
-        output = io.BytesIO()
-        source.resize(IMAGE_SIZE, Image.Resampling.LANCZOS).save(output, "JPEG", quality=QUALITY)
-        return output.getvalue()
+        return source.resize(IMAGE_SIZE, Image.Resampling.LANCZOS)
+
+
+def encode(path):
+    output = io.BytesIO()
+    image = resized(path)
+    if path.suffix.lower() == ".png":
+        image.save(output, "PNG")
+    else:
+        image.save(output, "JPEG", quality=QUALITY)
+    return output.getvalue()
 
 
 def replace(path, content):
@@ -29,7 +37,9 @@ def replace(path, content):
 
 
 def paired_names(native, small):
-    names = sorted(p.name for p in (native / POOL).glob("*.jpg"))
+    names = sorted(p.name for p in (native / POOL).iterdir())
+    suffixes = {Path(n).suffix.lower() for n in names}
+    require(suffixes in ({".png"}, {".jpg"}), "Mixed or unsupported pool formats")
     require(
         len(names) == NORMAL_POOL and names == sorted(p.name for p in (small / POOL).iterdir()),
         "Different normal pools",
@@ -42,12 +52,22 @@ def verify(native, small):
     tables = set()
     for name in names:
         dest = small / POOL / name
-        require(dest.read_bytes() == encode(native / POOL / name), f"Incorrect resize or JPEG for {name}")
+        png = dest.suffix.lower() == ".png"
         with Image.open(dest) as im:
             im.load()
-            require(im.format == "JPEG" and im.size == IMAGE_SIZE and im.mode == "L", name)
-            tables.add(tuple(im.quantization[0]))
-    require(len(tables) == 1, "Mixed JPEG quantization")
+            require(im.size == IMAGE_SIZE and im.mode == "L", name)
+            if png:
+                require(
+                    im.format == "PNG" and im.tobytes() == resized(native / POOL / name).tobytes(),
+                    f"Incorrect PNG pixels for {name}",
+                )
+            else:
+                require(
+                    im.format == "JPEG" and dest.read_bytes() == encode(native / POOL / name),
+                    f"Incorrect resize or JPEG for {name}",
+                )
+                tables.add(tuple(im.quantization[0]))
+    require(len(tables) <= 1, "Mixed JPEG quantization")
     return len(names)
 
 
@@ -58,12 +78,13 @@ def rebuild(native, small, backup):
         not any(backup == p or p in backup.parents for p in (native, small)), "Use an external backup"
     )
     names = paired_names(native, small)
+    fmt = "PNG" if Path(names[0]).suffix.lower() == ".png" else "JPEG"
     planned = {n: encode(native / POOL / n) for n in names}
     for name in names:
         dest = small / POOL / name
         require(dest.is_file() and not dest.is_symlink(), dest)
         with Image.open(dest) as im:
-            require(im.size == IMAGE_SIZE and im.format == "JPEG", dest)
+            require(im.size == IMAGE_SIZE and im.format == fmt, dest)
     backup.mkdir(parents=True, exist_ok=False)
     old = backup / "before" / POOL
     shutil.copytree(small / POOL, old)
@@ -75,7 +96,8 @@ def rebuild(native, small, backup):
     receipt = dict(
         source=str(native),
         destination=str(small),
-        quality=QUALITY,
+        format=fmt,
+        quality=QUALITY if fmt == "JPEG" else None,
         mode="L",
         size=IMAGE_SIZE,
         resampling="Lanczos",
@@ -115,4 +137,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.apply_with_backup:
         print("Replaced", rebuild(args.native, args.small, args.apply_with_backup))
-    print("Verified", verify(args.native, args.small), "normal JPEGs at Q", QUALITY)
+    print("Verified", verify(args.native, args.small), "normal images")

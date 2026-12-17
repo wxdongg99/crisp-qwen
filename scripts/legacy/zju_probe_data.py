@@ -19,7 +19,11 @@ def build(data, raw, small, dest):
     normals = small / "fabric/train/good/all"
     exclude = {x.stem for x in normals.iterdir()} | {r["base_id"] for r in orig if "base_id" in r}
     seen = {r["rgb_sha256"] for r in orig} | {r["base_sha256"] for r in orig if "base_sha256" in r}
-    seen.update(fingerprint(Image.open(p)) for p in normals.glob("*.jpg"))
+    seen.update(
+        fingerprint(Image.open(p))
+        for p in normals.iterdir()
+        if p.suffix.lower() in (".png", ".jpg", ".jpeg")
+    )
     dest.mkdir(parents=True, exist_ok=False)
     configs = CONFIGS / "zju_pilot"
     for path in configs.glob("*protocol.json"):

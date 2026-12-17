@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 from zju_common import digest as digest
-from zju_common import require
+from zju_common import indexed_images, require
 from zju_pairs import CLASSES, fingerprint, mark, prompt_for
 from zju_protocol import DEFAULT_BANK, IMAGE_SIZE, NORMAL_POOL, NORMALS_PER_PATTERN, bank_plan
 
@@ -149,8 +149,9 @@ def build(args):
     for label in CLASSES:
         bases = pools[label]
         rows = []
+        mask_files = indexed_images(args.masks / "fabric" / label)
         for i in range(per):
-            mask_path = args.masks / "fabric" / label / f"{i}.jpg"
+            mask_path = mask_files[i]
             name = bases[i % len(bases)]
             normal = args.small / "fabric/train/good/all" / name
             m = decode_mask(Image.open(mask_path))

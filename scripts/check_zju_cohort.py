@@ -1,4 +1,4 @@
-"""Fail before scoring if any Q95 background, sample ID, mask or source pixel changed."""
+"""Fail before scoring if any standard background, sample ID, mask or source pixel changed."""
 
 import argparse
 import hashlib
@@ -19,7 +19,7 @@ from zju_sets import GeneratedSet, fabric
 def check(data, native, small, source=None, control=None):
     count = verify(native, small)
     pool = {}
-    for path in (small / POOL).glob("*.jpg"):
+    for path in (small / POOL).iterdir():
         with Image.open(path) as im:
             pool[path.name] = (digest(path), fingerprint(im))
     index = data / "manifest.json"
@@ -30,7 +30,11 @@ def check(data, native, small, source=None, control=None):
         "Noncanonical pool",
     )
     meta = dict(
-        quality=QUALITY, normals=count, manifest_sha=digest(index), rows=len(rows), uses=dict(counts)
+        quality=None if next(iter(pool)).lower().endswith(".png") else QUALITY,
+        normals=count,
+        manifest_sha=digest(index),
+        rows=len(rows),
+        uses=dict(counts),
     )
     if source:
         cohort = GeneratedSet(source)

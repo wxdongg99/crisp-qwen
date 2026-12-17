@@ -27,6 +27,18 @@ def require(ok, message):
         raise ValueError(str(message))
 
 
+def indexed_images(folder):
+    """Index numeric filenames once, refusing ambiguous JPG/PNG pairs."""
+    paths = {}
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.suffix.lower() in (".jpg", ".jpeg", ".png"):
+            require(path.stem.isdecimal(), f"Expected a numeric image ID: {path}")
+            key = int(path.stem)
+            require(key not in paths, f"Repeated image ID {key} in {folder}")
+            paths[key] = path
+    return dict(sorted(paths.items()))
+
+
 def digest(path):
     h = hashlib.sha256()
     with Path(path).open("rb") as f:

@@ -11,11 +11,11 @@ from PIL import Image
 from zju_common import atomic_json, atomic_text, data_url
 from zju_common import digest as sha
 from zju_common import read as load
-from zju_common import require, write_csv
+from zju_common import indexed_images, require, write_csv
 from zju_edit_metrics import diagnostics, pixels
 from zju_maskbank import normal_owners, validate_rotation
 from zju_pairs import fingerprint, mark
-from zju_protocol import bank_plan
+from zju_protocol import CLASSES, bank_plan
 from zju_run import verified_records
 
 
@@ -27,6 +27,7 @@ def verify_inputs(root, masks, small, raw):
     plan = bank_plan()
     mode = validate_rotation(records, plan["ids_per_pattern"])
     owners = normal_owners(small, raw)
+    mask_files = {label: indexed_images(masks / "fabric" / label) for label in CLASSES}
     keys = set()
     for r in records:
         key = r["key"]
@@ -38,7 +39,7 @@ def verify_inputs(root, masks, small, raw):
         )
         keys.add(key)
         d = data / "pairs" / key
-        mask = masks / "fabric" / label / f"{i}.jpg"
+        mask = mask_files[label][i]
         base = small / "fabric/train/good/all" / r["base"]
         require(
             owners[r["base"]] == r.get("base_pattern", label) and r["mask"] == mask.name,

@@ -27,6 +27,26 @@ class NormalTests(unittest.TestCase):
                 Image.new("L", (size, size), i).save(folder / f"{i}.jpg", quality=75)
         self.prev = {p.name: p.read_bytes() for p in (self.small / normals.POOL).iterdir()}
 
+    def test_png_pool_uses_original_pixels_not_jpeg_or_file_bytes(self):
+        for root in (self.native, self.small):
+            for f in (root / normals.POOL).glob("*.jpg"):
+                with Image.open(f) as image:
+                    image.save(f.with_suffix(".png"))
+                f.unlink()
+        source = self.native / normals.POOL / "0.png"
+        target = self.small / normals.POOL / "0.png"
+        Image.linear_gradient("L").resize((512, 512)).save(source)
+        with self.assertRaises(ValueError):
+            normals.verify(self.native, self.small)
+        normals.rebuild(self.native, self.small, self.backup)
+        with Image.open(source) as im:
+            expected = im.resize((256, 256), Image.Resampling.LANCZOS)
+        with Image.open(target) as im:
+            self.assertEqual(im.format, "PNG")
+            self.assertEqual(im.tobytes(), expected.tobytes())
+        expected.save(target, compress_level=0)
+        self.assertEqual(normals.verify(self.native, self.small), NORMAL_POOL)
+
     def test_backup_quality_and_idempotence(self):
         self.assertEqual(len(normals.rebuild(self.native, self.small, self.backup)), NORMAL_POOL)
         self.assertEqual(normals.verify(self.native, self.small), NORMAL_POOL)

@@ -1,4 +1,7 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zju_common import indexed_images
 import numpy as np
 from PIL import Image
 
@@ -7,6 +10,16 @@ from run_zju import guidance_kwargs
 
 
 class MaskbankTests(unittest.TestCase):
+    def test_order_across_image_formats_and_reject_duplicates(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("10.png", "2.JPG", "001.png", "notes.txt"):
+                (root / name).touch()
+            self.assertEqual(list(indexed_images(root)), [1, 2, 10])
+            (root / "1.jpg").touch()
+            with self.assertRaises(ValueError):
+                indexed_images(root)
+
     def test_mask_threshold(self):
         x = np.full((256, 256), 3, np.uint8)
         x[3, :] = 127
