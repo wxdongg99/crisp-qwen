@@ -55,6 +55,8 @@ done
 
 两个概率组共享原图顺序、流匹配时间步、噪声种子和每步的候选。低概率组在部分步切换到原图，双方都增强时使用同一张图、同一个 VAE 后验采样和图文条件。一个模型内不会跨步复用增强行。实际概率写入训练配置，续训和核验沿用它。若只需一个概率，准备时直接传该值，可少存未使用的候选。
 
+运行训练审计后可用 `PYTHONPATH=scripts "$QWEN_PYTHON" analysis/augmentation.py --near "$RUN/probability-0.8" "$RUN/probability-1.0"` 计算实际访问的重复率、整图相关系数和最接近原图的样本。参见[每类 4k 分类与增强实测](ZJU_FULL_ROTATION.md)。
+
 #### 历史策略
 
 `--augmentation crisp` 对应 new_crisp 的[训练开关](https://github.com/wxdongg99/crisp/blob/0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23/ldm/models/diffusion/ddpm.py#L923-L935)和[配对变换](https://github.com/wxdongg99/crisp/blob/0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23/utils.py#L16-L72)，使用 0–20° 旋转及随机矩形裁剪，不扰动亮度。旧画布可能裁掉部分边缘缺陷。未显式记录概率的 `crisp` 清单按 0.5 重放。此策略和 `legacy` 的旧记录保留原有语义。

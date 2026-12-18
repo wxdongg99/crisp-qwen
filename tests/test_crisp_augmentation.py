@@ -265,3 +265,16 @@ class CrispAugmentation(unittest.TestCase):
             augmentation_options(dict(cfg, augment_probability=0.8), 0.9)
         with self.assertRaises(ValueError):
             augmentation_options(dict(cfg, augmentation=CRISP), 0.8)
+
+    def test_similarity_separates_brightness_from_byte_reuse(self):
+        from analysis.augmentation import similarity
+
+        rows = [dict(key="fabric", split="train", view=i) for i in range(5)]
+        x = np.arange(16, dtype="uint8").reshape(4, 4, 1)
+        images = np.stack([x, x + 4, 15 - x, x * 0, x])
+        out = similarity(rows, images, {0, 1, 2, 3})
+        self.assertEqual((out["slots"], out["at_or_above"], out["undefined"]), (3, 1, 1))
+        self.assertEqual(out["nearest"]["slot"], 1)
+        self.assertAlmostEqual(out["nearest"]["ncc"], 1.0)
+        self.assertEqual(out["nearest"]["gray_mae"], 4)
+        self.assertIsNone(similarity(rows, images, {0})["nearest"])
