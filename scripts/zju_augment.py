@@ -107,7 +107,7 @@ class DefectTransform:
         self.region = Image.fromarray(np.pad(mask.astype("uint8") * 255, SIZE))
         self.y, self.x = [axis + 0.5 - SIZE / 2 for axis in np.nonzero(mask)]
 
-    def draw(self, step, seed, attempt):
+    def plan(self, step, seed, attempt):
         rng = random.Random(f"crisp-v2/{seed}/{step}/{attempt}")
         angle = rng.randrange(360)
         axes = [i for i in (0, 1) if rng.random() < 0.5]
@@ -140,6 +140,15 @@ class DefectTransform:
         middle = 1.5 * SIZE
         coeffs = (a, b, middle - a * tx - b * ty, d, e, middle - d * tx - e * ty)
 
+        offset = rng.choice((-1, 1)) * rng.randint(1, 6)
+        params = dict(
+            view=step, flip=axes, angle=angle, zoom=zoom, center=[tx, ty], offset=offset, attempt=attempt
+        )
+        return coeffs, rows, cols, params
+
+    def draw(self, step, seed, attempt):
+        coeffs, rows, cols, params = self.plan(step, seed, attempt)
+
         def warp(im):
             return np.asarray(
                 im.transform(
@@ -156,32 +165,30 @@ class DefectTransform:
         if weak.any():
             pixels[rows[weak], cols[weak]] = self.foreground[weak]
             region[rows, cols] = True
-        offset = rng.choice((-1, 1)) * rng.randint(1, 6)
-        pixels = np.clip(pixels + offset, 0, 255).astype(np.uint8)
-        return (
-            pixels,
-            region,
-            dict(
-                view=step,
-                flip=axes,
-                angle=angle,
-                zoom=zoom,
-                center=[tx, ty],
-                offset=offset,
-                attempt=attempt,
-            ),
-        )
+        pixels = np.clip(pixels + params["offset"], 0, 255).astype(np.uint8)
+        return pixels, region, params
 
 
-def fresh_views(sources, slots, seed, mode=CRISP):
+def fresh_views(sources, slots, seed, mode=CRISP, *, device="cpu"):
     """A transformed RGB must be unique, even after rounding back to uint8."""
     require(mode in DYNAMIC, "Unsupported dynamic augmentation")
     transforms = [DefectTransform(rgb, m) for rgb, m, _ in sources] if mode == CRISP_V2 else None
+    require(device in ("cpu", "cuda"), "Unknown augmentation device")
+    gpu = None
+    if device == "cuda":
+        require(transforms is not None, "CUDA augmentation requires crisp-v2")
+        from zju_warp import cuda_views
+
+        # The batch planner and the ordered retry loop each traverse the schedule.
+        slots = tuple(slots)
+        gpu = cuda_views(transforms, slots, seed)
     seen = set()
     for src, step in slots:
         rgb, mask, row = sources[src]
         for attempt in range(32):
-            if step and transforms is not None:
+            if step and gpu is not None and attempt == 0:
+                x, m, params = next(gpu)
+            elif step and transforms is not None:
                 x, m, params = transforms[src].draw(step, seed, attempt)
             else:
                 x, m, params = crisp_view(rgb, mask, step, seed, attempt)

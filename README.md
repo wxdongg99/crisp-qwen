@@ -91,6 +91,10 @@ paired probability comparison, prepare one bank at `--augment-probability 1` and
 training run its own directory and sampling probability. See the [paired protocol](docs/ZJU_IMG2IMG_FLOW.md).
 Earlier `crisp` (0–20°) and `legacy` (fixed views) runs remain replayable.
 
+[GPU acceleration and parity checks](docs/ZJU_ACCELERATION.md) covers the default
+CUDA warp and frozen Qwen3-VL encoding path. Use `--augment-device cpu` for the Pillow
+reference and `--prompt-encoder eager` for the original prompt encoder.
+
 After preparing `inputs/` and `features.safetensors`, run
 `python scripts/train_zju_lfp.py --root TRAIN_DIR`. This trains four independent LoRAs
 in sequence, one per target fabric (currently 2,000 updates each). Use `--pattern pattern18`

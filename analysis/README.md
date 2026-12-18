@@ -8,6 +8,8 @@
 
 [augmentation.py](augmentation.py) 读取四类独立训练的最终记录，按实际访问次数统计同一原图对应的像素重复率。先运行 `verify_lfp_training.py`，再执行 `PYTHONPATH=scripts "$QWEN_PYTHON" analysis/augmentation.py "$RUN/train"`。可传入多个训练目录。加 `--near` 会对实际使用过的每个增强行与对应原图计算灰度相关系数，给出达到 0.95 的数量及最接近的一组。常量图的相关系数未定义，单独计数。整图相关性会受到背景影响。无需 GPU 或重新编码。
 
+[benchmark_augmentation.py](benchmark_augmentation.py) 用已有的 crisp-v2 清单计时，逐行核对 CPU 和 GPU 重建的 RGB、掩膜和变换参数。命令、计时范围和显存见 [GPU 增强实测](../docs/ZJU_ACCELERATION.md)。
+
 [classification_balance.py](classification_balance.py) 比对同一生成输入库的各类掩膜面积、混淆矩阵和每张留出图的末轮预测，支持只做分类的实验。见[统一 PNG 对照](../docs/ZJU_PNG_AUGMENTATION.md)。
 
 ## 历史归档

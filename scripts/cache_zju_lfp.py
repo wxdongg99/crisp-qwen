@@ -14,7 +14,8 @@ from qwen_compat import pack_latents
 from zju_common import digest, read, require, save_features
 from zju_lfp import validate_manifest
 from zju_pairs import mark
-from zju_protocol import GUIDE_SLOTS, LATENT_CHANNELS, TRAIN, VALIDATION
+from zju_prompt_graph import GuideEncoder
+from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TRAIN, VALIDATION
 from zju_vae import add_vae, default_model, pipeline, resolve_vae
 
 
@@ -84,13 +85,16 @@ def build(args):
     p.vae.to("cuda:0").eval()
     mean = torch.tensor(p.vae.config.latents_mean, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
     inv = 1 / torch.tensor(p.vae.config.latents_std, device="cuda:0").view(1, LATENT_CHANNELS, 1, 1, 1)
-    data = np.load(src / "views.npz")
-    x, mask = data["target"], data["mask"]
-    coverage = torch.from_numpy(data["coverage"])
-    inputs = torch.from_numpy(mask).view(-1, 16, 16, 16, 16).sum((2, 4)).flatten(1)
-    if not ((inputs * (coverage > 0)).sum(1) > 0).all():
+    with np.load(src / "views.npz") as data:
+        x, mask = data["target"], data["mask"]
+        coverage = torch.from_numpy(data["coverage"])
+    require(len(x) == len(mask) == len(coverage) == len(rows), "Changed training view count")
+    patch = SIZE // GRID
+    inputs = torch.from_numpy(mask).view(-1, GRID, patch, GRID, patch).any((2, 4)).flatten(1)
+    if not (inputs & (coverage > 0)).any(1).all():
         raise ValueError("LFP has lost a defect")
-    prompts = []
+    encode_guide = GuideEncoder(p, text_device, args.prompt_encoder)
+    prompts = None
     pad = None
     targets = []
     refs = []
@@ -110,24 +114,26 @@ def build(args):
 
     for j in range(0, len(rows), 4):
         imgs = [Image.fromarray(im) for im in x[j : j + 4]]
-        guides = [mark(img, m).convert("RGBA") for img, m in zip(imgs, mask[j : j + 4])]
+        guides = [mark(img, m) for img, m in zip(imgs, mask[j : j + 4])]
         targets.append(encode([im.convert("RGBA") for im in imgs], True))
-        refs.append(encode(guides, False))
-        for r, guide in zip(rows[j : j + 4], guides):
-            e, a, b = p.encode_prompt(r["caption"], image=[guide], device=text_device)
-            if a is not None or int(b.sum()) != GUIDE_SLOTS:
-                raise ValueError("Unexpected prompt padding or condition size")
-            if pad is None:
-                pad = b.cpu()
-            if not torch.equal(b.cpu(), pad):
-                raise ValueError("This experiment requires identical image slot layouts")
-            prompts.append(e.cpu())
+        refs.append(encode([im.convert("RGBA") for im in guides], False))
+        for i, (r, guide) in enumerate(zip(rows[j : j + 4], guides, strict=True), j):
+            e, b = encode_guide(r["caption"], guide)
+            if prompts is None:
+                pad = b
+                # Long prompts dominate host memory. Write directly into the final tensor.
+                prompts = e.new_empty((len(rows), *e.shape[1:]))
+            require(torch.equal(b, pad), "This experiment requires identical image slot layouts")
+            require(
+                e.shape == prompts[:1].shape and e.dtype == prompts.dtype, "Changed prompt shape or dtype"
+            )
+            prompts[i].copy_(e[0])
         if j % 48 == 0:
             print("encoded", min(j + 4, len(rows)), "/", len(rows), flush=True)
     bank = dict(
         target=torch.cat(targets),
         condition=torch.cat(refs),
-        prompt=torch.cat(prompts),
+        prompt=prompts,
         mask=coverage,
         img_mask=torch.cat([pad, pad.new_ones((1, GUIDE_SLOTS))], 1),
     )
@@ -159,5 +165,11 @@ if __name__ == "__main__":
         "--clean-reference",
         type=Path,
         help="Audited training root for matching clean VAE targets and conditions in paired ablations",
+    )
+    p.add_argument(
+        "--prompt-encoder",
+        choices=("auto", "graph", "eager"),
+        default="auto",
+        help="Use the fixed-layout CUDA graph, or eager Diffusers as a reference.",
     )
     build(p.parse_args())

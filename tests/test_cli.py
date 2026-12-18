@@ -1,6 +1,7 @@
 """Check actual CLI parsers in-process, with offline settings and no model weights."""
 
 import importlib
+import importlib.util
 import io
 import os
 import runpy
@@ -54,6 +55,8 @@ class EntryPoints(unittest.TestCase):
             if sys.version_info < (3, 11) and name not in DOWNSTREAM:
                 continue
             with self.subTest(module=name):
+                if name == "zju_warp" and importlib.util.find_spec("triton") is None:
+                    self.skipTest("The optional CUDA warp requires Triton")
                 importlib.import_module(name)
                 if "__main__" in path.read_text(encoding="utf-8"):
                     self.help(path)

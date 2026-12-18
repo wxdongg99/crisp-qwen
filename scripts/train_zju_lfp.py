@@ -192,10 +192,6 @@ def train(a, out, adapter):
     )
     data = FlowInputs(a.model, bank)
 
-    def train_batch(j):
-        seed = 10_000_000 * a.seed + stream[j]
-        return adapter.condition(data(order[j], schedule[j], seed), seed)
-
     net, params, settings = adapter.attach(bank, caption)
     trainable = list(params.values())
     initial = initial_sha(params)
@@ -218,6 +214,11 @@ def train(a, out, adapter):
     end = min(a.stop_after or a.steps, a.steps)
     if len(history) >= end:
         return
+
+    def train_batch(j):
+        seed = 10_000_000 * a.seed + stream[j]
+        return adapter.condition(data(order[j], schedule[j], seed, buffers=flow.fixed), seed)
+
     first_check = adapter.prepare(flow, train_batch(len(history)), trainable)
     torch.cuda.empty_cache()
 
@@ -237,8 +238,9 @@ def train(a, out, adapter):
         if j == start and first_check:
             first_check()
         grad = torch.nn.utils.clip_grad_norm_(trainable, 1.0, foreach=True)
-        values = torch.cat([values, grad[None]])
-        if not torch.isfinite(values).all():
+        # One host read for both the fail-fast check and logging, before changing weights.
+        values = torch.cat([values, grad[None]]).tolist()
+        if not all(map(math.isfinite, values)):
             raise FloatingPointError(f"nonfinite step {k}")
         opt.step()
         i = order[j]
@@ -247,7 +249,7 @@ def train(a, out, adapter):
             view=i,
             key=rows[i]["key"],
             index=schedule[j],
-            **dict(zip((*METRICS, "grad"), values.tolist())),
+            **dict(zip((*METRICS, "grad"), values)),
         )
         if a.pattern is not None:
             record["source_step"] = stream[j] + 1

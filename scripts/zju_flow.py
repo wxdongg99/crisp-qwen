@@ -40,6 +40,7 @@ def configure_lora(net):
     return net.train(), params
 
 
+FEATURES = ("condition", "target", "prompt", "mask")
 METRICS = ("objective", "global", "foreground", "background")
 
 
@@ -57,11 +58,17 @@ class FlowInputs:
             raise ValueError("Unexpected flow training schedule")
         self.generator = torch.Generator(device="cuda")
 
-    def __call__(self, i, t, seed):
-        parts = [self.bank[k][i : i + 1].cuda() for k in ("condition", "target", "prompt", "mask")]
+    def __call__(self, i, t, seed, *, buffers=None):
+        # Training uses the graph's existing storage. Validation keeps independent inputs.
+        if buffers is None:
+            parts = [self.bank[k][i : i + 1].to(self.times.device, non_blocking=True) for k in FEATURES]
+        else:
+            parts = buffers[: len(FEATURES)]
+            for dest, k in zip(parts, FEATURES):
+                dest.copy_(self.bank[k][i : i + 1], non_blocking=True)
         noise = torch.randn(
             (1, LATENT_CHANNELS, TARGET_TOKENS),
-            device="cuda",
+            device=self.times.device,
             dtype=torch.bfloat16,
             generator=self.generator.manual_seed(seed),
         ).transpose(1, 2)
@@ -131,10 +138,7 @@ class FlowStep:
             "Target image tokens must be the final contiguous span",
         )
         self.segments = prefix_segments(ids, prefix_len)
-        self.fixed = [
-            torch.empty_like(bank[k][:1], device=device)
-            for k in ("condition", "target", "prompt", "mask")
-        ]
+        self.fixed = [torch.empty_like(bank[k][:1], device=device) for k in FEATURES]
         self.fixed.extend(
             [
                 torch.empty_like(self.fixed[1]),
@@ -199,7 +203,8 @@ class FlowStep:
 
     def copy(self, data):
         for x, y in zip(self.fixed, data):
-            x.copy_(y)
+            if x is not y:
+                x.copy_(y)
 
     def prepare(self, data, params, eager=False):
         self.copy(data)

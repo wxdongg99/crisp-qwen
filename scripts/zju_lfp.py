@@ -6,6 +6,7 @@ import inspect
 import json
 import math
 import random
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -140,7 +141,9 @@ def region_losses(squared, mask):
     return whole, weighted(mask), weighted(1 - mask)
 
 
-def examples(data, views, seed, per_pattern=None, probability=DEFAULT_PROBABILITY, mode=CRISP):
+def examples(
+    data, views, seed, per_pattern=None, probability=DEFAULT_PROBABILITY, mode=CRISP, *, device="cpu"
+):
     slots = view_slots(views, seed, per_pattern, probability)
     manifest = json.loads((data / "manifest.json").read_text())
     if len({r["rgb_sha256"] for r in manifest}) != len(REAL_IDS) or len(manifest) != len(REAL_IDS):
@@ -164,7 +167,7 @@ def examples(data, views, seed, per_pattern=None, probability=DEFAULT_PROBABILIT
             for rgb, m, row in sources:
                 yield rgb, m, dict(row, view=0, flip=[])
         elif per_pattern is not None:
-            yield from fresh_views(sources, slots, seed, mode)
+            yield from fresh_views(sources, slots, seed, mode, device=device)
         else:
             for j, i in slots:
                 rgb, m, row = sources[j]
@@ -216,6 +219,13 @@ def project(raw, config, checkpoint):
     )
 
 
+def augmentation_device(mode, requested):
+    available = mode == CRISP_V2 and torch.cuda.is_available() and find_spec("triton") is not None
+    if requested == "cuda":
+        require(available, "--augment-device cuda needs crisp-v2, CUDA and Triton")
+    return "cuda" if available and requested != "cpu" else "cpu"
+
+
 def build(args):
     budget = args.steps_per_pattern if args.augmentation in DYNAMIC else None
     probability = args.augment_probability
@@ -224,9 +234,12 @@ def build(args):
     else:
         require(budget is not None, "--augment-probability requires CRISP augmentation")
         require(0 <= probability <= 1, "Expected --augment-probability between 0 and 1")
-    args.out.mkdir(parents=True, exist_ok=False)
+    if args.out.exists():
+        raise FileExistsError(args.out)
+    device = augmentation_device(args.augmentation, args.augment_device)
+    print("augmentation", args.augmentation, "device", device, flush=True)
     xs, masks, meta = zip(
-        *examples(args.data, args.views, args.seed, budget, probability, args.augmentation)
+        *examples(args.data, args.views, args.seed, budget, probability, args.augmentation, device=device)
     )
     raw = torch.from_numpy(np.stack(masks))[:, None].float()
     full, soft, projection = project(raw, args.config, args.checkpoint)
@@ -240,6 +253,7 @@ def build(args):
             coverage=float(s.mean()),
             active=int((s > 0).sum()),
         )
+    args.out.mkdir(parents=True, exist_ok=False)
     arrays = args.out / "views.npz"
     np.savez(
         arrays,
@@ -286,6 +300,12 @@ if __name__ == "__main__":
         choices=MODES,
         default=CRISP_V2,
         help="crisp-v2: full-circle, defect-preserving transforms with brightness jitter. crisp and legacy reproduce earlier runs.",
+    )
+    p.add_argument(
+        "--augment-device",
+        choices=("auto", "cpu", "cuda"),
+        default="auto",
+        help="Geometry only. Auto uses CUDA for crisp-v2 if available. LFP still uses the GPU.",
     )
     p.add_argument(
         "--augment-probability",

@@ -162,6 +162,11 @@ def run_queue(jobs, worker, locks, key, run):
 def save_features(path, bank, metadata):
     from safetensors.torch import save_file
 
-    require(all(t.isfinite().all() for t in bank.values()), "Non-finite features")
+    # Avoid temporary validity tensors the size of the entire text bank.
+    contiguous = {k: v.contiguous() for k, v in bank.items()}
+    check_bytes = 16 << 20
+    for value in contiguous.values():
+        for chunk in value.view(-1).split(check_bytes // value.element_size()):
+            require(chunk.isfinite().all(), "Non-finite features")
     with atomic_target(path) as tmp:
-        save_file({k: v.contiguous() for k, v in bank.items()}, str(tmp), metadata=metadata)
+        save_file(contiguous, str(tmp), metadata=metadata)
