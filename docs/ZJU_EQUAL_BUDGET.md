@@ -10,6 +10,8 @@
 
 [逐种子指标](ZJU_U2_SEEDS.csv) · [配对差](ZJU_U2_PAIRS.csv) · [填平和正常图](ZJU_U2_CONTROLS.csv) · [四类顺序训练的可靠性测试](ZJU_SEQUENTIAL_LORA.md)
 
+后续对照保持共享 8k 的样本顺序，增加四个布种专属向量。详见[联合训练的分类、定位与 token 干预](ZJU_SHARED_TOKEN.md)。
+
 ## 本轮实际固定了什么
 
 - 直接加载已有的全图 Flow Matching LoRA `global/step-08000`，未重训生成器。导出 SHA-256 为 `454ea91c97e93a5dd9041faa308045291de77cf2a57e4ef450260ab5d0bde5e0`。共享 2k 是同一次训练的早期快照。每个模型都是 rank 8、alpha 8、8,388,608 个可训练参数，AdamW、学习率 1e-4、batch 1、种子 23。
