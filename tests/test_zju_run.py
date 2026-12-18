@@ -71,6 +71,30 @@ class RunTests(unittest.TestCase):
             run_queue([("busy",), ("free",)], 0, self.root, str, processed.append)
         self.assertEqual(processed, ["free"])
 
+    def test_single_seed_is_exact_and_never_falls_through(self):
+        processed = []
+        jobs = [("a", 0), ("b", 7), ("a", 7), ("b", 42)]
+
+        def selected(seed, worker=None):
+            run_queue(
+                jobs,
+                worker,
+                self.root,
+                lambda name, s: f"{name}-{s}",
+                lambda *job: processed.append(job),
+                seed=seed,
+            )
+
+        selected(7)
+        self.assertEqual(processed, [("b", 7), ("a", 7)])
+        with self.assertRaisesRegex(ValueError, "absent"):
+            selected(19)
+        with self.assertRaisesRegex(ValueError, "worker"):
+            selected(7, 0)
+        with locked(self.root / "b-42"), self.assertRaises(BlockingIOError):
+            selected(42)
+        self.assertEqual(len(processed), 2)
+
     def test_render_import_is_strict_about_complete_inputs_and_route(self):
         data = self.root.parent
         rows = [{**self.row, "base_sha": "a", "label": "pattern16"}]

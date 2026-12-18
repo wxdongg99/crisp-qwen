@@ -76,6 +76,8 @@ paired decoder-only test on the independent pattern models.
 
 ## Default ZJU training
 
+Independent LoRAs are the provisional default for classification. See the [matched 8,000-update study](docs/ZJU_EQUAL_BUDGET.md) for per-seed classification and localization and the [single-process GPU checks](docs/ZJU_SEQUENTIAL_LORA.md) for memory and recovery.
+
 The [8k continuation and loss curves](docs/ZJU_LORA_8K.md) compare paired 80% and 100% runs on the original frozen validation features.
 
 See the [4k per-fabric classification and augmentation study](docs/ZJU_FULL_ROTATION.md) for the 50%, 80% and 100% training runs.

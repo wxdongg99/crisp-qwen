@@ -1,0 +1,13 @@
+method,seed,n,correct,unchanged,filled_correct,normal_correct
+ldm,0,36,16,34,14,13
+ldm,7,36,13,32,10,12
+ldm,42,36,19,29,14,11
+lora,0,36,12,27,10,8
+lora,7,36,14,25,10,8
+lora,42,36,12,28,16,9
+shared8k,0,36,11,28,9,12
+shared8k,7,36,15,26,10,8
+shared8k,42,36,20,31,15,13
+pattern_lora,0,36,16,25,9,9
+pattern_lora,7,36,17,27,9,9
+pattern_lora,42,36,17,23,10,6

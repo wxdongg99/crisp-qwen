@@ -7,7 +7,7 @@ from statistics import mean
 
 from zju_common import digest, read, require, write_csv
 from zju_gallery import write_gallery
-from zju_protocol import SIZE
+from zju_protocol import SIZE, SMALL_AREA
 from zju_sets import GeneratedSet, fabric, valid_name
 
 FIELDS = ("inside", "outside", "far", "edit_ap", "pink_fraction")
@@ -46,7 +46,13 @@ def publish(root, extra=()):
                 seedLabel="Qwen 种子",
                 area=r["area"] / SIZE**2,
                 images=images,
-                flags=[],
+                flags=[
+                    r["label"],
+                    "同布种" if r["label"] == r["base_pattern"] else "跨布种",
+                    f"面积 ≤{SMALL_AREA:.0%}"
+                    if r["area"] <= SMALL_AREA * SIZE**2
+                    else f"面积 >{SMALL_AREA:.0%}",
+                ],
             )
         )
     summary = {}

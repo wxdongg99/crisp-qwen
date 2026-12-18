@@ -12,6 +12,7 @@ import torch
 from zju_cls_data import class_metrics, test_groups, winning_epoch
 from zju_cls_engine import BestEpoch, Classifier, check_input, model_hash, normalized, predict, pretrained
 from zju_common import (
+    add_worker_selection,
     atomic_json,
     atomic_save,
     atomic_target,
@@ -247,7 +248,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, required=True)
     ap.add_argument("--weights", type=Path)
-    ap.add_argument("--worker", type=int, choices=(0, 1), required=True)
+    add_worker_selection(ap)
     ap.add_argument("--eager", action="store_true")
     a = ap.parse_args()
     deterministic()
@@ -287,7 +288,7 @@ def main():
         gc.collect()
         torch.cuda.empty_cache()
 
-    run_queue(queue, a.worker, a.root / "locks", lambda m, s: f"{m}-{s}", worker)
+    run_queue(queue, a.worker, a.root / "locks", lambda m, s: f"{m}-{s}", worker, seed=a.seed)
 
 
 if __name__ == "__main__":

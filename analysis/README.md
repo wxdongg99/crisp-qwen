@@ -14,6 +14,8 @@
 
 [audit_extension.py](audit_extension.py) 检查延长训练的历史和优化器，[replay_loss.py](replay_loss.py) 用同一块 GPU 复算 FP32 权重，[loss_curves.py](loss_curves.py) 和 [loss_panel.html](loss_panel.html) 生成可交互页面。命令见 [8k 续训说明](../docs/ZJU_LORA_8K.md)。
 
+[lora_budget.py](lora_budget.py) 对比[共享 8k 和独立 4 × 2k](../docs/ZJU_EQUAL_BUDGET.md)。按种子和真实图编号计算正误转换、分类和定位差值、填平后保持原判的次数和正常图对照。
+
 ## 历史归档
 
 本目录保存 2026-12-16 从本地实验输出中找回的 52 个 Python 源文件。原始相对路径和文件字节保存在 [archive](archive)，校验清单见 [SHA256SUMS](SHA256SUMS)。这些脚本记录各实验当时的分析口径，包括中间尝试和失败对照。日常维护、训练、复算优先使用 [scripts](../scripts) 及[实验说明](../docs/ZJU_MAINTENANCE.md)。

@@ -11,6 +11,7 @@ import torch
 from PIL import Image
 
 from zju_common import (
+    add_worker_selection,
     atomic_json,
     atomic_save,
     deterministic,
@@ -363,7 +364,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--pilot", type=Path, required=True)
-    p.add_argument("--worker", type=int, choices=[0, 1], required=True)
+    add_worker_selection(p)
     p.add_argument("--set", type=Path, dest="source")
     p.add_argument("--protocol", type=Path, default=DEFAULT_BANK)
     p.add_argument(
@@ -389,7 +390,9 @@ def main():
         train(args.root, args.pilot, scale, seed)
         torch.cuda.empty_cache()
 
-    run_queue(jobs, args.worker, args.root / "locks", lambda s, k: f"cfg{s}_seed{k}", worker)
+    run_queue(
+        jobs, args.worker, args.root / "locks", lambda s, k: f"cfg{s}_seed{k}", worker, seed=args.seed
+    )
 
 
 if __name__ == "__main__":

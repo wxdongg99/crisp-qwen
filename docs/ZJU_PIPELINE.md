@@ -92,3 +92,8 @@ PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/verify_zju_full.py localization
 - 先导定位、尺寸分析和原始评分逻辑放在 [legacy](../scripts/legacy/)，旧入口与历史脚本的导入名保留。先导定位器和全量定位器的上采样反向有差异，保持分开。两个画廊共用记录核验及原子写入。版本对照面板与类别路由面板保留不同模板，后者可用 `--reference` 选择对照，也可以省略。
 
 历史回放和这轮的验证范围集中记录在[维护说明](ZJU_MAINTENANCE.md)。三组正式评测按 [Q95 协议](ZJU_Q95.md) 单独记录。
+
+
+### 按种子分配到不同机器
+
+`train_zju_classifier.py` 和 `zju_full_detector.py` 可把原命令的 `--worker 0` 换成 `--seed 42`。这会执行冻结协议中属于种子 42 的所有方法。未登记的种子和已被占用的任务会报错。两个工作进程共享同一套任务锁时继续使用 `--worker 0` 与 `--worker 1`，闲置时可以领取另一半的任务。跨主机复制同一份输入、测试样本和协议，收齐每个种子的结果后再核验。分类器通过命令行入口在单独的 CUDA 流中捕获训练图。
