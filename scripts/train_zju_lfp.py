@@ -15,7 +15,7 @@ from safetensors.torch import load_file
 
 from zju_adapters import ADAPTERS
 from zju_augment import augmentation_options
-from zju_common import atomic_json, digest, locked, read
+from zju_common import atomic_json, digest, locked, read, require
 from zju_compact import initial_sha
 from zju_continuation import parent_run
 from zju_flow import METRICS, FlowInputs, FlowStep, validate_flow
@@ -25,6 +25,23 @@ from zju_protocol import CLASSES, LATENT_CHANNELS, TARGET_TOKENS, VALIDATION
 from zju_run import identify, restore, snapshot
 from zju_tail import adamw_parameters
 from zju_vae import add_vae, default_model, resolve_vae
+
+
+def pending_run(folder):
+    """Recognize only pre-commit files. A broken pointer or orphan snapshot needs inspection."""
+    allowed = {".train.lock", "config.json", "run.json", "base.json", "parent_validation.json"}
+    require(folder.is_dir() and not folder.is_symlink(), f"Unsafe run directory: {folder}")
+    names = set()
+    for item in folder.iterdir():
+        require(
+            item.name in allowed and item.is_file() and not item.is_symlink(),
+            f"Unexpected file before first snapshot: {item}",
+        )
+        names.add(item.name)
+    configured = "config.json" in names
+    require(configured or names <= {".train.lock"}, f"Missing run configuration in {folder}")
+    require(not {"base.json", "parent_validation.json"} <= names, f"Ambiguous baseline in {folder}")
+    return configured
 
 
 def training_jobs(args):
@@ -45,17 +62,19 @@ def training_jobs(args):
             raise ValueError("Use --pattern for a pattern folder")
         out = a.root / a.name
         a.resume = args.resume and out.exists()
+        # Reuse signed options when present even if there is no optimizer state to restore.
+        a.restart = a.resume and not (out / "latest").is_file()
+        if a.restart:
+            a.resume = pending_run(out)
         if a.resume:
-            if not (out / "latest").is_file():
-                raise ValueError(f"No committed snapshot in {out}")
             cfg = read(out / "config.json")
             if cfg.get("pattern") != label:
                 raise ValueError(f"Unexpected target pattern in {out}")
             saved.append(cfg)
-        elif out.exists():
+        elif out.exists() and not a.restart:
             raise FileExistsError(out)
         jobs.append(a)
-    if args.resume and not saved:
+    if args.resume and not saved and not any(j.restart for j in jobs):
         raise ValueError("No committed snapshot to resume")
 
     # Keep the signed schedule for old runs, including pre-default per-pattern tails.
@@ -81,18 +100,40 @@ def training_jobs(args):
     return jobs
 
 
+def log_device_memory(job, phase):
+    """Track live tensors and caching allocator reservations across independent models."""
+    if torch.cuda.is_available():
+        print(
+            "cuda_memory",
+            job.name,
+            phase,
+            "allocated_bytes",
+            torch.cuda.memory_allocated(),
+            "reserved_bytes",
+            torch.cuda.memory_reserved(),
+            flush=True,
+        )
+
+
 def run(args):
     jobs = training_jobs(args)
     for job in jobs:
         print("plan", job.name, job.pattern or "shared", job.tune, job.steps, flush=True)
+    # cuBLAS retains workspaces per CUDA stream. Reuse only this stream across jobs,
+    # keeping graphs, trainable parameters and optimizer states local to each model.
+    capture_stream = torch.cuda.Stream() if len(jobs) > 1 and torch.cuda.is_available() else None
     for job in jobs:
-        run_one(job)
+        log_device_memory(job, "before")
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+        run_one(job, capture_stream=capture_stream)
         # Drop references held by hooks and CUDA graphs before loading another DiT.
         gc.collect()
         torch.cuda.empty_cache()
+        log_device_memory(job, "after")
 
 
-def run_one(a):
+def run_one(a, *, capture_stream=None):
     adapter = ADAPTERS[a.tune](a)
     if a.lr is None:
         a.lr = adapter.default_lr
@@ -104,9 +145,12 @@ def run_one(a):
     ):
         raise ValueError("Use positive steps and a finite positive learning rate")
     out = a.root / a.name
-    out.mkdir(exist_ok=a.resume)
+    out.mkdir(exist_ok=a.resume or a.restart)
     with locked(out / ".train.lock"):
-        train(a, out, adapter)
+        if a.restart:
+            require(pending_run(out) == a.resume, f"Run changed during startup: {out}")
+            print("restart before first snapshot", a.name, flush=True)
+        train(a, out, adapter, capture_stream=capture_stream)
 
 
 def load_cache(a):
@@ -196,7 +240,7 @@ def log_step(history, begin, start):
     )
 
 
-def train(a, out, adapter):
+def train(a, out, adapter, *, capture_stream=None):
     torch.use_deterministic_algorithms(True)
     torch.utils.deterministic.fill_uninitialized_memory = False
     torch.manual_seed(a.seed)
@@ -221,7 +265,7 @@ def train(a, out, adapter):
         opt = torch.optim.AdamW(
             adamw_parameters(params, a.projection_lr), lr=a.lr, weight_decay=1e-4, fused=True
         )
-    flow = FlowStep(net, bank, a.objective)
+    flow = FlowStep(net, bank, a.objective, capture_stream=capture_stream)
     settings.update(augmentation)
     config = training_config(a, out, adapter, settings, source, initial, (order, schedule, stream), opt)
     if source.get("parent"):
@@ -230,7 +274,7 @@ def train(a, out, adapter):
         )
         config["parent"] = lineage
     identify(out, "train", config, "config.json", a.resume)
-    if a.resume:
+    if a.resume and not a.restart:
         history = restore(out, config, params, opt)
     elif source.get("parent"):
         history = restore(a.extend_from, old, params, opt)
@@ -251,10 +295,14 @@ def train(a, out, adapter):
     def validate():
         return validate_flow(flow, data, rows, config["validation_indices"], a.pattern)
 
-    if not a.resume and not a.smoke:
+    if (not a.resume or a.restart) and not a.smoke:
         baseline = validate()
         key = "parent_validation" if source.get("parent") else "base"
-        atomic_json(out / f"{key}.json", baseline)
+        path = out / f"{key}.json"
+        if a.restart and path.exists():
+            require(read(path) == baseline, f"Initial validation changed in {out}")
+        else:
+            atomic_json(path, baseline)
         print("baseline" if key == "base" else key, baseline["mean"], flush=True)
     start = len(history)
     checkpoints = set(snapshot_steps(end, adapter.schedule))

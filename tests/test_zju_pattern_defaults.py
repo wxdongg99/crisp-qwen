@@ -89,3 +89,81 @@ class PatternDefaults(unittest.TestCase):
         self.assertEqual({j.augment_probability for j in training_jobs(self.args("--resume"))}, {0.0})
         with self.assertRaisesRegex(ValueError, "probability"):
             training_jobs(self.args("--resume", "--augment-probability", "0.8"))
+
+    def test_one_capture_stream_but_independent_adapters(self):
+        with patch("torch.cuda.is_available", return_value=True), patch(
+            "torch.cuda.Stream"
+        ) as stream, patch("torch.cuda.reset_peak_memory_stats"), patch(
+            "train_zju_lfp.log_device_memory"
+        ) as boundary, patch("train_zju_lfp.train") as train:
+            run(self.args())
+        stream.assert_called_once_with()
+        self.assertEqual(len(train.call_args_list), len(CLASSES))
+        for call in train.call_args_list:
+            self.assertIs(call.kwargs["capture_stream"], stream.return_value)
+        self.assertEqual(
+            [(c.args[0].name, c.args[1]) for c in boundary.call_args_list],
+            [(name, phase) for name in CLASSES for phase in ("before", "after")],
+        )
+
+    def test_recover_one_uncommitted_class_and_keep_completed_siblings(self):
+        self.saved(CLASSES[0])
+        self.saved(CLASSES[1])
+        path = self.root / CLASSES[1]
+        (path / "latest").unlink()
+        for f in (".train.lock", "run.json", "base.json"):
+            (path / f).write_text("{}" if f.endswith(".json") else "")
+        jobs = training_jobs(self.args("--resume"))
+        self.assertEqual([j.restart for j in jobs], [False, True, False, False])
+        self.assertEqual([j.resume for j in jobs], [True, True, False, False])
+        self.assertEqual({j.steps for j in jobs}, {123})
+        before = {p: p.read_bytes() for p in path.iterdir()}
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            training_jobs(self.args("--resume", "--steps", "125"))
+        self.assertEqual(before, {p: p.read_bytes() for p in path.iterdir()})
+        with self.assertRaises(FileExistsError):
+            run(self.args())
+
+    def test_pre_config_crash_needs_no_directory_deletion(self):
+        folder = self.root / CLASSES[0]
+        folder.mkdir()
+        for lock in (False, True):
+            if lock:
+                (folder / ".train.lock").touch()
+            job = training_jobs(self.args("--resume"))[0]
+            self.assertTrue(job.restart)
+            self.assertFalse(job.resume)
+        (folder / "run.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            training_jobs(self.args("--resume"))
+
+    def test_never_reinitialize_an_orphan_checkpoint_or_unknown_files(self):
+        self.saved(CLASSES[-1])
+        path = self.root / CLASSES[-1]
+        (path / "latest").unlink()
+        for name in ("step-00120", "result.json", "state.pt", "note.txt", "run.json"):
+            with self.subTest(name=name):
+                item = path / name
+                if name.startswith("step-"):
+                    item.mkdir()
+                elif name == "run.json":
+                    item.symlink_to(path / "config.json")
+                else:
+                    item.write_text("keep")
+                with self.assertRaisesRegex(ValueError, "Unexpected file"):
+                    run(self.args("--resume"))
+                self.assertFalse((self.root / CLASSES[0]).exists())
+                self.assertTrue(item.exists())
+                item.rmdir() if item.is_dir() else item.unlink()
+
+    def test_recheck_directory_under_lock(self):
+        from train_zju_lfp import run_one
+
+        self.saved(CLASSES[0])
+        path = self.root / CLASSES[0]
+        (path / "latest").unlink()
+        job = training_jobs(self.args("--resume"))[0]
+        (path / "latest").write_text("step-00120")
+        with self.assertRaisesRegex(ValueError, "Unexpected file"):
+            run_one(job)
+        self.assertEqual((path / "latest").read_text(), "step-00120")

@@ -107,7 +107,7 @@ class FlowStep:
 
     shapes = [(1, GRID, GRID), (1, GRID, GRID)]
 
-    def __init__(self, model, bank, objective):
+    def __init__(self, model, bank, objective, *, capture_stream=None):
         self.model = model
         self.lfp = objective == "lfp"
         device = next(model.parameters()).device
@@ -152,6 +152,7 @@ class FlowStep:
             ]
         )
         self.graph = None
+        self.capture_stream = capture_stream
 
     def static_forward(self, images, prompt, t):
         net = self.model
@@ -221,7 +222,7 @@ class FlowStep:
         print("upstream", baseline.tolist(), "MiB", torch.cuda.max_memory_allocated() / 2**20, flush=True)
         if eager:
             return
-        stream = torch.cuda.Stream()
+        stream = self.capture_stream if self.capture_stream is not None else torch.cuda.Stream()
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):
             for _ in range(3):

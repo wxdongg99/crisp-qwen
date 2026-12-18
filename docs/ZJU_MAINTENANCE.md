@@ -1,5 +1,7 @@
 # ZJU 实验配置和回归检查
 
+[顺序训练的 GPU 核验](ZJU_SEQUENTIAL_LORA.md)记录了四次加载 DiT 的显存变化和首个快照前的恢复边界。
+
 ## 把分类训练改成 20 轮
 
 在新实验的 [zju_classification.json](../configs/zju_classification.json) 中只改 `epochs`，然后按[分类步骤](ZJU_CLASSIFICATION.md)准备输入。也可以先把模板复制到一个新的分类目录，单独改该目录的 `protocol.json`。生成缓存后该协议的 SHA-256 会写入清单，修改旧实验的协议会导致断点和输入核验失败。分类器默认仍为 40 轮。

@@ -166,6 +166,8 @@ loss = sq.mean()  # 默认 global，batch 1
 
 ## 训练、恢复与推理
 
+[四类顺序训练的实测](ZJU_SEQUENTIAL_LORA.md)包含逐类显存、首个快照前中断恢复和每类 120 步的权重对照。
+
 从仓库根目录执行。先按[环境说明](TRAINING_ENV.md)配置两个 Python 环境和[路径文件](../configs/paths.env.example)。下例使用全新的输出目录，`ZJU_SMALL` 指向统一的 256 PNG 数据集。CRISP 配置和断点只用于 LFP，按机器设置为配套的可信文件。
 
 ```bash
@@ -195,7 +197,7 @@ CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py \
 
 - 单独跑一类用 `--pattern pattern18`。双卡可以把四类分成两组，每卡顺序执行两次单类命令，不要同时启动两个全量命令。
 - 仅传 `--name global` 会按历史接口训练四类共享模型。复现两块微调用 `--tune tail` 并使用短指令缓存。旧的 [train_zju_lora.py](../scripts/train_zju_lora.py) 是上游训练器的先导实验封装，和本页的默认入口分开。
-- 以相同参数重新执行训练命令并加 `--resume`。已有类别按 `latest` 恢复，尚未创建的类别从头开始。没有提交过快照的残留目录会报错。每类先验证未更新的基座，之后在 120、1,000、2,000 步验证并保存。每次用本类 3 张验证图 × 4 个固定时间步索引和噪声，共 12 次前向。
+- 以相同参数重新执行训练命令并加 `--resume`。已有类别按 `latest` 恢复，尚未创建的类别从头开始。首次存档前中断，若目录为空、只有训练锁或只剩可核验的配置和基线记录，程序在锁内复查，按原种子重跑尚未存档的更新。已提交的其他布种按各自进度恢复。孤立的权重、损坏的指针、符号链接和未知文件会触发报错并原样保留。每类先验证未更新的基座，之后在 120、1,000、2,000 步验证并保存。每次用本类 3 张验证图 × 4 个固定时间步索引和噪声，共 12 次前向。
 - [快照](../scripts/zju_run.py)分目录保存。以 `train/pattern18/step-02000/` 为例，`pytorch_lora_weights.safetensors` 是 BF16 推理权重，`state.pt` 保存 FP32 训练参数、优化器与随机状态，`validation.json` 和 `train.jsonl` 记录指标与样本来源。
 
 生成时默认采用[混合底图](../scripts/zju_maskbank.py)。按编号轮转同一批 16 张正常图，每类 500 个掩膜，共 2,000 组。下面显式选用全局 CFG 3 和 40 个推理步。
