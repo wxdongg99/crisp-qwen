@@ -8,6 +8,8 @@
 
 [augmentation.py](augmentation.py) 读取四类独立训练的最终记录，按实际访问次数统计同一原图对应的像素重复率。先运行 `verify_lfp_training.py`，再执行 `PYTHONPATH=scripts "$QWEN_PYTHON" analysis/augmentation.py "$RUN/train"`。可传入多个训练目录。无需 GPU 或重新编码。
 
+[classification_balance.py](classification_balance.py) 比对同一生成输入库的各类掩膜面积、混淆矩阵和每张留出图的末轮预测，支持只做分类的实验。见[统一 PNG 对照](../docs/ZJU_PNG_AUGMENTATION.md)。
+
 ## 历史归档
 
 本目录保存 2026-12-16 从本地实验输出中找回的 52 个 Python 源文件。原始相对路径和文件字节保存在 [archive](archive)，校验清单见 [SHA256SUMS](SHA256SUMS)。这些脚本记录各实验当时的分析口径，包括中间尝试和失败对照。日常维护、训练、复算优先使用 [scripts](../scripts) 及[实验说明](../docs/ZJU_MAINTENANCE.md)。

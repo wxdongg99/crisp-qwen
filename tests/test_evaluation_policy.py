@@ -16,6 +16,17 @@ from zju_protocol import CLASSES, CONFIGS, HOLDOUT
 
 
 class EvaluationPolicy(unittest.TestCase):
+    def test_mask_coverage_uses_generated_bounds_and_keeps_duplicate_slots(self):
+        from analysis.classification_balance import coverage
+
+        bank = [dict(label=k, area=n, mask_sha=str(n), base="a") for k in CLASSES for n in (10, 10, 20)]
+        real = [dict(label=k, area=n, split="holdout") for k in CLASSES for n in (9, 10, 20, 21)]
+        rows = coverage(bank, real)
+        for v in rows.values():
+            self.assertEqual((v["count"], v["distinct_masks"]), (3, 2))
+            self.assertEqual(v["holdout"], dict(below=1, within=2, above=1))
+            self.assertEqual(v["train"], dict(below=0, within=0, above=0))
+
     def test_no_base_and_frozen_controls(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
