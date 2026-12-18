@@ -77,3 +77,15 @@ class PatternDefaults(unittest.TestCase):
         self.assertFalse((self.root / CLASSES[0]).exists())
         with self.assertRaisesRegex(ValueError, "conflicts"):
             training_jobs(self.args("--resume", "--tune", "lora"))
+
+    def test_resume_keeps_paired_probability_including_zero(self):
+        self.saved(CLASSES[0])
+        file = self.root / CLASSES[0] / "config.json"
+        file.write_text(
+            json.dumps(
+                dict(json.loads(file.read_text()), augmentation="crisp-v2", augment_probability=0.0)
+            )
+        )
+        self.assertEqual({j.augment_probability for j in training_jobs(self.args("--resume"))}, {0.0})
+        with self.assertRaisesRegex(ValueError, "probability"):
+            training_jobs(self.args("--resume", "--augment-probability", "0.8"))

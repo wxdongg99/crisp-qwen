@@ -31,16 +31,33 @@
 
 ### 每次增强怎样保持多样性
 
-默认 `--augmentation crisp` 对每个训练步独立抽签，概率为 50%。Qwen 的 batch 为 1。抽中时为这一轮访问单独生成一张图，没抽中时才取这张原图的特征。验证不增强。实现参考 new_crisp 的 [训练开关](https://github.com/wxdongg99/crisp/blob/0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23/ldm/models/diffusion/ddpm.py#L923-L935)和[成对变换](https://github.com/wxdongg99/crisp/blob/0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23/utils.py#L16-L72)。
+新清单默认使用 `--augmentation crisp-v2`。每步以指定概率做一次独立变换，未触发的步使用原图。默认概率仍为 0.5。训练 batch 为 1。验证始终使用原图。
 
-1. [增强模块](../scripts/zju_augment.py)把归一化的图和掩膜一起放大到 512 × 512。上下、左右各自以 50% 概率翻转，再旋转 0–20° 的随机整数角度。旋转时归一化图像的零填充对应中灰色。
-2. 根据旋转后掩膜大于 0.5 的像素计算包围框，在框外随机选取四条裁剪边，缩回 256 × 256，重新二值化，再绘制洋红遮挡。Qwen 处理切片时包含包围框的末像素。若缺陷完全转出画布，保留翻转并取消旋转。部分转出画布的缺陷仍可能被截断。
-3. 在转回 8 位 RGB 后检查像素哈希。增强图与任何训练原图或已有增强图重复、掩膜消失或铺满时重新抽样，最多尝试 32 次。失败时停止，禁止用旧增强图补位。若 LFP 投影未覆盖任何缺陷 token，仅对相应增强行回退到最大池化并记录原因。原图和验证图投影异常会中止准备工作。
-4. [生成清单](../scripts/zju_lfp.py)按训练计划提前确定随机结果。每个增强步都有专属缓存行，完整目标、引导图、图文条件和掩膜都从该次变换重新计算。这样可在加载 DiT 前释放两个冻结编码器。相同种子和预算可重放同一实验。改变种子或增加预算时需在新目录重建缓存。断点续训沿用原清单。
+1. [配对变换](../scripts/zju_augment.py)独立决定上下、左右翻转，从 0–359° 的整数中均匀抽取角度。先投影全部缺陷像素中心和像素边界，再限制缩放、平移。横纵使用同一缩放倍数。优先放大 1–1.20 倍，跨边界的长缺陷可缩小到完整放入 256 画布的程度，四边至少留 1 像素。
+2. 图像和掩膜使用同一个仿射逆变换，双线性重采样一次。对于超出原图的采样位置，先用可见背景插值填补缺陷再镜像扩边，避免灰色三角区域和镜像复制的无标注缺陷。扩边纹理来自插值，仍可能有接缝。掩膜外的原图像素保留原样参与重采样。
+3. 将重采样覆盖率按 0.5 二值化。若原缺陷像素中心投影到的目标像素覆盖率不足，则同步保留该处原缺陷颜色与标签。然后对图像三个通道统一加减 1–6 个灰度级并截断至 0–255，最后才绘制洋红引导。每个原 GT 像素中心必须落在有效画布和输出掩膜内。多个中心可落在同一像素。这个几何保证无法证明每个微小缺陷经过 VAE 后依然肉眼可见。
+4. 转回 8 位 RGB 后检查像素哈希。出现重复、空掩膜或全图掩膜会重抽，最多尝试 32 次。每个增强步有专属缓存行，只有未增强的步复用原图。若增强行的 LFP 投影完全错过缺陷才用最大池化回退并记录。换种子或增加预算时需在新目录准备新清单。
 
-在准备清单时用 `--augment-probability P` 改变增强概率。0 表示只用原图，1 表示每次访问都独立增强，默认 0.5 沿用 CRISP 的抽签方式。调高概率能减少未增强原图的重复，但会增加编码用时、内存和缓存大小。只在 `zju_lfp.py` 指定一次。训练和核验从清单读取概率，改变概率需在另一目录重建视图和特征。早期 `crisp` 清单未写概率时按 0.5 回放，`legacy` 不接受此选项。
+#### 两个概率怎样做严格配对
 
-例如按每类 2,000 步、种子 23、默认增强概率与洗牌周期，8,000 步中有 4,011 次独立增强和 3,989 次原图访问。平衡四类的调度要补齐最后一个周期，共准备 4,018 个增强行，其中 7 行未被四份独立模型取用。加上 24 张训练原图和 12 张验证图，缓存共 4,054 行。这些变换仍只来自 24 张真实训练图。
+用 `zju_lfp.py --augmentation crisp-v2 --augment-probability 1 --steps-per-pattern 4000` 生成所有候选，再编码一次。让两个独立训练目录只读引用同一份 `inputs` 和 `features.safetensors`。训练入口的 `--augment-probability` 可降低候选使用概率。示例假定 `RUN/master` 已包含这些文件。
+
+```bash
+for probability in 0.8 1.0
+do
+  arm="$RUN/probability-$probability"
+  mkdir "$arm" || exit 1
+  ln -s ../master/inputs ../master/features.safetensors "$arm/"
+  CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/train_zju_lfp.py \
+    --root "$arm" --steps 4000 --augment-probability "$probability"
+done
+```
+
+两个概率组共享原图顺序、流匹配时间步、噪声种子和每步的候选。低概率组在部分步切换到原图，双方都增强时使用同一张图、同一个 VAE 后验采样和图文条件。一个模型内不会跨步复用增强行。实际概率写入训练配置，续训和核验沿用它。若只需一个概率，准备时直接传该值，可少存未使用的候选。
+
+#### 历史策略
+
+`--augmentation crisp` 对应 new_crisp 的[训练开关](https://github.com/wxdongg99/crisp/blob/0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23/ldm/models/diffusion/ddpm.py#L923-L935)和[配对变换](https://github.com/wxdongg99/crisp/blob/0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23/utils.py#L16-L72)，使用 0–20° 旋转及随机矩形裁剪，不扰动亮度。旧画布可能裁掉部分边缘缺陷。未显式记录概率的 `crisp` 清单按 0.5 重放。此策略和 `legacy` 的旧记录保留原有语义。
 
 训练日志的 `view` 是缓存行号。查 `inputs/views.json` 的 `rows[行号].view`，0 表示原图，正数表示该增强图专属的 `source_step`。核验程序从原始 PNG 重做几何变换并对照每次更新。`--views 24` 在新模式中只控制兼容旧顺序的洗牌周期。[历史对照](ZJU_PATTERN_LORA.md)用 `--augmentation legacy` 循环每图 24 个固定版本，未标记策略的旧清单仍按此读取。
 
@@ -158,7 +175,7 @@ mkdir -p "$RUN/train"
   cd "$CRISP_RUN"
   CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" \
     "$CRISP_PYTHON" "$QWEN_REPO/scripts/zju_lfp.py" \
-    --augmentation crisp --steps-per-pattern 2000 --seed 23 \
+    --augmentation crisp-v2 --steps-per-pattern 2000 --seed 23 \
     --data "$RUN/data" --out "$RUN/train/inputs" \
     --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" \
     --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt"

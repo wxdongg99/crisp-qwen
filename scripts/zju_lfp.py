@@ -16,6 +16,8 @@ from torch.nn import functional as F
 
 from zju_augment import (
     CRISP,
+    CRISP_V2,
+    DYNAMIC,
     DEFAULT_PROBABILITY,
     LEGACY,
     MODES,
@@ -67,9 +69,9 @@ def validate_views(rows, views, *, seed=23, per_pattern=None, probability=DEFAUL
 def validate_manifest(meta):
     mode = meta.get("augmentation", LEGACY)
     budget = meta.get("steps_per_pattern")
-    require(mode in MODES and (mode == CRISP) == (budget is not None), "Invalid augmentation plan")
+    require(mode in MODES and (mode in DYNAMIC) == (budget is not None), "Invalid augmentation plan")
     require(
-        mode == CRISP or "augment_probability" not in meta,
+        mode in DYNAMIC or "augment_probability" not in meta,
         "Legacy views cannot use a per-step probability",
     )
     return validate_views(
@@ -138,7 +140,7 @@ def region_losses(squared, mask):
     return whole, weighted(mask), weighted(1 - mask)
 
 
-def examples(data, views, seed, per_pattern=None, probability=DEFAULT_PROBABILITY):
+def examples(data, views, seed, per_pattern=None, probability=DEFAULT_PROBABILITY, mode=CRISP):
     slots = view_slots(views, seed, per_pattern, probability)
     manifest = json.loads((data / "manifest.json").read_text())
     if len({r["rgb_sha256"] for r in manifest}) != len(REAL_IDS) or len(manifest) != len(REAL_IDS):
@@ -162,7 +164,7 @@ def examples(data, views, seed, per_pattern=None, probability=DEFAULT_PROBABILIT
             for rgb, m, row in sources:
                 yield rgb, m, dict(row, view=0, flip=[])
         elif per_pattern is not None:
-            yield from fresh_views(sources, slots, seed)
+            yield from fresh_views(sources, slots, seed, mode)
         else:
             for j, i in slots:
                 rgb, m, row = sources[j]
@@ -215,7 +217,7 @@ def project(raw, config, checkpoint):
 
 
 def build(args):
-    budget = args.steps_per_pattern if args.augmentation == CRISP else None
+    budget = args.steps_per_pattern if args.augmentation in DYNAMIC else None
     probability = args.augment_probability
     if probability is None:
         probability = DEFAULT_PROBABILITY
@@ -223,10 +225,12 @@ def build(args):
         require(budget is not None, "--augment-probability requires CRISP augmentation")
         require(0 <= probability <= 1, "Expected --augment-probability between 0 and 1")
     args.out.mkdir(parents=True, exist_ok=False)
-    xs, masks, meta = zip(*examples(args.data, args.views, args.seed, budget, probability))
+    xs, masks, meta = zip(
+        *examples(args.data, args.views, args.seed, budget, probability, args.augmentation)
+    )
     raw = torch.from_numpy(np.stack(masks))[:, None].float()
     full, soft, projection = project(raw, args.config, args.checkpoint)
-    if args.augmentation == CRISP:
+    if args.augmentation in DYNAMIC:
         projection["recovered"] = protect_support(raw, full, soft, meta)
         soft = reduce_mask(full)
     for row, p, s in zip(meta, raw, soft):
@@ -280,8 +284,8 @@ if __name__ == "__main__":
     p.add_argument(
         "--augmentation",
         choices=MODES,
-        default=CRISP,
-        help="Per-update CRISP geometry or legacy flip/crop/gain views",
+        default=CRISP_V2,
+        help="crisp-v2: full-circle, defect-preserving transforms with brightness jitter. crisp and legacy reproduce earlier runs.",
     )
     p.add_argument(
         "--augment-probability",

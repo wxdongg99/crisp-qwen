@@ -65,7 +65,13 @@ def training_jobs(args):
                 raise ValueError("Uneven default LoRA budget: specify --steps per pattern")
     if any(c.get("tune", "lora") != tune or c["steps"] != steps for c in saved):
         raise ValueError("Requested adapter or step budget conflicts with saved runs")
+    probability = args.augment_probability
+    if probability is None:
+        probability = prior.get("augment_probability")
+    if any(c.get("augment_probability") != probability for c in saved):
+        raise ValueError("Changed augmentation probability on resume")
     for job in jobs:
+        job.augment_probability = probability
         job.tune, job.steps = tune, steps
     return jobs
 
@@ -180,7 +186,7 @@ def train(a, out, adapter):
     torch.manual_seed(a.seed)
     views, bank, caption, source = load_cache(a)
     rows = views["rows"]
-    augmentation = augmentation_options(views)
+    augmentation = augmentation_options(views, a.augment_probability)
     order, schedule, stream = training_schedule(
         rows, views["views"], a.steps, a.seed, a.pattern, **augmentation
     )
@@ -291,6 +297,12 @@ def parse_args(argv=None):
     )
     p.add_argument("--lr", type=float, help="Defaults to 5e-6 for tail and 1e-4 for LoRA")
     p.add_argument("--seed", type=int, default=23)
+    p.add_argument(
+        "--augment-probability",
+        type=float,
+        metavar="P",
+        help="Use a subset of the prepared crisp-v2 visits. Defaults to the cache probability or saved run.",
+    )
     p.add_argument("--eager", action="store_true")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--stop-after", type=int)

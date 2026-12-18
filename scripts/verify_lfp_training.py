@@ -13,7 +13,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
-from zju_augment import CRISP, DEFAULT_PROBABILITY, LEGACY, augmentation_options
+from zju_augment import DYNAMIC, DEFAULT_PROBABILITY, LEGACY, augmentation_options
 from zju_common import atomic_json, digest, read, require
 from zju_compact import FORMAT, linear_matrix
 from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_manifest
@@ -51,7 +51,7 @@ def validate_inputs(root, pilot):
             "Invalid target latent dimensions",
         )
     mode = meta.get("augmentation", LEGACY)
-    if mode == CRISP:
+    if mode in DYNAMIC:
         recovered = [i for i, row in enumerate(rows) if "projection_fallback" in row]
         require(len(recovered) == meta["recovered"], "Invalid fallback count")
         support = data["lfp32"]
@@ -72,6 +72,7 @@ def validate_inputs(root, pilot):
             meta["seed"],
             meta.get("steps_per_pattern"),
             meta.get("augment_probability", DEFAULT_PROBABILITY),
+            mode,
         )
     ):
         require(
@@ -200,7 +201,17 @@ def audit_plans(root, arms, through, independent, require_tail=False):
                 )
             require(
                 all(
-                    cfg.get(k) == a.get(k) for k in ("tune", "prompt", "vae", "storage", "rank", "alpha")
+                    cfg.get(k) == a.get(k)
+                    for k in (
+                        "tune",
+                        "prompt",
+                        "vae",
+                        "storage",
+                        "rank",
+                        "alpha",
+                        "augmentation",
+                        "augment_probability",
+                    )
                 ),
                 "Mismatched adapters",
             )
@@ -255,7 +266,7 @@ def check_history(d, cfg, step, prev, stream, order, schedule, meta):
 def audit_arm(root, arm, cfg, meta, through, tail_runs):
     summary = []
     pattern = cfg.get("pattern")
-    augmentation = augmentation_options(meta)
+    augmentation = augmentation_options(meta, cfg.get("augment_probability"))
     require(augmentation_options(cfg) == augmentation, "Changed augmentation policy")
     order, schedule, stream = training_schedule(
         meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern, **augmentation

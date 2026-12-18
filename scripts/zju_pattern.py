@@ -6,7 +6,7 @@ import math
 
 import torch
 
-from zju_augment import CRISP, DEFAULT_PROBABILITY, LEGACY, MODES, crisp_plan
+from zju_augment import CRISP_V2, DYNAMIC, DEFAULT_PROBABILITY, LEGACY, MODES, crisp_plan
 from zju_common import require
 from zju_lfp import make_order
 from zju_protocol import CLASSES, SPLITS, TRAIN, VALIDATION
@@ -31,13 +31,23 @@ def training_schedule(
     count = steps if pattern is None else math.ceil(steps / len(SPLITS["train"])) * TRAIN
     require(augmentation in MODES, "Unknown augmentation")
     order = make_order(TRAIN, views, count, seed)
-    if augmentation == CRISP:
+    if augmentation in DYNAMIC:
         slots, order = crisp_plan(order, views, seed, augment_probability)
         require(len(slots) <= len(rows) - VALIDATION, "Training exceeds the cached augmentation plan")
-        require(
-            all(rows[i]["view"] == step for i, (_, step) in enumerate(slots)),
-            "Wrong augmentation seed or order",
-        )
+        if augmentation == CRISP_V2:
+            # A lower-probability run uses a subset of the same visits, indexed by source_step.
+            by_step = {row["view"]: i for i, row in enumerate(rows[TRAIN:-VALIDATION], TRAIN)}
+            indices = [by_step.get(step, -1) if step else src for src, step in slots]
+            require(
+                all(i >= 0 and rows[i]["key"] == rows[src]["key"] for i, (src, _) in zip(indices, slots)),
+                "Missing or mismatched per-step view",
+            )
+            order = [indices[i] for i in order]
+        else:
+            require(
+                all(rows[i]["view"] == step for i, (_, step) in enumerate(slots)),
+                "Wrong augmentation seed or order",
+            )
     times = torch.randint(1000, (count,), generator=torch.Generator().manual_seed(seed + 1)).tolist()
     selected = [j for j, idx in enumerate(order) if matches(rows[idx], pattern)][:steps]
     require(

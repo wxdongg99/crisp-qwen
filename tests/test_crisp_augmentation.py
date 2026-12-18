@@ -198,3 +198,70 @@ class CrispAugmentation(unittest.TestCase):
             (root / "audit-runs.json").write_text(json.dumps({"cache_sha256": "stale"}))
             with self.assertRaisesRegex(ValueError, "Unaudited"):
                 align()
+
+    def test_full_rotation_fits_label_and_never_reflects_the_defect(self):
+        from zju_augment import DefectTransform
+
+        foreground = np.zeros((SIZE, SIZE), dtype=bool)
+        foreground[0, 0] = True
+        foreground[-1, -1] = True
+        foreground[85:89, :] = True
+        image = np.repeat(np.where(foreground, 200, 50).astype(np.uint8)[..., None], 3, axis=2)
+        transform = DefectTransform(image, foreground)
+        steps = {}
+        for i in range(1, 10001):
+            angle = random.Random(f"crisp-v2/23/{i}/0").randrange(360)
+            steps.setdefault(angle, i)
+            if len(steps) == 360:
+                break
+        self.assertEqual(len(steps), 360)
+        for angle, step in steps.items():
+            rgb, mask, params = transform.draw(step, 23, 0)
+            self.assertEqual(angle, params["angle"])
+            self.assertIn(abs(params["offset"]), range(1, 7))
+            self.assertTrue(0 < params["zoom"] <= 1.2)
+            self.assertTrue((rgb[:, :, 0].astype(int) - params["offset"]).min() >= 49)
+            # Constant background makes any spurious reflection or gray fill detectable.
+            self.assertTrue((rgb[:, :, 0][~mask] <= 125 + params["offset"]).all())
+            self.assertTrue((rgb[:, :, 0][mask] > 50 + params["offset"]).all())
+            self.assertTrue(mask.any())
+            self.assertFalse(mask[[0, -1], :].any() or mask[:, [0, -1]].any())
+
+    def test_v2_replay_keeps_tiny_corner_support(self):
+        from zju_augment import DefectTransform, CRISP_V2
+
+        tiny = np.zeros((SIZE, SIZE), dtype=bool)
+        tiny[231:234, 0] = 1
+        image = np.full((SIZE, SIZE, 3), 60, np.uint8)
+        image[tiny] = 140
+        transform = DefectTransform(image, tiny)
+        for i in range(1, 24):
+            x, m, r = transform.draw(i, 23, 0)
+            self.assertTrue(m.any())
+            self.assertTrue((x[m, 0] > 60 + r["offset"]).all())
+            self.assertEqual(r, transform.draw(i, 23, 0)[2])
+        slots = [(0, 0), (0, 1), (0, 2)]
+        batch = list(fresh_views([(image, tiny, dict(key="tiny"))], slots, 23, CRISP_V2))
+        np.testing.assert_array_equal(batch[0][0], image)
+        self.assertEqual(len({x.tobytes() for x, _, _ in batch}), 3)
+
+    def test_paired_probability_uses_identical_slots_for_shared_steps(self):
+        from zju_augment import CRISP_V2
+
+        keys = [k for k, v in REAL_IDS.items() if v == "train"]
+        slots = view_slots(24, 23, 36, 1)
+        rows = [dict(key=keys[i], view=j, split="train") for i, j in slots]
+        rows.extend(dict(key=k, view=0, split="val") for k, v in REAL_IDS.items() if v == "val")
+        cfg = dict(augmentation=CRISP_V2, augment_probability=1.0)
+        args = (rows, 24, 36, 23, CLASSES[0])
+        full = training_schedule(*args, **cfg)
+        part = training_schedule(*args, **augmentation_options(cfg, 0.8))
+        self.assertEqual(full[1:], part[1:])
+        self.assertTrue(any(i < TRAIN for i in part[0]))
+        for i, j in zip(full[0], part[0]):
+            self.assertEqual(rows[i]["key"], rows[j]["key"])
+            self.assertTrue(i == j or j < TRAIN)
+        with self.assertRaises(ValueError):
+            augmentation_options(dict(cfg, augment_probability=0.8), 0.9)
+        with self.assertRaises(ValueError):
+            augmentation_options(dict(cfg, augmentation=CRISP), 0.8)
