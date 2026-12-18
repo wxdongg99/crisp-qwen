@@ -2,6 +2,7 @@
 
 import argparse
 import gc
+import json
 import math
 import os
 import time
@@ -16,6 +17,7 @@ from zju_adapters import ADAPTERS
 from zju_augment import augmentation_options
 from zju_common import atomic_json, digest, locked, read
 from zju_compact import initial_sha
+from zju_continuation import parent_run
 from zju_flow import METRICS, FlowInputs, FlowStep, validate_flow
 from zju_lfp import FLOW, snapshot_steps, validate_manifest
 from zju_pattern import schedule_sha, training_schedule
@@ -27,6 +29,9 @@ from zju_vae import add_vae, default_model, resolve_vae
 
 def training_jobs(args):
     """Resolve all destinations before training. Never silently replace an existing class."""
+    parent = getattr(args, "extend_from", None)
+    if parent is not None and (not args.pattern or args.smoke):
+        raise ValueError("Use --extend-from with one --pattern and a non-smoke run")
     labels = CLASSES if args.pattern is None and args.name is None else [args.pattern]
     jobs = []
     saved = []
@@ -120,14 +125,25 @@ def load_cache(a):
         if f.metadata()["views_sha"] != digest(viewpath) or f.metadata()["model"] != a.model:
             raise ValueError("Cache and source mismatch")
         caption = f.metadata().get("prompt")
+        parent = f.metadata().get("parent")
     bank = load_file(str(features))
-    if tuple(bank["target"].shape) != (n + VALIDATION, TARGET_TOKENS, LATENT_CHANNELS):
+    if (parent is not None) != ("row_ids" in bank) or (parent is not None) != (
+        getattr(a, "extend_from", None) is not None
+    ):
+        raise ValueError("A continuation cache and --extend-from must be used together")
+    expected = len(bank["row_ids"]) if parent else n + VALIDATION
+    if tuple(bank["target"].shape) != (expected, TARGET_TOKENS, LATENT_CHANNELS):
         raise ValueError("Unexpected cache")
     return (
         views,
         bank,
         caption,
-        dict(cache_sha=digest(features), views_sha=digest(viewpath), vae=vae.identity),
+        dict(
+            cache_sha=digest(features),
+            views_sha=digest(viewpath),
+            vae=vae.identity,
+            parent=json.loads(parent) if parent else None,
+        ),
     )
 
 
@@ -208,8 +224,18 @@ def train(a, out, adapter):
     flow = FlowStep(net, bank, a.objective)
     settings.update(augmentation)
     config = training_config(a, out, adapter, settings, source, initial, (order, schedule, stream), opt)
+    if source.get("parent"):
+        old, lineage = parent_run(
+            a.extend_from, config, views, (order, schedule, stream), bank, source["parent"]
+        )
+        config["parent"] = lineage
     identify(out, "train", config, "config.json", a.resume)
-    history = restore(out, config, params, opt) if a.resume else []
+    if a.resume:
+        history = restore(out, config, params, opt)
+    elif source.get("parent"):
+        history = restore(a.extend_from, old, params, opt)
+    else:
+        history = []
     print("ready", a.name, "initial", initial[:12], "resume", len(history), flush=True)
     end = min(a.stop_after or a.steps, a.steps)
     if len(history) >= end:
@@ -225,10 +251,11 @@ def train(a, out, adapter):
     def validate():
         return validate_flow(flow, data, rows, config["validation_indices"], a.pattern)
 
-    if not history and not a.smoke:
+    if not a.resume and not a.smoke:
         baseline = validate()
-        atomic_json(out / "base.json", baseline)
-        print("baseline", baseline["mean"], flush=True)
+        key = "parent_validation" if source.get("parent") else "base"
+        atomic_json(out / f"{key}.json", baseline)
+        print("baseline" if key == "base" else key, baseline["mean"], flush=True)
     start = len(history)
     checkpoints = set(snapshot_steps(end, adapter.schedule))
     begin = time.monotonic()
@@ -307,6 +334,11 @@ def parse_args(argv=None):
     )
     p.add_argument("--eager", action="store_true")
     p.add_argument("--resume", action="store_true")
+    p.add_argument(
+        "--extend-from",
+        type=Path,
+        help="Verified completed per-pattern LoRA folder for a longer continuation cache",
+    )
     p.add_argument("--stop-after", type=int)
     p.add_argument("--smoke", action="store_true")
     return p.parse_args(argv)

@@ -47,8 +47,11 @@ METRICS = ("objective", "global", "foreground", "background")
 class FlowInputs:
     """The same time/noise protocol for training, independent validation and replay."""
 
+    rows = None
+
     def __init__(self, path, bank):
         self.bank = bank
+        self.rows = {v: j for j, v in enumerate(bank["row_ids"].tolist())} if "row_ids" in bank else None
         sched = FlowMatchEulerDiscreteScheduler.from_pretrained(
             path, subfolder="scheduler", local_files_only=True
         )
@@ -59,6 +62,8 @@ class FlowInputs:
         self.generator = torch.Generator(device="cuda")
 
     def __call__(self, i, t, seed, *, buffers=None):
+        if self.rows is not None:
+            i = self.rows[i]
         # Training uses the graph's existing storage. Validation keeps independent inputs.
         if buffers is None:
             parts = [self.bank[k][i : i + 1].to(self.times.device, non_blocking=True) for k in FEATURES]

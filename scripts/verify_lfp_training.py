@@ -45,9 +45,24 @@ def validate_inputs(root, pilot):
             f.metadata()["views_sha"] == digest(src / "views.json"),
             "Feature cache belongs to different views",
         )
-        require(np.array_equal(f.get_tensor("mask").numpy(), area), "Cached masks differ from coverage")
+        subset = "row_ids" in f.keys()
+        require(subset == ("parent" in f.metadata()), "Invalid continuation metadata")
+        cached = area
+        if subset:
+            ids = f.get_tensor("row_ids").numpy()
+            require(
+                ids.ndim == 1
+                and ids.dtype == np.int64
+                and len(ids) > VALIDATION
+                and (np.diff(ids) > 0).all()
+                and ids[0] >= 0
+                and np.array_equal(ids[-VALIDATION:], np.arange(n, n + VALIDATION)),
+                "Changed validation indices",
+            )
+            cached = area[ids]
+        require(np.array_equal(f.get_tensor("mask").numpy(), cached), "Cached masks differ from coverage")
         require(
-            list(f.get_slice("target").get_shape()) == [n + VALIDATION, TARGET_TOKENS, LATENT_CHANNELS],
+            list(f.get_slice("target").get_shape()) == [len(cached), TARGET_TOKENS, LATENT_CHANNELS],
             "Invalid target latent dimensions",
         )
     mode = meta.get("augmentation", LEGACY)
@@ -289,14 +304,28 @@ def audit_arm(root, arm, cfg, meta, through, tail_runs):
         )
     else:
         steps = snapshot_steps(through)
-    for step in (0, *steps):
+    start = cfg.get("parent", {}).get("steps", 0)
+    if start:
+        require(all(i > start for i in steps), "Overlapping parent and child steps")
+        with safe_open(root / "features.safetensors", framework="pt") as bank:
+            ids = set(bank.get_tensor("row_ids").tolist())
+            require(set(order[start:]) <= ids, "Missing continuation visits")
+            source = json.loads(bank.metadata()["parent"])
+            require(all(cfg["parent"].get(k) == v for k, v in source.items()), "Parent receipt mismatch")
+    for step in (start, *steps):
         d = root / arm / f"step-{step:05}"
-        if step:
+        if step != start:
             v = audit_snapshot(d, cfg, step)
             log = check_history(d, cfg, step, prev, stream, order, schedule, meta)
+            if start and not prev:
+                prefix = "".join(json.dumps(r) + "\n" for r in log[:start])
+                require(
+                    hashlib.sha256(prefix.encode()).hexdigest() == cfg["parent"]["history_sha"],
+                    "Changed pre-extension history",
+                )
             prev = log
         else:
-            v = read(root / arm / "base.json")
+            v = read(root / arm / ("parent_validation.json" if start else "base.json"))
         require(
             [(r["key"], r["index"]) for r in v["records"]] == slots,
             "Validation examples or noise indices differ",
@@ -340,6 +369,9 @@ def audit(root, pilot, through, tail_runs=None, runs=None):
         summary.extend(report)
     for k in ["global", "foreground", "background"]:
         for label in set(patterns):
+            if "parent" in a:
+                # Continued models already differ at their respective parent checkpoints.
+                continue
             same = {name for name, p in zip(arms, patterns) if p == label}
             require(
                 len({r[k] for r in summary if r["step"] == 0 and r["arm"] in same}) == 1,

@@ -12,6 +12,7 @@ from safetensors import safe_open
 
 from qwen_compat import pack_latents
 from zju_common import digest, read, require, save_features
+from zju_continuation import frozen_prefix, splice
 from zju_lfp import validate_manifest
 from zju_pairs import mark
 from zju_prompt_graph import GuideEncoder
@@ -79,6 +80,13 @@ def build(args):
     if args.output.exists():
         raise FileExistsError(args.output)
     vae = resolve_vae(args.model, args.vae)
+    first, last = 0, len(rows)
+    extra = {}
+    if args.extend_from:
+        require(not args.clean_reference, "Continuation already includes the original validation rows")
+        first, keep, parent = frozen_prefix(args.extend_from, config, str(args.model), vae)
+        last -= VALIDATION
+        extra["parent"] = json.dumps(parent, sort_keys=True)
     p = pipeline(QwenImage21Pipeline, args.model, vae, torch.bfloat16, transformer=None)
     text_device = "cuda:1" if torch.cuda.device_count() > 1 else "cuda:0"
     p.text_encoder.to(text_device).requires_grad_(False).eval()
@@ -112,7 +120,16 @@ def build(args):
         z = d.sample() if sample else d.mode()
         return pack_latents(p, ((z - mean) * inv).bfloat16()).cpu()
 
-    for j in range(0, len(rows), 4):
+    if first:
+        # Advance the posterior sampler in the same four-image batches as the original cache.
+        # Verify the last old batch to catch incompatible RNG streams or VAE configurations.
+        for _ in range(0, first - 4, 4):
+            torch.randn((4, LATENT_CHANNELS, 1, GRID, GRID), device="cuda:0", dtype=torch.bfloat16)
+        anchor = encode([Image.fromarray(im).convert("RGBA") for im in x[first - 4 : first]], True)
+        require(
+            torch.equal(anchor, keep["target"][-VALIDATION - 4 : -VALIDATION]), "VAE prefix replay failed"
+        )
+    for j in range(first, last, 4):
         imgs = [Image.fromarray(im) for im in x[j : j + 4]]
         guides = [mark(img, m) for img, m in zip(imgs, mask[j : j + 4])]
         targets.append(encode([im.convert("RGBA") for im in imgs], True))
@@ -122,22 +139,23 @@ def build(args):
             if prompts is None:
                 pad = b
                 # Long prompts dominate host memory. Write directly into the final tensor.
-                prompts = e.new_empty((len(rows), *e.shape[1:]))
+                prompts = e.new_empty((last - first, *e.shape[1:]))
             require(torch.equal(b, pad), "This experiment requires identical image slot layouts")
             require(
                 e.shape == prompts[:1].shape and e.dtype == prompts.dtype, "Changed prompt shape or dtype"
             )
-            prompts[i].copy_(e[0])
+            prompts[i - first].copy_(e[0])
         if j % 48 == 0:
-            print("encoded", min(j + 4, len(rows)), "/", len(rows), flush=True)
+            print("encoded", min(j + 4, last) - first, "/", last - first, flush=True)
     bank = dict(
         target=torch.cat(targets),
         condition=torch.cat(refs),
         prompt=prompts,
-        mask=coverage,
+        mask=coverage[first:last],
         img_mask=torch.cat([pad, pad.new_ones((1, GUIDE_SLOTS))], 1),
     )
-    extra = {}
+    if first:
+        splice(bank, keep, first, last)
     if args.clean_reference:
         extra["clean_reference_sha"] = align_clean(
             args.clean_reference, config, x, mask, bank, str(args.model), vae
@@ -161,6 +179,9 @@ if __name__ == "__main__":
     p.add_argument("--inputs", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--model", default=default_model())
+    p.add_argument(
+        "--extend-from", type=Path, help="Audited original bank root for a longer crisp-v2 run"
+    )
     p.add_argument(
         "--clean-reference",
         type=Path,

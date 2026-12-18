@@ -1,0 +1,143 @@
+<section id="zju-loss" aria-labelledby="zl-title">
+<style>
+#zju-loss{--ink:#172c38;--sub:#526978;--rule:#dce5e9;--a:#007564;--b:#ba5018;
+box-sizing:border-box;scroll-margin-top:12px;color:var(--ink);margin:15px 0 23px;padding:clamp(13px,2.2vw,26px);border:1px solid var(--rule);border-radius:14px;background:#fff;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#zju-loss *{box-sizing:border-box}
+#zju-loss .zl-head,#zju-loss .zl-controls,#zju-loss .zl-line,#zju-loss .zl-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+#zju-loss h2{font-size:clamp(20px,2.15vw,26px);line-height:1.4;margin:3px 0 0;letter-spacing:-.04em;color:var(--ink)}
+#zju-loss .zl-tag{font:bold 11px/1.5 ui-monospace,monospace;letter-spacing:.12em;color:var(--a)}
+#zju-loss p{font-size:13px;line-height:1.75;color:var(--sub);margin:7px 0 13px}
+#zju-loss .zl-controls{border-block:1px solid var(--rule);padding:14px 0;margin-bottom:14px;justify-content:flex-start}
+#zju-loss .zl-tabs{display:flex;border-radius:8px;background:#eff3f5;padding:3px;gap:2px}
+#zju-loss button,#zju-loss select,#zju-loss a{font:inherit;line-height:1.35;cursor:pointer;text-decoration:none;color:var(--ink);border-radius:6px}
+#zju-loss button{border:0;background:transparent;padding:7px 14px}
+#zju-loss button[aria-pressed=true]{background:#183747;color:#fff;font-weight:600}
+#zju-loss select{background:white;border:1px solid #cbd9df;padding:8px 7px}
+#zju-loss .zl-controls label{display:flex;gap:6px;align-items:center;color:var(--sub);font-size:13px}
+#zju-loss .zl-controls label:last-child{margin-left:auto}
+#zju-loss .zl-leg{display:inline-flex;align-items:center;gap:7px;font-weight:650}
+#zju-loss .zl-a{color:var(--a)}#zju-loss .zl-b{color:var(--b)}
+#zju-loss .zl-leg::before{content:"";height:10px;width:10px;border-radius:50%;background:currentColor;display:inline-block}
+#zju-loss .zl-b.zl-leg::before{border-radius:1px;transform:rotate(45deg)}
+#zju-loss .zl-read{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin-bottom:6px;font-size:14px}
+#zju-loss .zl-read output{font:600 15px/1.4 ui-monospace,monospace}
+#zju-loss #zl-step{background:#eff3f5;padding:3px 10px;border-radius:6px;min-width:90px;text-align:center}
+#zju-loss .zl-axis{color:var(--sub);font-size:12px;margin-left:auto}
+#zju-loss svg{width:100%;display:block;touch-action:pan-y;overflow:visible;outline-offset:4px}
+#zju-loss svg text{font-family:ui-monospace,monospace;fill:var(--sub);font-size:12px}
+#zju-loss .zl-table{overflow-x:auto;border:1px solid var(--rule);border-radius:9px;margin-top:6px}
+#zju-loss table{border-collapse:collapse;min-width:560px;width:100%;white-space:nowrap;font:13px/1.45 ui-monospace,monospace}
+#zju-loss td,#zju-loss th{padding:9px 12px;text-align:right;border:0;border-bottom:1px solid #e4ebee}
+#zju-loss td:first-child,#zju-loss th:first-child{text-align:left}
+#zju-loss th{color:#536a77;background:#f5f8f9;font-weight:500;font-family:system-ui,sans-serif}
+#zju-loss tbody tr:last-child td{border:0}
+#zju-loss .zl-foot{align-items:baseline;margin-top:13px}
+#zju-loss .zl-foot span{font-size:12px;color:var(--sub)}
+#zju-loss a{font-size:13px;color:var(--a);border:0;background:transparent;padding:0;font-weight:600}
+#zju-loss details{margin-top:10px}#zju-loss summary{cursor:pointer;color:#395867}
+#zju-loss .zl-v{font-weight:700;color:var(--a)}
+@media(max-width:700px){#zju-loss .zl-controls label:last-child{margin-left:0}#zju-loss .zl-read{gap:7px;font-size:12px}#zju-loss .zl-read output{font-size:12px}#zju-loss .zl-axis{display:none}#zju-loss #zl-step{min-width:62px;padding:3px 4px}#zju-loss .zl-tabs{width:100%}#zju-loss button{flex:1}#zju-loss .zl-controls label{gap:3px;font-size:12px}#zju-loss .zl-controls{gap:7px}#zju-loss select{max-width:125px}}
+</style>
+<div class="zl-head"><div><div class="zl-tag">ZJU-LEAPER　/　QWEN IMAGE 2.1　/　LoRA</div>
+<h2 id="zl-title">新版增强 · 独立 LoRA 损失曲线</h2></div>
+<div class="zl-tabs" aria-label="数据来源"><button data-kind="validation" aria-pressed="true">验证 loss</button><button data-kind="training" aria-pressed="false">训练 loss</button></div></div>
+<p id="zl-description"></p>
+<div class="zl-controls">
+<label>布种<select id="zl-scope"><option value="all">四类平均</option></select></label>
+<label>区域<select id="zl-metric"><option value="global">全图</option><option value="foreground">缺陷区</option><option value="background">背景区</option></select></label>
+<label>显示范围<select id="zl-start"><option value="1000">从 1k 开始</option><option value="4000">从 4k 开始</option><option value="0">全程</option></select></label>
+</div>
+<div class="zl-read"><b id="zl-step"></b>
+<span class="zl-leg zl-a">80% <output id="zl-80"></output></span>
+<span class="zl-leg zl-b">100% <output id="zl-100"></output></span>
+<span class="zl-axis">流匹配 MSE　·　越低越好</span>
+</div>
+<svg id="zl-plot" role="img" aria-label="两个增强概率的损失随训练步数变化" tabindex="0"></svg>
+<div class="zl-table"><table aria-label="关键步数对照"><thead id="zl-th"></thead><tbody id="zl-key"></tbody></table></div>
+<div class="zl-foot"><span>最低点按全程统计。横轴为每个布种的更新次数，点间连线仅用于查看趋势。</span>
+<a id="zl-csv" download="zju_lora_loss.csv">下载全部数据 CSV ↓</a></div>
+<details><summary>查看各步数值与计算口径</summary>
+<p>每个布种单独训练一个模型。全图损失是训练目标，缺陷区和背景区按 LFP 覆盖率分别归一化。四类平均先在每类内求均值，再对四类等权平均。验证图每类仅 3 张，同一图的 4 次噪声测量相关。损失只用于观察拟合程度，分类准确率需要单独评测。</p>
+<div class="zl-table"><table><thead><tr><th>每类步数</th><th>80%</th><th>100%</th><th>100% − 80%</th></tr></thead><tbody id="zl-rows"></tbody></table></div>
+</details>
+<script data-loss-widget>
+(()=>{
+const rows=__LOSS_DATA__, box=document.getElementById("zju-loss"), get=s=>box.querySelector("#zl-"+s),
+  plot=get("plot"), scope=get("scope"), metric=get("metric"), range=get("start"), pc=[80,100],
+  colors=["#007564","#ba5018"], fmt=x=>x.toFixed(6), signed=x=>(x>0?"+":"")+fmt(x),
+  label=s=>s&&s%1000===0?(s/1000)+"k":s.toString(), last=Math.max(...rows.map(r=>r.step));
+let kind="validation", moving=null;
+for(const p of new Set(rows.map(r=>r.pattern)))if(p!=="all")scope.add(new Option(p,p));
+if(last<=4000)range.querySelector('[value="4000"]').remove();
+const fields=Object.keys(rows[0]);
+get("csv").href=URL.createObjectURL(new Blob([[fields.join(","),...rows.map(r=>fields.map(k=>r[k]).join(","))].join("\r\n")],{type:"text/csv"}));
+function draw(){
+ const valid=kind==="validation", data=rows.filter(r=>r.split===kind&&r.pattern===scope.value),
+   pair=pc.map(p=>new Map(data.filter(r=>r.probability===p).map(r=>[r.step,r[metric.value]]))),
+   all=[...pair[0].keys()], steps=all.filter(s=>s>=+range.value),
+   values=pair.flatMap(m=>steps.map(s=>m.get(s)));
+ get("description").textContent=valid?
+  "固定 007–009 原图，每类 3 张，每张 4 个时间步与固定噪声。"+(last>4000?"4k 至 "+label(last)+" 在同一张 RTX 4090 上复算。":"")+"移动指针、点按或用方向键查看数值。":
+  "按连续 __WINDOW__ 步的损失求均值，每段只画一个点。各布种训练批次的图像与噪声会变化，适合结合验证曲线判断。";
+ const w=Math.max(280,Math.floor(plot.getBoundingClientRect().width)), h=w<570?245:285,
+   left=w<500?58:70, right=w-18, top=18, bottom=h-40, begin=steps[0],
+   min=Math.min(...values), max=Math.max(...values), pad=Math.max(1e-6,(max-min)*.12),
+   lo=Math.max(0,min-pad),hi=max+pad,
+   x=s=>left+(s-begin)*(right-left)/Math.max(1,last-begin), y=v=>bottom-(v-lo)*(bottom-top)/(hi-lo),
+   txt=(x,y,t,a="middle")=>'<text x="'+x+'" y="'+y+'" text-anchor="'+a+'">'+t+'</text>',
+   line=(x1,y1,x2,y2,color,dash="")=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-dasharray="'+dash+'"/>',
+   marker=(i,a,b,r)=>i?'<path d="M'+a+','+(b-r-1)+'l'+(r+1)+','+(r+1)+' -'+(r+1)+','+(r+1)+' -'+(r+1)+',-'+(r+1)+'Z"/>':'<circle cx="'+a+'" cy="'+b+'" r="'+r+'"/>';
+ let html="";
+ for(let n=0;n<=4;n++){
+  const v=lo+(hi-lo)*n/4;
+  html+=line(left,y(v),right,y(v),"#dee7eb")+txt(left-8,y(v)+4,v.toFixed(hi-lo<.001?5:4),"end");
+ }
+ let prevX=-100;
+ for(const s of steps){
+  if((s===begin||s===last||s%1000===0)&&(s===last||x(s)-prevX>38&&right-x(s)>32)){
+   html+=txt(x(s),bottom+22,label(s));prevX=x(s);
+  }
+ }
+ if(begin<4000&&last>4000)html+=line(x(4000),top,x(4000),bottom,"#899ca5","5 4");
+ html+='<g id="zl-hover"></g>';
+ pair.forEach((m,i)=>{
+   html+='<g fill="none" stroke="'+colors[i]+'" stroke-linejoin="round"><polyline stroke-width="2.4" points="'+steps.map(s=>x(s)+","+y(m.get(s))).join(" ")+'"/></g>';
+   html+='<g fill="'+colors[i]+'" stroke="white" stroke-width="1.3">'+steps.filter(s=>valid||s%1000===0).map(s=>marker(i,x(s),y(m.get(s)),4.6)).join("")+'</g>';
+ });
+ plot.setAttribute("viewBox","0 0 "+w+" "+h);plot.style.height=h+"px";plot.innerHTML=html;
+ function select(s){
+  moving=s;get("step").textContent=label(s)+" 步";
+  pair.forEach((m,i)=>get(pc[i]).textContent=fmt(m.get(s)));
+  get("hover").innerHTML=line(x(s),top,x(s),bottom,"#98aeb8","3 3")+pair.map((m,i)=>'<circle cx="'+x(s)+'" cy="'+y(m.get(s))+'" r="8" fill="'+colors[i]+'" opacity=".17"/>').join("");
+ }
+ select(steps.includes(moving)?moving:last);
+ plot.onpointermove=plot.onpointerdown=e=>{
+  const px=e.clientX-plot.getBoundingClientRect().left;
+  select(steps.reduce((a,b)=>Math.abs(x(a)-px)<Math.abs(x(b)-px)?a:b));
+ };
+ plot.onkeydown=e=>{
+  if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+    e.preventDefault();e.stopPropagation();
+    select(steps[Math.max(0,Math.min(steps.length-1,steps.indexOf(moving)+(e.key==="ArrowRight"?1:-1)))]);
+  }
+ };
+ const main=last>4000?[4000,5000,last]:[2000,3000,4000],
+  marks=[...new Set(main)].filter(s=>all.includes(s)),base=marks[0];
+ const tableRow=(cells,tag="td")=>"<tr>"+cells.map(c=>"<"+tag+">"+c+"</"+tag+">").join("")+"</tr>";
+ get("th").innerHTML=tableRow(["增强概率",...marks.map(label),label(last)+" − "+label(base),"全程最低 · 步数"],"th");
+ get("key").innerHTML=pair.map((m,i)=>{
+  const best=all.reduce((a,b)=>m.get(b)<m.get(a)?b:a);
+  return tableRow(['<span class="zl-leg '+(i?"zl-b":"zl-a")+'">'+pc[i]+'%</span>',...marks.map(s=>fmt(m.get(s))),signed(m.get(last)-m.get(base)),fmt(m.get(best))+" · "+label(best)]);
+ }).join("");
+ get("rows").innerHTML=all.map(s=>tableRow([s,...pair.map(m=>fmt(m.get(s))),signed(pair[1].get(s)-pair[0].get(s))])).join("");
+}
+for(const el of [scope,metric,range])el.onchange=draw;
+for(const btn of box.querySelectorAll("[data-kind]"))btn.onclick=()=>{
+ kind=btn.dataset.kind;moving=null;for(const b of box.querySelectorAll("[data-kind]"))b.setAttribute("aria-pressed",b.dataset.kind===kind);draw()
+};
+let width=0;
+new ResizeObserver(()=>{if(width!==box.clientWidth){width=box.clientWidth;draw()}}).observe(box);
+draw();
+})();
+</script>
+</section>

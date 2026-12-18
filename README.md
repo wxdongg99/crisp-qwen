@@ -76,6 +76,8 @@ paired decoder-only test on the independent pattern models.
 
 ## Default ZJU training
 
+The [8k continuation and loss curves](docs/ZJU_LORA_8K.md) compare paired 80% and 100% runs on the original frozen validation features.
+
 See the [4k per-fabric classification and augmentation study](docs/ZJU_FULL_ROTATION.md) for the 50%, 80% and 100% training runs.
 
 The [PNG comparison](docs/ZJU_PNG_AUGMENTATION.md) reports five downstream seeds for independent LoRA augmentation and checks PSP Lite 12k vs. 20k classification.
