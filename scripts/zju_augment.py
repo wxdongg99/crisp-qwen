@@ -14,6 +14,12 @@ from zju_protocol import GRID, IMAGE_SIZE, SIZE, TRAIN
 CRISP = "crisp"
 LEGACY = "legacy"
 MODES = (CRISP, LEGACY)
+DEFAULT_PROBABILITY = 0.5
+
+
+def augmentation_options(meta):
+    """Propagate only signed fields. Unmarked caches keep their original run identities."""
+    return {key: meta[key] for key in ("augmentation", "augment_probability") if key in meta}
 
 
 def crisp_view(rgb, mask, view, seed, attempt=0):
@@ -51,14 +57,17 @@ def crisp_view(rgb, mask, view, seed, attempt=0):
     return pixels, region, dict(view=view, flip=axes, angle=angle, crop=list(crop), attempt=attempt)
 
 
-def crisp_plan(order, cycle, seed):
+def crisp_plan(order, cycle, seed, probability=DEFAULT_PROBABILITY):
     """Reserve one clean slot per source and a private slot for every augmented visit."""
+    require(
+        type(probability) in (float, int) and 0 <= probability <= 1, "Invalid augmentation probability"
+    )
     rng = random.Random(f"crisp-gate/{seed}")
     slots = [(src, 0) for src in range(TRAIN)]
     indices = []
     for step, original in enumerate(order, 1):
         source = original // cycle
-        if rng.random() < 0.5:
+        if rng.random() < probability:
             indices.append(len(slots))
             slots.append((source, step))
         else:

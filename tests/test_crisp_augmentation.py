@@ -7,7 +7,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from zju_augment import CRISP, crisp_view, fresh_views, protect_support
+from zju_augment import CRISP, augmentation_options, crisp_view, fresh_views, protect_support
 from zju_lfp import reduce_mask, validate_manifest, view_slots
 from zju_pattern import training_schedule
 from zju_protocol import CLASSES, REAL_IDS, SIZE, TRAIN, VALIDATION
@@ -69,6 +69,43 @@ class CrispAugmentation(unittest.TestCase):
         rows[TRAIN]["view"] += 1
         with self.assertRaises(ValueError):
             validate_manifest(meta)
+
+    def test_configurable_probability_replays_old_and_new_manifests(self):
+        keys = [k for k, v in REAL_IDS.items() if v == "train"]
+        validation = [dict(key=k, view=0, split="val") for k, v in REAL_IDS.items() if v == "val"]
+        plans = {}
+        for probability in (0, 0.5, 0.9, 1):
+            slots = view_slots(24, 23, 18, probability)
+            rows = [dict(key=keys[j], view=i, split="train") for j, i in slots] + validation
+            meta = dict(
+                views=24,
+                rows=rows,
+                seed=23,
+                augmentation=CRISP,
+                steps_per_pattern=18,
+                augment_probability=probability,
+            )
+            self.assertEqual(validate_manifest(meta), len(slots))
+            order, _, _ = training_schedule(rows, 24, 72, 23, **augmentation_options(meta))
+            plans[probability] = {j for j, i in enumerate(order) if rows[i]["view"]}
+            if probability == 0.5:
+                meta.pop("augment_probability")
+                self.assertEqual(validate_manifest(meta), len(slots))
+                self.assertEqual(
+                    training_schedule(rows, 24, 72, 23, **augmentation_options(meta))[0], order
+                )
+            meta["augment_probability"] = 1 - probability if probability != 0.5 else 0
+            with self.assertRaises(ValueError):
+                validate_manifest(meta)
+        self.assertEqual(plans[0], set())
+        self.assertEqual(plans[1], set(range(72)))
+        self.assertTrue(plans[0] < plans[0.5] < plans[0.9] < plans[1])
+        self.assertEqual(augmentation_options({"views": 24}), {})
+        for invalid in (-1, 1.1, float("nan"), True, None):
+            with self.assertRaisesRegex(ValueError, "probability"):
+                view_slots(24, 23, 18, invalid)
+        with self.assertRaisesRegex(ValueError, "Legacy"):
+            validate_manifest(dict(views=24, seed=23, augment_probability=1))
 
     def test_projection_fallback_only_on_augmented_misses(self):
         raw = torch.zeros(2, 1, 256, 256)

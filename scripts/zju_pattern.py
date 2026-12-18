@@ -6,7 +6,7 @@ import math
 
 import torch
 
-from zju_augment import CRISP, LEGACY, MODES, crisp_plan
+from zju_augment import CRISP, DEFAULT_PROBABILITY, LEGACY, MODES, crisp_plan
 from zju_common import require
 from zju_lfp import make_order
 from zju_protocol import CLASSES, SPLITS, TRAIN, VALIDATION
@@ -16,14 +16,23 @@ def matches(row, pattern):
     return pattern is None or row["key"].split("_", 1)[0] == pattern
 
 
-def training_schedule(rows, views, steps, seed, pattern=None, *, augmentation=LEGACY):
+def training_schedule(
+    rows,
+    views,
+    steps,
+    seed,
+    pattern=None,
+    *,
+    augmentation=LEGACY,
+    augment_probability=DEFAULT_PROBABILITY,
+):
     require(pattern is None or pattern in CLASSES, "Unknown target pattern")
     # A full mixed cycle has an equal number of examples of every pattern.
     count = steps if pattern is None else math.ceil(steps / len(SPLITS["train"])) * TRAIN
     require(augmentation in MODES, "Unknown augmentation")
     order = make_order(TRAIN, views, count, seed)
     if augmentation == CRISP:
-        slots, order = crisp_plan(order, views, seed)
+        slots, order = crisp_plan(order, views, seed, augment_probability)
         require(len(slots) <= len(rows) - VALIDATION, "Training exceeds the cached augmentation plan")
         require(
             all(rows[i]["view"] == step for i, (_, step) in enumerate(slots)),

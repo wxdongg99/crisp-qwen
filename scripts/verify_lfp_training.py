@@ -13,7 +13,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
-from zju_augment import CRISP, LEGACY
+from zju_augment import CRISP, DEFAULT_PROBABILITY, LEGACY, augmentation_options
 from zju_common import atomic_json, digest, read, require
 from zju_compact import FORMAT, linear_matrix
 from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_manifest
@@ -66,7 +66,13 @@ def validate_inputs(root, pilot):
                 "Invalid fallback support",
             )
     for j, (x, m, r) in enumerate(
-        examples(pilot / "data", meta["views"], meta["seed"], meta.get("steps_per_pattern"))
+        examples(
+            pilot / "data",
+            meta["views"],
+            meta["seed"],
+            meta.get("steps_per_pattern"),
+            meta.get("augment_probability", DEFAULT_PROBABILITY),
+        )
     ):
         require(
             np.array_equal(images[j], x) and np.array_equal(mask[j], m), "Augmentation replay differs"
@@ -249,10 +255,10 @@ def check_history(d, cfg, step, prev, stream, order, schedule, meta):
 def audit_arm(root, arm, cfg, meta, through, tail_runs):
     summary = []
     pattern = cfg.get("pattern")
-    mode = meta.get("augmentation", LEGACY)
-    require(cfg.get("augmentation", LEGACY) == mode, "Changed augmentation policy")
+    augmentation = augmentation_options(meta)
+    require(augmentation_options(cfg) == augmentation, "Changed augmentation policy")
     order, schedule, stream = training_schedule(
-        meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern, augmentation=mode
+        meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern, **augmentation
     )
     require(
         schedule_sha(order, schedule, stream, pattern) == cfg["schedule_sha"],
