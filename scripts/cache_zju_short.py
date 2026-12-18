@@ -11,7 +11,7 @@ from safetensors import safe_open
 
 from qwen_compat import prompt_ids
 from zju_common import digest, save_features
-from zju_lfp import validate_views
+from zju_lfp import validate_manifest
 from zju_pairs import mark
 from zju_protocol import GUIDE_SLOTS
 from zju_tail import PROMPT
@@ -46,7 +46,7 @@ def build(a):
     vae = resolve_vae(a.model, a.vae)
     old = a.source / "features.safetensors"
     cfg = json.loads(views.read_text())
-    validate_views(cfg["rows"], cfg["views"])
+    validate_manifest(cfg)
     if a.output.exists():
         raise FileExistsError(a.output)
     if digest(arrays) != cfg["arrays_sha256"]:

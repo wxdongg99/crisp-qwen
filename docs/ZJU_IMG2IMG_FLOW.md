@@ -29,7 +29,18 @@
 | 007–009 | 3 | 12 | 监测生成器损失，不更新参数 |
 | 010–018 | 9 | 36 | 生成器留出集，不进入训练缓存 |
 
-[增强与视图清单](../scripts/zju_lfp.py)为每张训练原图准备 24 个视图。前 4 个为原图及翻转组合，后 20 个做保留整块缺陷的裁剪、缩放和亮度变化。验证图只保留原始视图。由此得到 576 个训练视图和 12 个验证视图，共 588 行。每份 LoRA 实际使用其中 144 个训练视图和 3 张验证图。这 144 个视图仍然来自同一布种的 6 张原图。
+### 每次增强怎样保持多样性
+
+默认 `--augmentation crisp` 对每个训练步独立抽签，概率为 50%。Qwen 的 batch 为 1。抽中时为这一轮访问单独生成一张图，没抽中时才取这张原图的特征。验证不增强。实现参考 new_crisp 的 [训练开关](https://github.com/wxdongg99/crisp/blob/0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23/ldm/models/diffusion/ddpm.py#L923-L935)和[成对变换](https://github.com/wxdongg99/crisp/blob/0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23/utils.py#L16-L72)。
+
+1. [增强模块](../scripts/zju_augment.py)把归一化的图和掩膜一起放大到 512 × 512。上下、左右各自以 50% 概率翻转，再旋转 0–20° 的随机整数角度。旋转时归一化图像的零填充对应中灰色。
+2. 根据旋转后掩膜大于 0.5 的像素计算包围框，在框外随机选取四条裁剪边，缩回 256 × 256，重新二值化，再绘制洋红遮挡。Qwen 处理切片时包含包围框的末像素。若缺陷完全转出画布，保留翻转并取消旋转。部分转出画布的缺陷仍可能被截断。
+3. 在转回 8 位 RGB 后检查像素哈希。增强图与任何训练原图或已有增强图重复、掩膜消失或铺满时重新抽样，最多尝试 32 次。失败时停止，禁止用旧增强图补位。若 LFP 投影未覆盖任何缺陷 token，仅对相应增强行回退到最大池化并记录原因。原图和验证图投影异常会中止准备工作。
+4. [生成清单](../scripts/zju_lfp.py)按训练计划提前确定随机结果。每个增强步都有专属缓存行，完整目标、引导图、图文条件和掩膜都从该次变换重新计算。这样可在加载 DiT 前释放两个冻结编码器。相同种子和预算可重放同一实验。改变种子或增加预算时需在新目录重建缓存。断点续训沿用原清单。
+
+例如按每类 2,000 步、种子 23、默认洗牌周期，8,000 步中有 4,011 次独立增强和 3,989 次原图访问。平衡四类的调度要补齐最后一个周期，共准备 4,018 个增强行，其中 7 行未被四份独立模型取用。加上 24 张训练原图和 12 张验证图，缓存共 4,054 行。这些变换仍只来自 24 张真实训练图。
+
+训练日志的 `view` 是缓存行号。查 `inputs/views.json` 的 `rows[行号].view`，0 表示原图，正数表示该增强图专属的 `source_step`。核验程序从原始 PNG 重做几何变换并对照每次更新。`--views 24` 在新模式中只控制兼容旧顺序的洗牌周期。[历史对照](ZJU_PATTERN_LORA.md)用 `--augmentation legacy` 循环每图 24 个固定版本，未标记策略的旧清单仍按此读取。
 
 **训练和批量生成的条件图来源不同。** 训练时用真实异常图遮挡后作为条件，未遮挡版本提供配对真值。推理时才在正常底图上画生成掩膜，目标图从噪声开始，不需要真实缺陷图。
 
@@ -39,19 +50,21 @@
 
 | 缓存键 | 独立 LoRA 长指令的实测形状 | 含义 |
 |---|---|---|
-| `target` | `[588, 256, 64]` | 完整图的 VAE 后验采样值，建缓存时采一次 |
-| `condition` | `[588, 256, 64]` | 遮挡图的 VAE 后验众数，不加流匹配噪声 |
-| `prompt` | `[588, 125, 4096]` | 图文上下文，含条件图占位。换图后即使文字相同也需重新计算 |
+| `target` | `[N, 256, 64]` | 完整图的 VAE 后验采样值，建缓存时采一次 |
+| `condition` | `[N, 256, 64]` | 遮挡图的 VAE 后验众数，不加流匹配噪声 |
+| `prompt` | `[N, 125, 4096]` | 图文上下文，含条件图占位。换图后即使文字相同也需重新计算 |
 | `img_mask` | `[1, 189]` | 每个位置是图像槽还是非图像位置，同一缓存共用布局 |
-| `mask` | `[588, 256]` | 每个目标位置的缺陷覆盖率，范围 0–1 |
+| `mask` | `[N, 256]` | 每个目标位置的缺陷覆盖率，范围 0–1 |
 
-这里给出的是[独立 LoRA 2k 实验](ZJU_PATTERN_LORA.md)的缓存实测值。提示长度会随指令和模板变化。新 PNG 实验需要重新构建配对、视图和特征，旧 JPEG 缓存不能代表新 PNG 输入。切换 VAE 也要重建特征。
+这里 N 为清单总行数，旧固定增强实验为 588。提示长度会随指令和模板变化。新 PNG 实验需要重新构建配对、视图和特征，旧 JPEG 缓存不能代表新 PNG 输入。切换 VAE 也要重建特征。
+
+可选的 `--clean-reference 旧训练目录` 仅用于配对消融。完整核对已审计的特征文件、模型标识、VAE、清单、图像和掩膜后，按编号、划分、指令对齐原图及验证图的 VAE 目标和条件。这样可以消除后验采样顺序和尾批大小对干净样本的影响。该选项不复制增强行。独立新实验可以省略。
 
 [训练调度](../scripts/zju_pattern.py)先生成统一的原图、视图和时间步序列，再按目标类别筛选，保留原序列中的位置。每份 LoRA 独立初始化参数和优化器。默认种子相同，历史运行的四份初始参数哈希相同，后续更新互不传递。训练日志中的 `source_step` 从 1 开始，流匹配噪声的种子是 `10_000_000 × seed + source_step − 1`。
 
 ## 一步流匹配在预测什么
 
-在 [FlowInputs 和 FlowStep.compute](../scripts/zju_flow.py) 中，一次取一个目标潜变量 $x$、条件潜变量 $c$、图文特征和覆盖率。训练从调度器的 1,000 个索引中抽取一个索引，取出对应的时间步 $t$ 与噪声系数 $\sigma$，再采样与 $x$ 同形状的高斯噪声 $\varepsilon$。送入时间嵌入的量是调度器时间步除以 1,000，插值系数取自调度器的 `sigmas`。同一缓存行反复使用时，干净目标与条件不变，每步按调度序列重新取时间步并生成噪声。
+在 [FlowInputs 和 FlowStep.compute](../scripts/zju_flow.py) 中，一次取一个目标潜变量 $x$、条件潜变量 $c$、图文特征和覆盖率。训练从调度器的 1,000 个索引中抽取一个索引，取出对应的时间步 $t$ 与噪声系数 $\sigma$，再采样与 $x$ 同形状的高斯噪声 $\varepsilon$。送入时间嵌入的量是调度器时间步除以 1,000，插值系数取自调度器的 `sigmas`。再次取到未增强的同一原图时，干净目标与条件不变，每步按调度序列重新取时间步并生成噪声。
 
 $$
 z_\sigma=(1-\sigma)x+\sigma\varepsilon,
@@ -143,6 +156,7 @@ mkdir -p "$RUN/train"
   cd "$CRISP_RUN"
   CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" \
     "$CRISP_PYTHON" "$QWEN_REPO/scripts/zju_lfp.py" \
+    --augmentation crisp --steps-per-pattern 2000 --seed 23 \
     --data "$RUN/data" --out "$RUN/train/inputs" \
     --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" \
     --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt"
@@ -154,7 +168,7 @@ CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py \
   --root "$RUN/train" --pilot "$RUN"
 ```
 
-[训练入口](../scripts/train_zju_lfp.py)使用[训练计划](../configs/zju_lfp_8k.json)中的总预算。省略 `--name` 和 `--pattern` 时依次训练四类 LoRA，当前默认每类 2,000 步。显式 `--steps N` 指每个模型的步数。四类都跑 `--steps 8000` 会执行 32,000 次更新。
+[训练入口](../scripts/train_zju_lfp.py)使用[训练计划](../configs/zju_lfp_8k.json)中的总预算。省略 `--name` 和 `--pattern` 时依次训练四类 LoRA，当前默认每类 2,000 步。显式 `--steps N` 指每个模型的步数。四类都跑 `--steps 8000` 会执行 32,000 次更新，须提前用 `--steps-per-pattern 8000` 准备增强。
 
 - 单独跑一类用 `--pattern pattern18`。双卡可以把四类分成两组，每卡顺序执行两次单类命令，不要同时启动两个全量命令。
 - 仅传 `--name global` 会按历史接口训练四类共享模型。复现两块微调用 `--tune tail` 并使用短指令缓存。旧的 [train_zju_lora.py](../scripts/train_zju_lora.py) 是上游训练器的先导实验封装，和本页的默认入口分开。
@@ -181,5 +195,5 @@ CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py \
 
 ```bash
 CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest \
-  tests.test_qwen_contracts tests.test_zju_pattern_defaults tests.test_zju_pattern
+  tests.test_crisp_augmentation tests.test_qwen_contracts tests.test_zju_pattern_defaults tests.test_zju_pattern
 ```

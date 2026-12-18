@@ -80,6 +80,11 @@ The [Img2Img training and data flow guide](docs/ZJU_IMG2IMG_FLOW.md) traces a PN
 the frozen VAE and Qwen3-VL, explains why only the last 256 tokens have velocity labels,
 and includes the cache, training, validation and rendering commands.
 
+By default `scripts/zju_lfp.py` draws CRISP geometry for each training visit with probability 0.5.
+Every augmented visit gets a unique RGB image and freshly encoded features. Reserve the intended
+budget with `--steps-per-pattern` and use the same seed for training. Historical fixed-view caches
+remain readable. Use `--augmentation legacy` to reproduce them.
+
 After preparing `inputs/` and `features.safetensors`, run
 `python scripts/train_zju_lfp.py --root TRAIN_DIR`. This trains four independent LoRAs
 in sequence, one per target fabric (currently 2,000 updates each). Use `--pattern pattern18`

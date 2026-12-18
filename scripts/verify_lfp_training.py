@@ -13,9 +13,10 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
+from zju_augment import CRISP, LEGACY
 from zju_common import atomic_json, digest, read, require
 from zju_compact import FORMAT, linear_matrix
-from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_views
+from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_manifest
 from zju_pattern import schedule_sha, training_schedule, validation_rows
 from zju_protocol import CLASSES, LATENT_CHANNELS, TAIL_COUNT, TARGET_TOKENS, VALIDATION
 from zju_tail import PROMPT
@@ -33,7 +34,7 @@ def validate_inputs(root, pilot):
     images = data["target"]
     area = data["coverage"]
     rows = meta["rows"]
-    n = validate_views(rows, meta["views"])
+    n = validate_manifest(meta)
     require(len(rows) == len(images) == n + VALIDATION and n > 0, "Wrong view count")
     require(
         np.array_equal(reduce_mask(torch.from_numpy(data["lfp32"][:, None])).numpy(), area),
@@ -49,12 +50,30 @@ def validate_inputs(root, pilot):
             list(f.get_slice("target").get_shape()) == [n + VALIDATION, TARGET_TOKENS, LATENT_CHANNELS],
             "Invalid target latent dimensions",
         )
-    for j, (x, m, r) in enumerate(examples(pilot / "data", meta["views"], meta["seed"])):
+    mode = meta.get("augmentation", LEGACY)
+    if mode == CRISP:
+        recovered = [i for i, row in enumerate(rows) if "projection_fallback" in row]
+        require(len(recovered) == meta["recovered"], "Invalid fallback count")
+        support = data["lfp32"]
+        for j in recovered:
+            row = rows[j]
+            require(
+                row["split"] == "train" and row["view"] > 0 and row["projection_fallback"] == "max_pool",
+                "Unexpected fallback",
+            )
+            require(
+                np.array_equal(mask[j].reshape(32, 8, 32, 8).any((1, 3)), support[j]),
+                "Invalid fallback support",
+            )
+    for j, (x, m, r) in enumerate(
+        examples(pilot / "data", meta["views"], meta["seed"], meta.get("steps_per_pattern"))
+    ):
         require(
             np.array_equal(images[j], x) and np.array_equal(mask[j], m), "Augmentation replay differs"
         )
         require(
-            all(r[k] == rows[j][k] for k in ("key", "view", "caption", "split")),
+            all(v == rows[j].get(k) for k, v in r.items() if k != "crop")
+            and list(r.get("crop", [])) == rows[j].get("crop", []),
             "Augmentation metadata differs",
         )
         require(
@@ -72,7 +91,7 @@ def validate_inputs(root, pilot):
     return dict(
         training=n,
         validation=VALIDATION,
-        unique_training=len({im.tobytes() for im in images[:n]}),
+        unique_training=len({hashlib.sha256(im.tobytes()).digest() for im in images[:n]}),
         fallback=sum(r["bilinear"] for r in rows[:n]),
         empty=int((area.sum(1) == 0).sum()),
         median_fraction=float(np.median(area[:n].mean(1))),
@@ -230,8 +249,10 @@ def check_history(d, cfg, step, prev, stream, order, schedule, meta):
 def audit_arm(root, arm, cfg, meta, through, tail_runs):
     summary = []
     pattern = cfg.get("pattern")
+    mode = meta.get("augmentation", LEGACY)
+    require(cfg.get("augmentation", LEGACY) == mode, "Changed augmentation policy")
     order, schedule, stream = training_schedule(
-        meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern
+        meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern, augmentation=mode
     )
     require(
         schedule_sha(order, schedule, stream, pattern) == cfg["schedule_sha"],

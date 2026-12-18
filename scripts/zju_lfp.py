@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import inspect
 import json
+import math
 import random
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,8 +14,9 @@ import torch
 from PIL import Image
 from torch.nn import functional as F
 
+from zju_augment import CRISP, LEGACY, MODES, crisp_plan, fresh_views, protect_support
 from zju_common import digest as digest
-from zju_common import read
+from zju_common import read, require
 from zju_pairs import CLASSES, prompt_for
 from zju_protocol import CONFIGS, IMAGE_SIZE, REAL_IDS, SIZE, SPLITS, TRAIN
 
@@ -33,20 +35,32 @@ def snapshot_steps(total, profile="lora"):
     return sorted(early | set(range(every, total + 1, every)) | {total})
 
 
-def validate_views(rows, views):
-    """Enforce both split identity and the contiguous view order used by make_order."""
-    if views < 1:
-        raise ValueError("At least one training view required")
-    expected = [
-        (split, f"{label}_{i:03}", v)
-        for split, ids, count in (("train", SPLITS["train"], views), ("val", SPLITS["val"], 1))
-        for label in CLASSES
-        for i in ids
-        for v in range(count)
-    ]
+def view_slots(views, seed, per_pattern):
+    """Keep the old source order, including the partial last cycle for class routing."""
+    require(views > 0, "At least one training view required")
+    if per_pattern is None:
+        return [(src, v) for src in range(TRAIN) for v in range(views)]
+    require(per_pattern > 0, "Expected positive steps per pattern")
+    count = math.ceil(per_pattern / len(SPLITS["train"])) * TRAIN
+    slots, _ = crisp_plan(make_order(TRAIN, views, count, seed), views, seed)
+    return slots
+
+
+def validate_views(rows, views, *, seed=23, per_pattern=None):
+    slots = view_slots(views, seed, per_pattern)
+    keys = [k for k, split in REAL_IDS.items() if split == "train"]
+    expected = [("train", keys[src], v) for src, v in slots]
+    expected.extend(("val", k, 0) for k, split in REAL_IDS.items() if split == "val")
     if [(r["split"], r["key"], r["view"]) for r in rows] != expected:
         raise ValueError("Unexpected ZJU splits, duplicate images or reordered augmentations")
-    return TRAIN * views
+    return len(slots)
+
+
+def validate_manifest(meta):
+    mode = meta.get("augmentation", LEGACY)
+    budget = meta.get("steps_per_pattern")
+    require(mode in MODES and (mode == CRISP) == (budget is not None), "Invalid augmentation plan")
+    return validate_views(meta["rows"], meta["views"], seed=meta["seed"], per_pattern=budget)
 
 
 def make_order(n, views, steps, seed):
@@ -106,7 +120,8 @@ def region_losses(squared, mask):
     return whole, weighted(mask), weighted(1 - mask)
 
 
-def examples(data, views, seed):
+def examples(data, views, seed, per_pattern=None):
+    slots = view_slots(views, seed, per_pattern)
     manifest = json.loads((data / "manifest.json").read_text())
     if len({r["rgb_sha256"] for r in manifest}) != len(REAL_IDS) or len(manifest) != len(REAL_IDS):
         raise ValueError("Expected distinct raw targets for the full cohort")
@@ -114,7 +129,8 @@ def examples(data, views, seed):
         rows = sorted((r for r in manifest if r["split"] == split), key=lambda r: r["key"])
         if [r["key"] for r in rows] != [f"{k}_{i:03}" for k in CLASSES for i in idxs]:
             raise ValueError(f"Unexpected {split} IDs")
-        for j, r in enumerate(rows):
+        sources = []
+        for r in rows:
             p = data / "pairs" / r["key"]
             rgb = np.asarray(Image.open(p / "target.png").convert("RGB"))
             m = np.asarray(Image.open(p / "mask.png").convert("L")) > 0
@@ -123,9 +139,17 @@ def examples(data, views, seed):
                     raise ValueError(f"Changed input {p}")
             if r["caption"] != prompt_for(r["label"]):
                 raise ValueError("Unexpected prompt")
-            for i in range(views if split == "train" else 1):
+            sources.append((rgb, m, dict(key=r["key"], caption=r["caption"], split=split)))
+        if split == "val":
+            for rgb, m, row in sources:
+                yield rgb, m, dict(row, view=0, flip=[])
+        elif per_pattern is not None:
+            yield from fresh_views(sources, slots, seed)
+        else:
+            for j, i in slots:
+                rgb, m, row = sources[j]
                 x, mask, view = augment(rgb, m, i, seed * 100 + j)
-                yield x, mask, dict(key=r["key"], caption=r["caption"], split=split, **view)
+                yield x, mask, dict(row, **view)
 
 
 @torch.no_grad()
@@ -174,9 +198,13 @@ def project(raw, config, checkpoint):
 
 def build(args):
     args.out.mkdir(parents=True, exist_ok=False)
-    xs, masks, meta = zip(*examples(args.data, args.views, args.seed))
+    budget = args.steps_per_pattern if args.augmentation == CRISP else None
+    xs, masks, meta = zip(*examples(args.data, args.views, args.seed, budget))
     raw = torch.from_numpy(np.stack(masks))[:, None].float()
     full, soft, projection = project(raw, args.config, args.checkpoint)
+    if args.augmentation == CRISP:
+        projection["recovered"] = protect_support(raw, full, soft, meta)
+        soft = reduce_mask(full)
     for row, p, s in zip(meta, raw, soft):
         row.update(
             raw=int(p.sum()),
@@ -200,6 +228,9 @@ def build(args):
         arrays_sha256=digest(arrays),
         rows=meta,
     )
+    if args.augmentation != LEGACY:
+        manifest.update(augmentation=args.augmentation, steps_per_pattern=budget)
+    validate_manifest(manifest)
     (args.out / "views.json").write_text(json.dumps(manifest, indent=2))
     for split in ("train", "val"):
         rows = [r for r in meta if r["split"] == split]
@@ -220,6 +251,23 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("data", "out", "checkpoint", "config"):
         p.add_argument("--" + name, type=Path, required=True)
-    p.add_argument("--views", type=int, default=24)
+    p.add_argument(
+        "--augmentation",
+        choices=MODES,
+        default=CRISP,
+        help="CRISP geometry and a 50%% per-update gate, or legacy flip/crop/gain views",
+    )
+    p.add_argument(
+        "--views",
+        type=int,
+        default=24,
+        help="Source shuffle cycle (legacy mode: views per training image)",
+    )
+    p.add_argument(
+        "--steps-per-pattern",
+        type=int,
+        default=math.ceil(FLOW["steps"] / len(CLASSES)),
+        help="CRISP cache budget. Rebuild for a longer training schedule.",
+    )
     p.add_argument("--seed", type=int, default=23)
     build(p.parse_args())

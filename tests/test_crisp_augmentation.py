@@ -1,0 +1,146 @@
+"""CRISP paired geometry and deterministic per-visit feature addressing."""
+
+import random
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+from zju_augment import CRISP, crisp_view, fresh_views, protect_support
+from zju_lfp import reduce_mask, validate_manifest, view_slots
+from zju_pattern import training_schedule
+from zju_protocol import CLASSES, REAL_IDS, SIZE, TRAIN, VALIDATION
+
+
+class CrispAugmentation(unittest.TestCase):
+    def setUp(self):
+        self.mask = np.zeros((SIZE, SIZE), dtype=bool)
+        self.mask[56:119, 130:172] = True
+        self.img = np.repeat(self.mask[:, :, None], 3, axis=2).astype("uint8") * 255
+
+    def test_alignment_repeatability_and_isolated_rng(self):
+        before = random.getstate()
+        self.assertTrue(np.array_equal(crisp_view(self.img, self.mask, 0, 23)[0], self.img))
+        for i in range(1, 12):
+            image, mask, state = crisp_view(self.img, self.mask, i, 23)
+            self.assertTrue(0 <= state["angle"] <= 20)
+            np.testing.assert_array_equal(image, crisp_view(self.img, self.mask, i, 23)[0])
+            self.assertTrue(mask.any())
+            self.assertTrue((image[:, :, 0][mask] >= 127).all())
+            self.assertFalse((image[:, :, 0][~mask] > 128).any())
+        self.assertEqual(random.getstate(), before)
+
+    def test_corner_mask_and_duplicate_draw(self):
+        self.mask[:] = False
+        self.mask[0, 0] = True
+        self.assertTrue(crisp_view(self.img, self.mask, 1, 23)[1].any())
+        sources = [(self.img, self.mask, dict(key="a"))]
+        with patch("zju_augment.crisp_view", return_value=(self.img, self.mask, dict(view=0))):
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                list(fresh_views(sources, [(0, 0), (0, 1)], 23))
+
+    def test_each_enabled_step_has_a_unique_view(self):
+        cycle, budget, seed = 24, 2000, 23
+        keys = [k for k, v in REAL_IDS.items() if v == "train"]
+        slots = view_slots(cycle, seed, budget)
+        rows = [dict(key=keys[j], view=step, split="train") for j, step in slots]
+        rows.extend(dict(key=k, view=0, split="val") for k, v in REAL_IDS.items() if v == "val")
+        meta = dict(views=cycle, rows=rows, augmentation=CRISP, seed=seed, steps_per_pattern=budget)
+        self.assertEqual(validate_manifest(meta), len(rows) - VALIDATION)
+        legacy = [dict(key=k, split="train") for k in keys for _ in range(cycle)]
+        seen = set()
+        for label in CLASSES:
+            order, times, stream = training_schedule(rows, cycle, budget, seed, label, augmentation=CRISP)
+            baseline, t0, s0 = training_schedule(legacy, cycle, budget, seed, label)
+            self.assertEqual((times, stream), (t0, s0))
+            self.assertEqual([rows[i]["key"] for i in order], [legacy[i]["key"] for i in baseline])
+            self.assertTrue(0.4 < sum(i >= TRAIN for i in order) / budget < 0.6)
+            for i, j in zip(order, stream):
+                if i >= TRAIN:
+                    self.assertNotIn(i, seen)
+                    self.assertEqual(rows[i]["view"], j + 1)
+                    seen.add(i)
+            for short, full in zip(
+                training_schedule(rows, cycle, 127, seed, label, augmentation=CRISP),
+                (order, times, stream),
+            ):
+                self.assertEqual(short, full[:127])
+        rows[TRAIN]["view"] += 1
+        with self.assertRaises(ValueError):
+            validate_manifest(meta)
+
+    def test_projection_fallback_only_on_augmented_misses(self):
+        raw = torch.zeros(2, 1, 256, 256)
+        raw[:, :, 0, 0] = 1
+        hard = torch.zeros(2, 1, 32, 32)
+        hard[0, 0, :2, :2] = 1
+        rows = [dict(split="val", view=0), dict(split="train", view=1)]
+        self.assertEqual(protect_support(raw, hard, reduce_mask(hard), rows), 1)
+        self.assertEqual(hard[0].sum().item(), 4)
+        self.assertEqual(hard[1, 0, 0, 0].item(), 1)
+        self.assertEqual(rows[1]["projection_fallback"], "max_pool")
+        hard.zero_()
+        with self.assertRaisesRegex(ValueError, "validation"):
+            protect_support(raw, hard, reduce_mask(hard), rows)
+
+    def test_reference_may_only_replace_matched_clean_posteriors(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import Mock
+
+        from tests import require_qwen
+
+        require_qwen()
+        from cache_zju_lfp import align_clean
+        from safetensors.torch import save_file
+        from zju_common import digest
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            src = root / "inputs"
+            src.mkdir()
+            rows = [
+                dict(key=k, split=s, caption=k, view=0)
+                for section in ("train", "val")
+                for k, s in REAL_IDS.items()
+                if s == section
+            ]
+            pixels = np.arange(len(rows), dtype=np.uint8)
+            masks = pixels > 0
+            np.savez(src / "views.npz", target=pixels, mask=masks)
+            meta = dict(
+                views=1, seed=23, rows=rows, source_sha256="abc", arrays_sha256=digest(src / "views.npz")
+            )
+            manifest = src / "views.json"
+            manifest.write_text(json.dumps(meta))
+            path = root / "features.safetensors"
+            save_file(
+                {"target": torch.arange(len(rows)), "condition": torch.arange(len(rows)) + 10},
+                path,
+                metadata={"model": "base", "views_sha": digest(manifest)},
+            )
+            (root / "audit-runs.json").write_text(json.dumps({"cache_sha256": digest(path)}))
+            # Move validation to new offsets and insert a distinct augmentation with the same key.
+            config = dict(meta, rows=rows[:TRAIN] + [dict(rows[0], view=1)] + rows[TRAIN:])
+            x = np.insert(pixels, TRAIN, 200)
+            m = np.insert(masks, TRAIN, True)
+            bank = {k: torch.full((len(x),), -1) for k in ("target", "condition")}
+            vae = Mock()
+
+            def align():
+                return align_clean(root, config, x, m, bank, "base", vae)
+
+            self.assertEqual(align(), digest(path))
+            self.assertEqual(bank["target"].tolist(), [*range(TRAIN), -1, *range(TRAIN, len(rows))])
+            self.assertEqual(
+                bank["condition"].tolist(), [v + 10 if v != -1 else v for v in bank["target"].tolist()]
+            )
+            vae.check_cache.assert_called_once()
+            m[0] = not m[0]
+            with self.assertRaisesRegex(ValueError, "pixel mismatch"):
+                align()
+            (root / "audit-runs.json").write_text(json.dumps({"cache_sha256": "stale"}))
+            with self.assertRaisesRegex(ValueError, "Unaudited"):
+                align()

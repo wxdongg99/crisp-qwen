@@ -1,4 +1,4 @@
-"""Cache the exact Qwen inputs for the two matched 8k arms."""
+"""Encode each distinct edit. Optionally align clean VAE features across runs."""
 
 import argparse
 import json
@@ -8,12 +8,62 @@ import numpy as np
 import torch
 from diffusers import QwenImage21Pipeline
 from PIL import Image
+from safetensors import safe_open
 
 from qwen_compat import pack_latents
-from zju_common import digest, save_features
+from zju_common import digest, read, require, save_features
+from zju_lfp import validate_manifest
 from zju_pairs import mark
-from zju_protocol import GUIDE_SLOTS, LATENT_CHANNELS
+from zju_protocol import GUIDE_SLOTS, LATENT_CHANNELS, TRAIN, VALIDATION
 from zju_vae import add_vae, default_model, pipeline, resolve_vae
+
+
+def align_clean(root, config, raw, masks, bank, model, vae):
+    """Match only unchanged images by key, never by row number or mask alone."""
+    src = root / "inputs"
+    previous = read(src / "views.json")
+    validate_manifest(previous)
+    require(previous["source_sha256"] == config["source_sha256"], "Different source manifest")
+    arrays = src / "views.npz"
+    require(previous["arrays_sha256"] == digest(arrays), "Clean source changed")
+    file = root / "features.safetensors"
+    source_sha = digest(file)
+    require(read(root / "audit-runs.json")["cache_sha256"] == source_sha, "Unaudited reference cache")
+    indices = {
+        (r["key"], r["split"], r["caption"]): i for i, r in enumerate(previous["rows"]) if r["view"] == 0
+    }
+    matched = 0
+    with np.load(arrays) as archive, safe_open(file, framework="pt") as cache:
+        meta = cache.metadata()
+        vae.check_cache(meta)
+        require(
+            meta["views_sha"] == digest(src / "views.json")
+            and meta["model"] == model
+            and "prompt" not in meta,
+            "Wrong clean reference",
+        )
+        old, old_masks = archive["target"], archive["mask"]
+        saved = {key: cache.get_tensor(key) for key in ("target", "condition")}
+        for key, features in saved.items():
+            require(
+                features.shape == (len(previous["rows"]), *bank[key].shape[1:])
+                and features.dtype == bank[key].dtype,
+                "Incompatible clean feature layout",
+            )
+        for j, row in enumerate(config["rows"]):
+            if row["view"] != 0:
+                continue
+            i = indices[(row["key"], row["split"], row["caption"])]
+            require(
+                np.array_equal(old[i], raw[j]) and np.array_equal(old_masks[i], masks[j]),
+                "Clean pixel mismatch",
+            )
+            # Sampling order affects targets. BF16 kernels may also vary with the last batch size.
+            for key, features in saved.items():
+                bank[key][j].copy_(features[i])
+            matched += 1
+    require(matched == TRAIN + VALIDATION, "Invalid clean subset")
+    return source_sha
 
 
 @torch.no_grad()
@@ -22,6 +72,7 @@ def build(args):
     src = args.inputs
     config = json.loads((src / "views.json").read_text())
     rows = config["rows"]
+    validate_manifest(config)
     if digest(src / "views.npz") != config["arrays_sha256"]:
         raise ValueError("Views changed")
     if args.output.exists():
@@ -72,7 +123,7 @@ def build(args):
                 raise ValueError("This experiment requires identical image slot layouts")
             prompts.append(e.cpu())
         if j % 48 == 0:
-            print("encoded", j + 4, "/", len(rows), flush=True)
+            print("encoded", min(j + 4, len(rows)), "/", len(rows), flush=True)
     bank = dict(
         target=torch.cat(targets),
         condition=torch.cat(refs),
@@ -80,6 +131,11 @@ def build(args):
         mask=coverage,
         img_mask=torch.cat([pad, pad.new_ones((1, GUIDE_SLOTS))], 1),
     )
+    extra = {}
+    if args.clean_reference:
+        extra["clean_reference_sha"] = align_clean(
+            args.clean_reference, config, x, mask, bank, str(args.model), vae
+        )
     save_features(
         args.output,
         bank,
@@ -87,6 +143,7 @@ def build(args):
             views_sha=digest(src / "views.json"),
             model=str(args.model),
             vae=json.dumps(vae.identity, sort_keys=True),
+            **extra,
         ),
     )
     print("cache", digest(args.output))
@@ -98,4 +155,9 @@ if __name__ == "__main__":
     p.add_argument("--inputs", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--model", default=default_model())
+    p.add_argument(
+        "--clean-reference",
+        type=Path,
+        help="Audited training root for matching clean VAE targets and conditions in paired ablations",
+    )
     build(p.parse_args())

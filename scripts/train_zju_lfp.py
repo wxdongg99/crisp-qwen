@@ -13,10 +13,11 @@ from safetensors import safe_open
 from safetensors.torch import load_file
 
 from zju_adapters import ADAPTERS
+from zju_augment import LEGACY
 from zju_common import atomic_json, digest, locked, read
 from zju_compact import initial_sha
 from zju_flow import METRICS, FlowInputs, FlowStep, validate_flow
-from zju_lfp import FLOW, snapshot_steps, validate_views
+from zju_lfp import FLOW, snapshot_steps, validate_manifest
 from zju_pattern import schedule_sha, training_schedule
 from zju_protocol import CLASSES, LATENT_CHANNELS, TARGET_TOKENS, VALIDATION
 from zju_run import identify, restore, snapshot
@@ -101,8 +102,11 @@ def load_cache(a):
     root = a.root
     viewpath = root / "inputs/views.json"
     views = read(viewpath)
-    rows = views["rows"]
-    n = validate_views(rows, views["views"])
+    n = validate_manifest(views)
+    if "steps_per_pattern" in views:
+        limit = views["steps_per_pattern"] * (1 if a.pattern else len(CLASSES))
+        if a.seed != views["seed"] or a.steps > limit:
+            raise ValueError("Rebuild CRISP views for this seed and step budget")
     features = root / "features.safetensors"
     vae = resolve_vae(a.model, a.vae)
     with safe_open(features, framework="pt") as f:
@@ -176,7 +180,9 @@ def train(a, out, adapter):
     torch.manual_seed(a.seed)
     views, bank, caption, source = load_cache(a)
     rows = views["rows"]
-    order, schedule, stream = training_schedule(rows, views["views"], a.steps, a.seed, a.pattern)
+    order, schedule, stream = training_schedule(
+        rows, views["views"], a.steps, a.seed, a.pattern, augmentation=views.get("augmentation", LEGACY)
+    )
     data = FlowInputs(a.model, bank)
 
     def train_batch(j):
@@ -197,6 +203,8 @@ def train(a, out, adapter):
             adamw_parameters(params, a.projection_lr), lr=a.lr, weight_decay=1e-4, fused=True
         )
     flow = FlowStep(net, bank, a.objective)
+    if "augmentation" in views:
+        settings["augmentation"] = views["augmentation"]
     config = training_config(a, out, adapter, settings, source, initial, (order, schedule, stream), opt)
     identify(out, "train", config, "config.json", a.resume)
     history = restore(out, config, params, opt) if a.resume else []

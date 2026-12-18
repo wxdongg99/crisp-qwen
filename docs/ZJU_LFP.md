@@ -53,7 +53,7 @@ cp configs/zju_lfp_8k.json "$LFP_RUN/protocol.json"
 (
   cd "$CRISP_RUN" || exit 1
   CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" "$CRISP_PYTHON" "$QWEN_REPO/scripts/zju_lfp.py" \
-    --data "$PILOT_RUN/data" --out "$LFP_RUN/inputs" \
+    --augmentation legacy --data "$PILOT_RUN/data" --out "$LFP_RUN/inputs" \
     --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" \
     --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt"
 )
