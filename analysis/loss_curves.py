@@ -132,10 +132,15 @@ def chart_data(start, extension=None):
     return paired_table(scores, "validation") + paired_table(training, "training")
 
 
-def panel(rows):
+def panel(rows, *, comparison="probability"):
     payload = json.dumps(rows, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")
     template = Path(__file__).with_name("loss_panel.html").read_text()
-    return template.replace("__LOSS_DATA__", payload).replace("__WINDOW__", str(WINDOW))
+    require(comparison in ("probability", "method"), "Unsupported comparison")
+    return (
+        template.replace("__LOSS_DATA__", payload)
+        .replace("__WINDOW__", str(WINDOW))
+        .replace("__SERIES__", comparison)
+    )
 
 
 def attach(page, fragment, *, first=False):
@@ -155,7 +160,7 @@ def standalone(fragment):
     return (
         """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ZJU 独立 LoRA · 训练与验证损失</title>
+<title>ZJU LoRA · 训练与验证损失</title>
 <style>body{margin:0;background:#f1f4f5;color:#172a36;font:15px/1.6 system-ui,sans-serif}
 main{max-width:1130px;margin:auto;padding:clamp(8px,3vw,28px)}</style>
 <main>"""

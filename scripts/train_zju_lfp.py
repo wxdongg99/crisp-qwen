@@ -253,6 +253,7 @@ def train(a, out, adapter, *, capture_stream=None):
     data = FlowInputs(a.model, bank)
 
     net, params, settings = adapter.attach(bank, caption)
+    adapter.bind_inputs(data, views, params, settings)
     trainable = list(params.values())
     initial = initial_sha(params)
     if not a.resume or "trainable_tensors" in read(out / "config.json"):

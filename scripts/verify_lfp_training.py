@@ -123,7 +123,7 @@ def validate_inputs(root, pilot):
     )
 
 
-def check_optimizer(state, config, step):
+def check_optimizer(state, config):
     groups = state["optimizer"]["param_groups"]
     require(all(g["weight_decay"] == config["wd"] for g in groups), "Weight decay mismatch")
     if config["optimizer"] == "Muon":
@@ -134,7 +134,6 @@ def check_optimizer(state, config, step):
     else:
         require(config["optimizer"] == "AdamW", "Unknown optimizer")
     for entry in state["optimizer"]["state"].values():
-        require(int(entry["step"]) == step, "Optimizer step mismatch")
         if config["optimizer"] == "Muon":
             momentum = entry["momentum_buffer"]
             require(
@@ -182,8 +181,12 @@ def audit_snapshot(folder, config, step):
     state = torch.load(state_file, map_location="cpu", weights_only=True, mmap=True)
     require(state["step"] == step and state["config"] == config, "Wrong state step or configuration")
     require("cuda_rng" in state and "torch_rng" in state, "Missing CPU or CUDA random state")
+    policy.verify_extra(folder, v, state)
+    policy.check_steps(
+        state, [json.loads(line) for line in (folder / "train.jsonl").read_text().splitlines()]
+    )
     policy.audit_weights(config, state, exported, v)
-    check_optimizer(state, config, step)
+    check_optimizer(state, config)
     return v["metrics"]
 
 

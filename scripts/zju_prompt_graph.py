@@ -19,10 +19,18 @@ def _tokens(pipe, caption, guide):
     )
 
 
+def capture_word(forward, sample):
+    # The captured function copies new inputs into the sample's storage. Passing
+    # a bank leaf directly would overwrite that fabric on a different label.
+    buffer = sample.detach().clone().requires_grad_(True)
+    with torch.enable_grad():
+        return torch.cuda.make_graphed_callables(forward, (buffer,), num_warmup_iters=3)
+
+
 class _Graph:
     """One guide span, no text padding. Recompute both image and text states on every replay."""
 
-    def __init__(self, pipe, tokens, device):
+    def __init__(self, pipe, tokens, device, *, learnable=None):
         from transformers.vision_utils import (
             get_vision_cu_seqlens,
             get_vision_interpolation_indices_and_weights,
@@ -74,9 +82,11 @@ class _Graph:
         )[0]
         rotary = language.rotary_emb(language.embed_tokens(self.ids), pos)
 
-        def forward():
+        def forward(word=None):
             features = visual(self.pixels.to(visual.dtype), **layout)
             hidden = language.embed_tokens(self.ids)
+            if word is not None:
+                hidden = torch.where((self.ids == self.word_id).unsqueeze(-1), word.to(hidden), hidden)
             hidden[:, start:stop].copy_(features.pooler_output)
             # Same decoder blocks, with a fixed slice instead of boolean indexing in DeepStack.
             for i, layer in enumerate(language.layers):
@@ -86,6 +96,12 @@ class _Graph:
             # Diffusers consumes the pre-RMSNorm features, after dropping the system prefix.
             return hidden[:, -self.pad.shape[1] :]
 
+        if learnable is not None:
+            self.word_id, sample = learnable
+            # A captured graph keeps pointers, not the Python owner of the frozen weights.
+            self.constants = (net, layout, rotary)
+            self.online = capture_word(forward, sample)
+            return
         self.graph = torch.cuda.CUDAGraph()
         side = torch.cuda.Stream(device=device)
         side.wait_stream(torch.cuda.current_stream())
@@ -96,9 +112,9 @@ class _Graph:
         with torch.cuda.graph(self.graph, stream=side):
             self.output = forward()
         # CUDA graph replay references fixed addresses even after this constructor returns.
-        self.constants = (layout, rotary)
+        self.constants = (net, layout, rotary)
 
-    def encode(self, tokens):
+    def encode(self, tokens, word=None):
         require(
             torch.equal(self.grid, tokens.image_grid_thw)
             and torch.equal(self.types, tokens.mm_token_type_ids)
@@ -109,6 +125,8 @@ class _Graph:
         )
         self.ids.copy_(tokens.input_ids, non_blocking=True)
         self.pixels.copy_(tokens.pixel_values, non_blocking=True)
+        if word is not None:
+            return self.online(word), self.pad
         self.graph.replay()
         return self.output.cpu(), self.pad
 

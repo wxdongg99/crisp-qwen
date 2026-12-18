@@ -16,6 +16,8 @@
 
 [lora_budget.py](lora_budget.py) 对比[共享 8k 和独立 4 × 2k](../docs/ZJU_EQUAL_BUDGET.md)。按种子和真实图编号计算正误转换、分类和定位差值、填平后保持原判的次数和正常图对照。
 
+[joint_tokens.py](joint_tokens.py) 逐步核对共享 LoRA 与联合文本反推的输入和调度，输出验证与训练曲线。[token_validation.py](token_validation.py) 固定同一份 LoRA 比较正确、原始和错配的布种 token。运行方式见[训练指南](../docs/ZJU_IMG2IMG_FLOW.md)。
+
 ## 历史归档
 
 本目录保存 2026-12-16 从本地实验输出中找回的 52 个 Python 源文件。原始相对路径和文件字节保存在 [archive](archive)，校验清单见 [SHA256SUMS](SHA256SUMS)。这些脚本记录各实验当时的分析口径，包括中间尝试和失败对照。日常维护、训练、复算优先使用 [scripts](../scripts) 及[实验说明](../docs/ZJU_MAINTENANCE.md)。

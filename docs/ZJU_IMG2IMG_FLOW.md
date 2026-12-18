@@ -150,6 +150,42 @@ loss = sq.mean()  # 默认 global，batch 1
 
 默认 `--objective global` 对所有目标位置和通道取平均。可选 `--objective lfp` 分别用 $m$ 和 $1-m$ 对各位置误差加权，各自除以权重和，再按 1:1 合并。某区域权重和为零时该项回退为全图均值。两种目标的速度标签与切片相同。
 
+## 共享 LoRA 加每布种一个可训练 token
+
+`--tune lora_tokens --name joint` 在四类共享的注意力 LoRA 上联合做文本反推。用于隔离条件的作用，原编辑指令和数字保持不变。以 `pattern18` 为例，分词中的 `pattern` 位置在 Qwen3-VL 查表后、上下文化前换成 pattern18 对应的向量，后面的数字照常编码。不改词表、不追加序列位置。推理按**目标布种**选择向量，即使混用了其他布种的正常底图。负向 CFG 分支不替换。
+
+- 四个向量均从原始 `pattern` 初始化，每个 4,096 维，合计 16,384 个 FP32 参数。共享 LoRA 为 8,388,608 个参数，合计 8,404,992。VAE、Qwen3-VL 原参数、DiT 基座全部冻结。
+- 每步重用目标图和引导图的 VAE 特征与 LFP 覆盖率。[动态文本条件](../scripts/zju_joint.py)重建该行的图文输入，按本步向量实时计算 Qwen3-VL 特征。旧缓存中的文本特征用于验证初始值。图像槽和文本长度保持不变。
+- 训练时第一张卡计算 DiT，第二张卡运行冻结的图文模型并回传输入向量梯度。可见设备只有一张时，两个模型需要同时驻留该卡。两张 24 GB 卡可用下方命令。CUDA Graph 复用静态输入地址，单独的暂存向量接收当前布种的值，其他布种的参数不被覆盖。
+- 两种参数共同最小化全图速度 MSE。AdamW 使用统一学习率、权重衰减和梯度裁剪。每个向量是独立的参数，非当前布种梯度为 `None`，该步跳过其动量更新和权重衰减。优化器核验按访问次数分别检查四个计数器。验证过程对 007–009 同样执行实时编码。
+- 每个快照的 `pytorch_lora_weights.safetensors` 和 `tokens.safetensors` 分别为 LoRA 和四个向量。`validation.json` 记录两份摘要，`state.pt` 保留 FP32 参数、优化器与随机状态。部署时保持目录结构和父目录 `config.json`，传 `--checkpoint`，单独传 `--tokens` 只会启用历史的纯文本反推。
+
+在仓库根目录设置 `BANK`（已有 `inputs` 和 `features.safetensors` 的完整缓存）、`EDIT_DATA`（混合底图与生成掩膜目录）和新的 `OUT`。本实验使用[旧 Q95](ZJU_EQUAL_BUDGET.md)对应的固定视图及 Texture-Fix 缓存。共享 8k 为总更新次数。对照时核对 `lora_initial`、`schedule_sha` 和所有视图的实际张量。
+
+```bash
+source configs/paths.env
+mkdir -p "$OUT/train"
+ln -s "$(realpath "$BANK/inputs")" "$(realpath "$BANK/features.safetensors")" "$OUT/train/"
+CUDA_VISIBLE_DEVICES=0,1 "$QWEN_PYTHON" scripts/train_zju_lfp.py \
+  --root "$OUT/train" --name joint --tune lora_tokens --objective global \
+  --steps 8000 --lr 1e-4 --optimizer adamw --seed 23 --vae texture-fix
+CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py \
+  --root "$OUT/train" --pilot "$PILOT_RUN" --runs joint --through 8000
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py \
+  --checkpoint "$OUT/train/joint/step-08000" --data "$EDIT_DATA" --dest "$OUT/render" \
+  --full --scales 3 --batch 4 --steps 40 --vae texture-fix
+```
+
+恢复时给训练命令加 `--resume`。在相同的硬件和模型环境下，可用 [joint_tokens.py](../analysis/joint_tokens.py) 对齐轨迹并生成离线曲线，用 [token_validation.py](../analysis/token_validation.py) 固定 LoRA，依次喂入正确、原词及循环错配的向量。错配保留原提示中的数字，用来检查向量本身的贡献。
+
+```bash
+export PYTHONPATH=scripts
+CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" analysis/joint_tokens.py \
+  --shared "$LFP_RUN/global" --joint "$OUT/train/joint" --out "$OUT/curves" --plot
+CUDA_VISIBLE_DEVICES=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 "$QWEN_PYTHON" analysis/token_validation.py \
+  --folder "$OUT/train/joint/step-08000" --out "$OUT/checks"
+```
+
 ## 原来的两块微调实验
 
 此前的 8k 短指令实验和现在的独立 LoRA 都是 Img2Img 流匹配。下面区分两者，避免把旧实验超参数带入新默认值。

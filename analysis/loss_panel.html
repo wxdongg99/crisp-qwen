@@ -39,7 +39,7 @@ box-sizing:border-box;scroll-margin-top:12px;color:var(--ink);margin:15px 0 23px
 @media(max-width:700px){#zju-loss .zl-controls label:last-child{margin-left:0}#zju-loss .zl-read{gap:7px;font-size:12px}#zju-loss .zl-read output{font-size:12px}#zju-loss .zl-axis{display:none}#zju-loss #zl-step{min-width:62px;padding:3px 4px}#zju-loss .zl-tabs{width:100%}#zju-loss button{flex:1}#zju-loss .zl-controls label{gap:3px;font-size:12px}#zju-loss .zl-controls{gap:7px}#zju-loss select{max-width:125px}}
 </style>
 <div class="zl-head"><div><div class="zl-tag">ZJU-LEAPER　/　QWEN IMAGE 2.1　/　LoRA</div>
-<h2 id="zl-title">新版增强 · 独立 LoRA 损失曲线</h2></div>
+<h2 id="zl-title">LoRA 损失曲线</h2></div>
 <div class="zl-tabs" aria-label="数据来源"><button data-kind="validation" aria-pressed="true">验证 loss</button><button data-kind="training" aria-pressed="false">训练 loss</button></div></div>
 <p id="zl-description"></p>
 <div class="zl-controls">
@@ -48,24 +48,30 @@ box-sizing:border-box;scroll-margin-top:12px;color:var(--ink);margin:15px 0 23px
 <label>显示范围<select id="zl-start"><option value="1000">从 1k 开始</option><option value="4000">从 4k 开始</option><option value="0">全程</option></select></label>
 </div>
 <div class="zl-read"><b id="zl-step"></b>
-<span class="zl-leg zl-a">80% <output id="zl-80"></output></span>
-<span class="zl-leg zl-b">100% <output id="zl-100"></output></span>
+<span class="zl-leg zl-a"><span id="zl-left"></span> <output id="zl-value-a"></output></span>
+<span class="zl-leg zl-b"><span id="zl-right"></span> <output id="zl-value-b"></output></span>
 <span class="zl-axis">流匹配 MSE　·　越低越好</span>
 </div>
-<svg id="zl-plot" role="img" aria-label="两个增强概率的损失随训练步数变化" tabindex="0"></svg>
+<svg id="zl-plot" role="img" aria-label="两组损失随训练步数变化" tabindex="0"></svg>
 <div class="zl-table"><table aria-label="关键步数对照"><thead id="zl-th"></thead><tbody id="zl-key"></tbody></table></div>
-<div class="zl-foot"><span>最低点按全程统计。横轴为每个布种的更新次数，点间连线仅用于查看趋势。</span>
+<div class="zl-foot"><span>最低点按全程统计。横轴为<span id="zl-axis-name"></span>的更新次数，点间连线仅用于查看趋势。</span>
 <a id="zl-csv" download="zju_lora_loss.csv">下载全部数据 CSV ↓</a></div>
 <details><summary>查看各步数值与计算口径</summary>
-<p>每个布种单独训练一个模型。全图损失是训练目标，缺陷区和背景区按 LFP 覆盖率分别归一化。四类平均先在每类内求均值，再对四类等权平均。验证图每类仅 3 张，同一图的 4 次噪声测量相关。损失只用于观察拟合程度，分类准确率需要单独评测。</p>
-<div class="zl-table"><table><thead><tr><th>每类步数</th><th>80%</th><th>100%</th><th>100% − 80%</th></tr></thead><tbody id="zl-rows"></tbody></table></div>
+<p><span id="zl-method"></span>全图损失是训练目标，缺陷区和背景区按 LFP 覆盖率分别归一化。验证时四类等权平均。验证图每类仅 3 张，同一图的 4 次噪声测量相关。损失只用于观察拟合程度，分类准确率需要单独评测。</p>
+<div class="zl-table"><table><thead><tr><th>步数</th><th id="zl-a"></th><th id="zl-b"></th><th>后者 − 前者</th></tr></thead><tbody id="zl-rows"></tbody></table></div>
 </details>
 <script data-loss-widget>
 (()=>{
 const rows=__LOSS_DATA__, box=document.getElementById("zju-loss"), get=s=>box.querySelector("#zl-"+s),
-  plot=get("plot"), scope=get("scope"), metric=get("metric"), range=get("start"), pc=[80,100],
+  plot=get("plot"), scope=get("scope"), metric=get("metric"), range=get("start"), key="__SERIES__", joint=key==="method",
+  pc=joint?["shared","joint"]:[80,100], names=joint?["共享 LoRA","加布种 token"]:["80%","100%"],
   colors=["#007564","#ba5018"], fmt=x=>x.toFixed(6), signed=x=>(x>0?"+":"")+fmt(x),
   label=s=>s&&s%1000===0?(s/1000)+"k":s.toString(), last=Math.max(...rows.map(r=>r.step));
+get("title").textContent=joint?"共享 LoRA · 布种 token 对照":"新版增强 · 独立 LoRA 损失曲线";
+get("axis-name").textContent=joint?"共享模型":"每个布种";
+get("method").textContent=joint?"四类共享 LoRA。训练均值按实际样本次数计算，切换布种时仅统计该布种在每段内的更新。":"每个布种单独训练一个模型。";
+get("left").textContent=get("a").textContent=names[0];
+get("right").textContent=get("b").textContent=names[1];
 let kind="validation", moving=null;
 for(const p of new Set(rows.map(r=>r.pattern)))if(p!=="all")scope.add(new Option(p,p));
 if(last<=4000)range.querySelector('[value="4000"]').remove();
@@ -73,11 +79,11 @@ const fields=Object.keys(rows[0]);
 get("csv").href=URL.createObjectURL(new Blob([[fields.join(","),...rows.map(r=>fields.map(k=>r[k]).join(","))].join("\r\n")],{type:"text/csv"}));
 function draw(){
  const valid=kind==="validation", data=rows.filter(r=>r.split===kind&&r.pattern===scope.value),
-   pair=pc.map(p=>new Map(data.filter(r=>r.probability===p).map(r=>[r.step,r[metric.value]]))),
+   pair=pc.map(p=>new Map(data.filter(r=>r[key]===p).map(r=>[r.step,r[metric.value]]))),
    all=[...pair[0].keys()], steps=all.filter(s=>s>=+range.value),
    values=pair.flatMap(m=>steps.map(s=>m.get(s)));
  get("description").textContent=valid?
-  "固定 007–009 原图，每类 3 张，每张 4 个时间步与固定噪声。"+(last>4000?"4k 至 "+label(last)+" 在同一张 RTX 4090 上复算。":"")+"移动指针、点按或用方向键查看数值。":
+  "固定 007–009 原图，每类 3 张，每张 4 个时间步与固定噪声。"+(!joint&&last>4000?"4k 至 "+label(last)+" 在同一张 RTX 4090 上复算。":"")+"移动指针、点按或用方向键查看数值。":
   "按连续 __WINDOW__ 步的损失求均值，每段只画一个点。各布种训练批次的图像与噪声会变化，适合结合验证曲线判断。";
  const w=Math.max(280,Math.floor(plot.getBoundingClientRect().width)), h=w<570?245:285,
    left=w<500?58:70, right=w-18, top=18, bottom=h-40, begin=steps[0],
@@ -107,7 +113,7 @@ function draw(){
  plot.setAttribute("viewBox","0 0 "+w+" "+h);plot.style.height=h+"px";plot.innerHTML=html;
  function select(s){
   moving=s;get("step").textContent=label(s)+" 步";
-  pair.forEach((m,i)=>get(pc[i]).textContent=fmt(m.get(s)));
+  pair.forEach((m,i)=>get(i===0?"value-a":"value-b").textContent=fmt(m.get(s)));
   get("hover").innerHTML=line(x(s),top,x(s),bottom,"#98aeb8","3 3")+pair.map((m,i)=>'<circle cx="'+x(s)+'" cy="'+y(m.get(s))+'" r="8" fill="'+colors[i]+'" opacity=".17"/>').join("");
  }
  select(steps.includes(moving)?moving:last);
@@ -121,13 +127,13 @@ function draw(){
     select(steps[Math.max(0,Math.min(steps.length-1,steps.indexOf(moving)+(e.key==="ArrowRight"?1:-1)))]);
   }
  };
- const main=last>4000?[4000,5000,last]:[2000,3000,4000],
+ const main=joint?[2000,4000,last]:(last>4000?[4000,5000,last]:[2000,3000,4000]),
   marks=[...new Set(main)].filter(s=>all.includes(s)),base=marks[0];
  const tableRow=(cells,tag="td")=>"<tr>"+cells.map(c=>"<"+tag+">"+c+"</"+tag+">").join("")+"</tr>";
- get("th").innerHTML=tableRow(["增强概率",...marks.map(label),label(last)+" − "+label(base),"全程最低 · 步数"],"th");
+ get("th").innerHTML=tableRow([joint?"方法":"增强概率",...marks.map(label),label(last)+" − "+label(base),"全程最低 · 步数"],"th");
  get("key").innerHTML=pair.map((m,i)=>{
   const best=all.reduce((a,b)=>m.get(b)<m.get(a)?b:a);
-  return tableRow(['<span class="zl-leg '+(i?"zl-b":"zl-a")+'">'+pc[i]+'%</span>',...marks.map(s=>fmt(m.get(s))),signed(m.get(last)-m.get(base)),fmt(m.get(best))+" · "+label(best)]);
+  return tableRow(['<span class="zl-leg '+(i?"zl-b":"zl-a")+'">'+names[i]+'</span>',...marks.map(s=>fmt(m.get(s))),signed(m.get(last)-m.get(base)),fmt(m.get(best))+" · "+label(best)]);
  }).join("");
  get("rows").innerHTML=all.map(s=>tableRow([s,...pair.map(m=>fmt(m.get(s))),signed(pair[1].get(s)-pair[0].get(s))])).join("");
 }

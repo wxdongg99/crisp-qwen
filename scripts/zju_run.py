@@ -263,6 +263,7 @@ def snapshot(path, net, params, opt, step, config, metrics, history, base=None):
             peak_mib=torch.cuda.max_memory_allocated() / 2**20,
             history_length=len(history),
         )
+        receipt.update(codec.extra_receipt(tmp))
         if compact:
             # Check the on-disk table before promoting it and rotating the prior optimizer.
             saved = torch.load(state_file, weights_only=True, map_location="cpu", mmap=True)
@@ -294,7 +295,7 @@ def snapshot(path, net, params, opt, step, config, metrics, history, base=None):
 def restore(path, config, params, opt):
     import torch
 
-    from zju_adapters import restore_weights
+    from zju_adapters import restore_weights, storage
 
     d = latest(path)
     receipt = read(d / "validation.json")
@@ -319,6 +320,5 @@ def restore(path, config, params, opt):
         or any(r["step"] != i for i, r in enumerate(history, 1))
     ):
         raise ValueError("Inconsistent step history")
-    if len(opt.state) != len(params) or any(int(v["step"]) != step for v in opt.state.values()):
-        raise ValueError("Incomplete optimizer state")
+    storage(config).check_steps(state, history)
     return history

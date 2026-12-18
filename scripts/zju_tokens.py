@@ -4,7 +4,18 @@ import torch
 from safetensors.torch import load_file, save_file
 from torch import nn
 
+from zju_common import require
 from zju_protocol import CLASSES
+
+
+def save_bank(path, bank, token_id):
+    require(set(bank) == set(CLASSES), "Incomplete token bank")
+    values = {k: v.detach().cpu().contiguous() for k, v in bank.items()}
+    require(
+        all(v.ndim == 1 and v.dtype == torch.float32 and v.isfinite().all() for v in values.values()),
+        "Invalid token weights",
+    )
+    save_file(values, str(path), metadata={"replacement": "pattern", "token_id": str(token_id)})
 
 
 class FabricTokens:
@@ -13,8 +24,12 @@ class FabricTokens:
         (self.token_id,) = pipe.processor.tokenizer.encode("pattern", add_special_tokens=False)
         self.initial = table.weight[self.token_id].detach().float().clone()
         loaded = load_file(str(path)) if path else {}
-        if path and set(loaded) != set(CLASSES):
-            raise ValueError("Incomplete token bank")
+        if path:
+            require(set(loaded) == set(CLASSES), "Incomplete token bank")
+            require(
+                all(v.shape == self.initial.shape and torch.isfinite(v).all() for v in loaded.values()),
+                "Invalid token bank",
+            )
         self.bank = nn.ParameterDict(
             {
                 k: nn.Parameter((loaded[k].to(self.initial) if path else self.initial).clone())
@@ -33,8 +48,4 @@ class FabricTokens:
         return torch.where(mask.unsqueeze(-1), self.bank[self.label].to(output), output)
 
     def save(self, path):
-        save_file(
-            {k: v.detach().cpu().contiguous() for k, v in self.bank.items()},
-            str(path),
-            metadata={"replacement": "pattern", "token_id": str(self.token_id)},
-        )
+        save_bank(path, self.bank, self.token_id)

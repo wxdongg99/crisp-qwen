@@ -48,6 +48,7 @@ class FlowInputs:
     """The same time/noise protocol for training, independent validation and replay."""
 
     rows = None
+    prompt_encoder = None
 
     def __init__(self, path, bank):
         self.bank = bank
@@ -65,12 +66,16 @@ class FlowInputs:
         if self.rows is not None:
             i = self.rows[i]
         # Training uses the graph's existing storage. Validation keeps independent inputs.
-        if buffers is None:
-            parts = [self.bank[k][i : i + 1].to(self.times.device, non_blocking=True) for k in FEATURES]
-        else:
-            parts = buffers[: len(FEATURES)]
-            for dest, k in zip(parts, FEATURES):
-                dest.copy_(self.bank[k][i : i + 1], non_blocking=True)
+        parts = []
+        for j, key in enumerate(FEATURES):
+            if key == "prompt" and self.prompt_encoder is not None:
+                value = self.prompt_encoder(i).to(self.times.device)
+            elif buffers is None:
+                value = self.bank[key][i : i + 1].to(self.times.device, non_blocking=True)
+            else:
+                value = buffers[j]
+                value.copy_(self.bank[key][i : i + 1], non_blocking=True)
+            parts.append(value)
         noise = torch.randn(
             (1, LATENT_CHANNELS, TARGET_TOKENS),
             device=self.times.device,
@@ -203,10 +208,12 @@ class FlowStep:
 
     def backward(self, reference=False):
         self.model.zero_grad(set_to_none=True)
+        self.fixed[2].grad = None
         stats = self.compute(self.fixed, reference)
         stats[0].backward()
         return stats.detach()
 
+    @torch.no_grad()
     def copy(self, data):
         for x, y in zip(self.fixed, data):
             if x is not y:
@@ -214,6 +221,9 @@ class FlowStep:
 
     def prepare(self, data, params, eager=False):
         self.copy(data)
+        if data[2].requires_grad:
+            self.fixed[2].requires_grad_(True)
+            params = [*params, self.fixed[2]]
         baseline = self.backward(reference=True)
         gradients = [p.grad.detach().clone() for p in params]
         again = self.backward(reference=True)
@@ -241,6 +251,12 @@ class FlowStep:
     def __call__(self, data):
         self.copy(data)
         if self.graph is None:
-            return self.backward(reference=True)
-        self.graph.replay()
-        return self.stats.clone()
+            result = self.backward(reference=True)
+        else:
+            self.graph.replay()
+            result = self.stats.clone()
+        # The captured DiT consumes a static leaf. Send its VJP through the live text encoder.
+        if self.fixed[2].requires_grad:
+            require(data[2].requires_grad and self.fixed[2].grad is not None, "Missing text gradient")
+            data[2].backward(self.fixed[2].grad)
+        return result
