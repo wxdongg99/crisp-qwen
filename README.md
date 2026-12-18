@@ -76,6 +76,8 @@ paired decoder-only test on the independent pattern models.
 
 ## Default ZJU training
 
+The [PNG comparison](docs/ZJU_PNG_AUGMENTATION.md) reports five downstream seeds for independent LoRA augmentation and checks PSP Lite 12k vs. 20k classification.
+
 The [Img2Img training and data flow guide](docs/ZJU_IMG2IMG_FLOW.md) traces a PNG pair through
 the frozen VAE and Qwen3-VL, explains why only the last 256 tokens have velocity labels,
 and includes the cache, training, validation and rendering commands.

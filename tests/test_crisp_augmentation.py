@@ -107,6 +107,23 @@ class CrispAugmentation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Legacy"):
             validate_manifest(dict(views=24, seed=23, augment_probability=1))
 
+    def test_reuse_weights_real_visits_instead_of_cache_slots(self):
+        from analysis.augmentation import measure
+
+        rows = [dict(key="a", view=i, split="train") for i in range(4)]
+        rows.append(dict(key="b", view=0, split="train"))
+        # Two cache entries contain the same pixels. The fourth entry is never visited.
+        history = [dict(key=rows[i]["key"], view=i) for i in [0, 0, 0, 1, 2, 4]]
+        samples = measure(rows, ["orig", "dup", "dup", "unused", "other"], history)
+        self.assertEqual(samples["visits"], 6)
+        self.assertEqual(samples["distinct_rgb"], 3)
+        self.assertEqual(samples["all_pairs"], dict(pairs=10, identical=4, fraction=0.4))
+        self.assertEqual(samples["augmented_pairs"]["fraction"], 1)
+        self.assertIsNone(measure(rows, ["a"], history[:1])["all_pairs"]["fraction"])
+        rows[-1]["split"] = "val"
+        with self.assertRaises(ValueError):
+            measure(rows, ["orig", "dup", "dup", "unused", "other"], history)
+
     def test_projection_fallback_only_on_augmented_misses(self):
         raw = torch.zeros(2, 1, 256, 256)
         raw[:, :, 0, 0] = 1

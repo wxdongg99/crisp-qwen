@@ -6,6 +6,8 @@
 
 [validation.py](validation.py) 用固定末轮权重复算各类 007–018 的完整 48 张缺陷图。它核对原 36 张留出图和 36 张独立正常图的预测，并在新的目录保存结果。两个口径不能混合聚合。
 
+[augmentation.py](augmentation.py) 读取四类独立训练的最终记录，按实际访问次数统计同一原图对应的像素重复率。先运行 `verify_lfp_training.py`，再执行 `PYTHONPATH=scripts "$QWEN_PYTHON" analysis/augmentation.py "$RUN/train"`。可传入多个训练目录。无需 GPU 或重新编码。
+
 ## 历史归档
 
 本目录保存 2026-12-16 从本地实验输出中找回的 52 个 Python 源文件。原始相对路径和文件字节保存在 [archive](archive)，校验清单见 [SHA256SUMS](SHA256SUMS)。这些脚本记录各实验当时的分析口径，包括中间尝试和失败对照。日常维护、训练、复算优先使用 [scripts](../scripts) 及[实验说明](../docs/ZJU_MAINTENANCE.md)。
