@@ -168,7 +168,7 @@ def winning_epoch(history, truth):
     return max(history, key=lambda row: row["validation_correct"])
 
 
-def final_results(folder, result, rows):
+def final_outputs(folder, result, rows):
     """Recompute both denominators from the final logits, even for legacy best_test runs."""
     tracked = result.get("selection", "final") == "best_test"
     filename = "final_logits" if tracked else "logits"
@@ -202,4 +202,9 @@ def final_results(folder, result, rows):
         comparison.update(
             selected_epoch=winner["epoch"], best_accuracy_48=best, best_minus_final=best - final
         )
+    return source, comparison, pred
+
+
+def final_results(folder, result, rows):
+    source, comparison, _ = final_outputs(folder, result, rows)
     return source, comparison

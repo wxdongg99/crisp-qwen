@@ -4,10 +4,8 @@ import argparse
 from itertools import combinations
 from pathlib import Path
 
-import numpy as np
-
 from summarize_zju_mixed import collect
-from zju_cls_data import final_results, test_groups
+from zju_cls_data import final_outputs, test_groups
 from zju_common import read, require, write_csv
 from zju_protocol import CLASSES, HOLDOUT
 
@@ -20,10 +18,7 @@ def decisions(root, method, seed):
     run = path / "runs" / method / str(seed)
     rec = read(run / "result.json")
     rows = read(path / "inputs/test_rows.json")
-    final, _ = final_results(run, rec, rows)
-    tracked = rec.get("selection") == "best_test"
-    file = "final_logits.npy" if tracked else "logits.npy"
-    pred = np.load(run / file, allow_pickle=False).argmax(1)
+    final, _, pred = final_outputs(run, rec, rows)
     groups = test_groups(rows)
 
     def by_image(group):

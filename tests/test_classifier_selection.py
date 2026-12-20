@@ -11,7 +11,7 @@ import torch
 from summarize_zju_mixed import report
 from train_zju_classifier import export_classifier
 from verify_zju_classifier import verify_winner
-from zju_cls_data import final_results, winning_epoch
+from zju_cls_data import final_outputs, final_results, winning_epoch
 from zju_cls_engine import BestEpoch
 from zju_common import atomic_json, read
 from zju_protocol import CLASSES, CONFIGS, HOLDOUT, REAL_IDS, VALIDATION, classification_plan
@@ -111,7 +111,9 @@ class ClassifierSelectionTests(unittest.TestCase):
         self.assertFalse(
             np.array_equal(np.load(self.dest / "logits.npy"), np.load(self.dest / "final_logits.npy"))
         )
-        metrics, diagnostic = final_results(self.dest, result, self.rows)
+        metrics, diagnostic, pred = final_outputs(self.dest, result, self.rows)
+        np.testing.assert_array_equal(pred, np.load(self.dest / "final_logits.npy").argmax(1))
+        self.assertEqual((metrics, diagnostic), final_results(self.dest, result, self.rows))
         self.assertEqual(metrics["primary"]["n"], HOLDOUT)
         self.assertEqual(metrics["primary"]["accuracy"], 0.0)
         self.assertEqual(diagnostic["best_accuracy_48"], 1.0)
