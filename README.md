@@ -1,7 +1,16 @@
-# Qwen-Image-2.1 ZJU experiments
+# Qwen-Image-2.1 defect generation and evaluation
 
-Clean, minimal workspace for using the official **Qwen-Image-2.1** image-editing
-pipeline on the ZJU fabric anomaly data.
+[Quick start / 快速上手](docs/QUICKSTART.md) · [Dataset profiles](configs/datasets) · [Checks](CONTRIBUTING.md)
+
+Configure the local paths in [configs/paths.env.example](configs/paths.env.example) and save them as `configs/paths.env`. Preview or launch an independent LoRA experiment from the repository root.
+
+```bash
+source configs/paths.env
+tools/experiment --run "$OUTPUT_ROOT/zju-independent-01" --gpus 0,1 --dry-run
+tools/experiment --run "$OUTPUT_ROOT/zju-independent-01" --gpus 0,1
+```
+
+ZJU keeps its fixed splits and shared background pool. For MVTec or converted VisA use `--dataset mvtec --category grid` or `--dataset visa --category candle`. Each defect gets an independent model, with AnomalyDiffusion exports and native CRISP evaluation. The [stage reference](docs/QUICKSTART.md) covers small trials, mask policies and recovery.
 
 Training and inference use the full local Texture-Fix VAE by default. Pass `--vae original` for stock ablations. See the [weight and cache rules](docs/MODEL.md) and [Q95 mixed-background protocol](docs/ZJU_Q95.md).
 

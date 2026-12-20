@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -eo pipefail
+cd "$(dirname "$0")/.."
+if [[ -f configs/paths.env ]]; then
+  source configs/paths.env
+fi
+exec "${QWEN_PYTHON:-python3}" -B scripts/experiment.py "$@"

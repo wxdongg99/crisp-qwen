@@ -1,6 +1,6 @@
 # ZJU 训练、渲染和统一评测
 
-先在仓库根目录复制 [路径模板](../configs/paths.env.example) 到 `configs/paths.env`，按机器填写两个 Python 环境、原始数据和输出位置。这个本地文件已被 Git 忽略。训练和采样使用固定版本的 Qwen 环境，分类和定位使用 CRISP 环境。
+[一键入口与分段命令](QUICKSTART.md)适用于新的独立 LoRA 实验。下文为底层命令，已有完整工作流回执时无需重复运行。先在仓库根目录复制 [路径模板](../configs/paths.env.example) 到 `configs/paths.env`，按机器填写两个 Python 环境、原始数据和输出位置。这个本地文件已被 Git 忽略。训练和采样使用固定版本的 Qwen 环境，分类和定位使用 CRISP 环境。
 
 新实验使用统一的 ZJU PNG 数据集，按目标布种独立训练 LoRA。先读[Img2Img 训练与数据流](ZJU_IMG2IMG_FLOW.md)，其中包含从原图配对到按类别切换权重的命令。[Q95 对照](ZJU_Q95.md)沿用历史清单和对应 VAE，复现时请另建目录。
 
@@ -22,11 +22,13 @@
 新入口要求完整编号。普通预览不能冒充完整训练集。默认独立 LoRA 完成全量生成后，沿用[训练指南](ZJU_IMG2IMG_FLOW.md)的 `RUN`。在同一目录准备评测所需的正常图，并将生成图导入命名数据集。若已有对应的 `probe` 目录，可跳过 `zju_probe_data.py`。
 
 ```bash
-PILOT_RUN="$RUN"
-"$QWEN_PYTHON" scripts/zju_probe_data.py --data "$RUN/data" --small "$ZJU_SMALL" \
-  --raw "$ZJU_RAW" --dest "$RUN/probe"
-"$CRISP_PYTHON" scripts/zju_sets.py --data "$RUN/bank" \
-  --render "$RUN/render" --setting cfg-3 --dest "$OUTPUT_ROOT/sets/pattern-lora"
+PILOT_RUN="$RUN/pilot"
+"$QWEN_PYTHON" scripts/check_zju_cohort.py --native "$ZJU_NATIVE" --small "$ZJU_SMALL" \
+  --data "$RUN/data" --output "$RUN/checks/bank.json"
+"$QWEN_PYTHON" scripts/zju_probe_data.py --data "$RUN/pilot/data" --small "$ZJU_SMALL" \
+  --raw "$ZJU_RAW" --dest "$RUN/pilot/probe"
+"$CRISP_PYTHON" scripts/zju_sets.py --data "$RUN/data" \
+  --render "$RUN"/render/gpu* --setting cfg-3 --dest "$RUN/sets/qwen_lora"
 ```
 
 下面是 **tail 对照**，假设已按[布种模型说明](ZJU_PATTERNS.md)导出四组参数，并已准备[混合正常底图](ZJU_MASK500.md)。只有生成全量数据时才执行第一条渲染命令。若已经有完整输出，可直接执行导入。分片运行可在 `--render` 后列出全部分片目录。
@@ -34,11 +36,11 @@ PILOT_RUN="$RUN"
 ```bash
 source configs/paths.env
 CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py \
-  --pattern-root "$PATTERN_RUN/inference" --data "$MIXED_RUN/data" --bank "$PATTERN_RUN/bank.npz" \
+  --pattern-root "$PATTERN_RUN/inference" --data "$RUN/data" --bank "$PATTERN_RUN/bank.npz" \
   --dest "$PATTERN_RUN/full" --cfg 3/1 --full
 
-"$CRISP_PYTHON" scripts/zju_sets.py --data "$MIXED_RUN/data" \
-  --render "$PATTERN_RUN/full" --setting cfg-3-1 --dest "$OUTPUT_ROOT/sets/routed-tail"
+"$CRISP_PYTHON" scripts/zju_sets.py --data "$RUN/data" \
+  --render "$PATTERN_RUN/full" --setting cfg-3-1 --dest "$RUN/sets/routed-tail"
 ```
 
 对 LoRA、文本反推及全局 CFG 使用同一导入命令，设置名为实际文件夹名，例如 `cfg-3`。已经组装过的 CFG 3/4/5 数据可以继续用原 [full-bank 协议](ZJU_CFG345.md)。协议中的 `reference` 指定历史参考、训练条件和字节比对要求。移除该字段可建立没有指定参考的新实验。对于旧协议，[冻结的渲染参数](../configs/legacy_render.json) 保留原比对标准。
@@ -49,8 +51,8 @@ LDM 输入目录需含 `fabric/<布种>/{image,mask,ori}/<编号>.jpg` 或 PNG�
 source configs/paths.env
 "$CRISP_PYTHON" scripts/audit_zju_backgrounds.py --small "$CRISP_RUN/data" --raw "$ZJU_RAW" \
   --generated "$LDM_DATASET" --output "$OUTPUT_ROOT/ldm-ori.csv"
-"$CRISP_PYTHON" scripts/zju_sets.py --data "$MIXED_RUN/data" --ldm "$LDM_DATASET" \
-  --ori-index "$OUTPUT_ROOT/ldm-ori.csv" --dest "$OUTPUT_ROOT/sets/ldm-normal"
+"$CRISP_PYTHON" scripts/zju_sets.py --data "$RUN/data" --ldm "$LDM_DATASET" \
+  --ori-index "$OUTPUT_ROOT/ldm-ori.csv" --dest "$RUN/sets/ldm-normal"
 ```
 
 每个独立目录都有 `manifest.json`、`verified.json` 和 `fabric/`。清单保存逐图编号、类别、种子、像素和文件哈希。核验文件负责版本、来源、采样档位及原始清单哈希。导入在临时目录完成，全部校验通过后才发布。命名数据集与旧多档目录共用 GeneratedSet 读入口，评测不再检查生成器优化器和权重步数。
@@ -61,24 +63,29 @@ source configs/paths.env
 
 新配对使用 Lanczos 缩放独立正常图，与标准 PNG 一致。对照旧数据时，在 `zju_pairs.py` 上显式加 `--normal-resample bicubic`。后续准备 `probe` 自动沿用配对清单的设置。没有缩放字段的历史清单按双三次处理。
 
-对同一套混合底图跑多个方法，第一组保留底图对照，其余方法在分类准备命令加 `--no-base`。`--match-classifier` 从同一套生成数据已经冻结的分类输入读取种子及留出图、正常图哈希。这样两个任务共享种子，无需先导 LoRA 结果。定位仍记录完整初始化哈希，跨方法汇总会核对。复现旧定位协议时省略该参数，仍需原先导实验的初始化记录。
+对同一套混合底图跑多个方法，第一组保留底图对照，其余方法在分类准备命令用 `--no-base` 替换 `--include-base`，并省略对应的 `--control`。`--match-classifier` 从同一套生成数据已经冻结的分类输入读取种子及留出图、正常图哈希。这样两个任务共享种子，无需先导 LoRA 结果。定位仍记录完整初始化哈希，跨方法汇总会核对。复现旧定位协议时省略该参数，仍需原先导实验的初始化记录。
 
-下例以独立 LoRA 为例，使用上文设置的 `PILOT_RUN="$RUN"`。比较其它数据集时，把 `DATASET` 改为相应的目录，并指定对应的 `PILOT_RUN`，输出路径要保持独立。也可分别传入 `--protocol` 指定分类或定位模板。修改掩膜总量时，预处理、投影、渲染和导入使用同一份自定义协议。
+下例以独立 LoRA 为例，使用上文设置的 `PILOT_RUN="$RUN/pilot"`。比较其它数据集时，把 `DATASET` 改为相应的目录，并指定对应的 `PILOT_RUN`，输出路径要保持独立。也可分别传入 `--protocol` 指定分类或定位模板。修改掩膜总量时，预处理、投影、渲染和导入使用同一份自定义协议。
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0
-DATASET="$OUTPUT_ROOT/sets/pattern-lora"
-EVALUATION="$OUTPUT_ROOT/eval/$(basename "$DATASET")"
+PILOT_RUN="$RUN/pilot"
+DATASET="$RUN/sets/qwen_lora"
+EVALUATION="$RUN/eval/$(basename "$DATASET")"
 
-"$CRISP_PYTHON" scripts/zju_classification.py --set "$DATASET" --pilot "$PILOT_RUN" --out "$EVALUATION/classification"
-"$CRISP_PYTHON" scripts/train_zju_classifier.py --root "$EVALUATION/classification" --worker 0
-"$CRISP_PYTHON" scripts/verify_zju_classifier.py --root "$EVALUATION/classification" --pilot "$PILOT_RUN" --also-cpu
+"$CRISP_PYTHON" scripts/zju_classification.py --set "$DATASET" --pilot "$PILOT_RUN" --out "$EVALUATION/cls" --include-base
+"$QWEN_PYTHON" scripts/check_zju_cohort.py --native "$ZJU_NATIVE" --small "$ZJU_SMALL" \
+  --data "$RUN/data" --set "$DATASET" --control "$EVALUATION/cls/inputs/base.npy" \
+  --output "$RUN/checks/$(basename "$DATASET").json"
+"$CRISP_PYTHON" scripts/train_zju_classifier.py --root "$EVALUATION/cls" --worker 0
+"$CRISP_PYTHON" scripts/verify_zju_classifier.py --root "$EVALUATION/cls" --pilot "$PILOT_RUN" --also-cpu
 
 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/zju_full_detector.py \
-  --set "$DATASET" --root "$EVALUATION/detector" --pilot "$PILOT_RUN" --worker 0 \
-  --match-classifier "$EVALUATION/classification"
+  --set "$DATASET" --root "$EVALUATION/loc" --pilot "$PILOT_RUN" --worker 0 \
+  --match-classifier "$EVALUATION/cls"
 PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/verify_zju_full.py localization \
-  --root "$EVALUATION/detector" --pilot "$PILOT_RUN" --replay
+  --root "$EVALUATION/loc" --pilot "$PILOT_RUN" --replay
+"$QWEN_PYTHON" scripts/summarize_zju_mixed.py --root "$RUN" --methods "$(basename "$DATASET")"
 ```
 
 在同一实验根目录下按[配对协议](ZJU_Q95.md)保存检查文件、各方法的 `eval/<方法>/cls` 和 `eval/<方法>/loc` 后，可以用 `summarize_zju_mixed.py --out 新目录` 重新生成汇总，保留历史文件。上面的单组示例直接查看各自的 `summary.csv` 与 `localization_summary.csv` 即可。
@@ -96,4 +103,4 @@ PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/verify_zju_full.py localization
 
 ### 按种子分配到不同机器
 
-`train_zju_classifier.py` 和 `zju_full_detector.py` 可把原命令的 `--worker 0` 换成 `--seed 42`。这会执行冻结协议中属于种子 42 的所有方法。未登记的种子和已被占用的任务会报错。两个工作进程共享同一套任务锁时继续使用 `--worker 0` 与 `--worker 1`，闲置时可以领取另一半的任务。跨主机复制同一份输入、测试样本和协议，收齐每个种子的结果后再核验。分类器通过命令行入口在单独的 CUDA 流中捕获训练图。
+`train_zju_classifier.py` 和 `zju_full_detector.py` 可把原命令的 `--worker 0` 换成 `--seed 42`。这会执行冻结协议中属于种子 42 的所有方法。未登记的种子和已被占用的任务会报错。多个定位进程可以同时传入相同的 `--set` 和 `--match-classifier`。绑定协议时等待锁，随后核对已绑定的输入。两个工作进程共享同一套任务锁时继续使用 `--worker 0` 与 `--worker 1`，闲置时可以领取另一半的任务。跨主机复制同一份输入、测试样本和协议，收齐每个种子的结果后再核验。分类器通过命令行入口在单独的 CUDA 流中捕获训练图。

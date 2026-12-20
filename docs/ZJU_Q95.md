@@ -1,5 +1,7 @@
 # ZJU 正常底图和三组对照
 
+本页使用历史实验根目录 `MIXED_RUN`，对应[快速上手](QUICKSTART.md)中的 `RUN`。真实对、正常测试图、生成条件、命名导出、下游评测依次放在 `pilot/data`、`pilot/probe`、`data`、`sets/<方法>` 和 `eval/<方法>/{cls,loc}`。复算历史结果时直接读取其原清单。
+
 后续补充了[独立 LoRA 2k 四组对照结果](ZJU_PATTERN_LORA.md)，下方保留最初三组的实验记录。
 
 [三组结果及 36 和 48 张口径对照](ZJU_Q95_RESULTS.md)
@@ -89,7 +91,7 @@ done
 
 下游采用种子 0、7、42。每种方法仅生成一套图像。定位训练 20 轮，在 36 张真实缺陷图加 36 张独立正常图上报告布种平均 AP、小缺陷 AP 和 PRO，另列原有总体像素 AP。分类训练 40 轮，主指标是 36 张真实缺陷图上的 Top-1。两者固定末轮，按种子给出算术均值和样本标准差。分类是四布种分类，仅用生成图训练，另训练一次共享的未编辑底图对照，每个种子一份。定位同一批次包含对应的标准正常负样本。分类与定位均验证权重回放，跨方法核对初始化、顺序和测试数据。
 
-完整结果按 `eval/<方法>/loc` 和 `eval/<方法>/cls` 存放。所有回放通过后执行 `"$QWEN_PYTHON" scripts/summarize_zju_mixed.py --root "$MIXED_RUN"` 生成 REPORT.md、paired_seeds.csv、paired_summary.json。未经核验的部分进度不计作实验结果。
+完整结果按 `eval/<方法>/loc` 和 `eval/<方法>/cls` 存放。所有回放通过后执行 `"$QWEN_PYTHON" scripts/summarize_zju_mixed.py --root "$MIXED_RUN"` 生成 REPORT.md、paired_seeds.csv、paired_summary.json。默认枚举 `eval/` 下所有非隐藏方法，未完成核验会中止。只汇总旧三组时加 `--methods ldm lora patterns`。
 
 ## 查看原图和伪影
 

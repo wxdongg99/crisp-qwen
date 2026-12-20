@@ -1,5 +1,6 @@
 """Check actual CLI parsers in-process, with offline settings and no model weights."""
 
+import argparse
 import importlib
 import importlib.util
 import io
@@ -60,6 +61,36 @@ class EntryPoints(unittest.TestCase):
                 importlib.import_module(name)
                 if "__main__" in path.read_text(encoding="utf-8"):
                     self.help(path)
+
+    @unittest.skipIf(sys.version_info < (3, 11), "Parse the full plan in the Qwen environment")
+    def test_experiment_uses_actual_zju_flags(self):
+        """Stop at the real parser boundary, before loading any data or weights."""
+        from experiment import main
+        from experiment_runner import Runner
+
+        jobs = []
+        with patch.object(Runner, "group", side_effect=lambda stage, group: jobs.extend(group)):
+            with patch.object(
+                sys, "argv", ["experiment", "--run", "unused", "--dry-run", "--gpus", "0,1"]
+            ):
+                main()
+        parse = argparse.ArgumentParser.parse_args
+
+        class Parsed(Exception):
+            pass
+
+        def validate(parser, *args, **kwargs):
+            parse(parser, *args, **kwargs)
+            raise Parsed
+
+        self.assertIn("report", [job.key for job in jobs])
+        for job in jobs:
+            command, _, _ = job.command("0")
+            with self.subTest(job=job.key), patch.object(sys, "argv", command[2:]):
+                with patch.object(argparse.ArgumentParser, "parse_args", validate), self.assertRaises(
+                    Parsed
+                ):
+                    runpy.run_path(command[2], run_name="__main__")
 
     def test_vae_commands(self):
         self.help(ROOT / "analysis" / "mixed.py")

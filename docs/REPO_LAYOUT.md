@@ -21,6 +21,8 @@ models/                  ignored local weights and symlinks
 
 ## Where to make changes
 
+- [One-command runs](../tools/experiment) use [stage definitions](../scripts/experiment.py) and a [local process runner](../scripts/experiment_runner.py). Change the [profiles](../configs/datasets), [input and export adapter](../scripts/anomaly_data.py) or [native CRISP evaluation](../scripts/crisp_evaluation.py) for a new dataset. See the [directory convention](QUICKSTART.md).
+
 - [Pairs](../scripts/zju_pairs.py) exports the support pairs to Parquet. [Mask banks](../scripts/zju_maskbank.py) bind base images and synthetic masks. The [Q95 protocol](ZJU_Q95.md) defines the common negatives.
 - [Training](../scripts/train_zju_lfp.py) owns the shared update and validation loop. [Adapters](../scripts/zju_adapters.py) attach, load, export and check weights. The upstream trainer wrapper and token experiment have distinct objectives and keep their own entry points.
 - [Bank generation](../scripts/zju_cfg.py) and [pilot generation](../scripts/qwen_pilot.py) use the same [renderer](../scripts/zju_render.py). [Run records](../scripts/zju_run.py) preserve sample identities and resume checks.

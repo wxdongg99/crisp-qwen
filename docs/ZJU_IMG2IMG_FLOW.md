@@ -15,7 +15,7 @@
     │                                                      └─ 加噪得到 zσ
     ├─ 增强后再遮挡的引导图 ── 同一 VAE 编码 ─────────────── c（条件图）
     │                  └─ 配上含 pattern18 的指令 ── 冻结的 Qwen3-VL ── 图文特征
-    └─ 增强后的二值掩膜 ── CRISP 的 LFP/TBF 投影 ── m（16 × 16 覆盖率）
+    └─ 增强后的二值掩膜 ── 面积池化或 LFP/TBF 投影 ── m（16 × 16 覆盖率）
 
        c、zσ、图文特征、时间步 ── DiT + pattern18 LoRA ── 目标图速度预测
                                                    └─ 与 ε − x 比较，更新本类 LoRA
@@ -144,7 +144,9 @@ loss = sq.mean()  # 默认 global，batch 1
 |---|---|---|
 | 像素 GT 或生成掩膜 | 确定图中要改的区域 | 构造不透明洋红引导图 |
 | `img_mask` 与 `is_target` | 标出序列中的图像槽和目标位置 | 决定 token 排列、注意力和时间调制，不标识瑕疵 |
-| LFP 覆盖率 `mask` | 给每个目标位置提供前景权重 | 全图损失下只计算前景、背景诊断值 |
+| 掩膜覆盖率 `mask` | 给每个目标位置提供前景权重 | 全图损失下只计算前景、背景诊断值 |
+
+[分阶段入口](QUICKSTART.md)默认用原始增强掩膜的面积池化作为诊断。该配置只支持全图 LoRA。用 `--projection lfp` 选择原始投影时，下面的流程保持不变。
 
 [LFP 预处理](../scripts/zju_lfp.py)调用 CRISP 的冻结第一阶段 VAE 与 TBF，产生 32 × 32 二值支持区。原掩膜面积超过 20% 时使用双线性回退，再将 2 × 2 邻域平均成 16 × 16 覆盖率。这里的 CRISP VAE 只负责掩膜投影，图像潜变量由 Qwen 的 VAE 生成。
 
@@ -241,29 +243,22 @@ CUDA_VISIBLE_DEVICES=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 "$QWEN_PYTHON" analysis/t
 
 [四类顺序训练的实测](ZJU_SEQUENTIAL_LORA.md)包含逐类显存、首个快照前中断恢复和每类 120 步的权重对照。
 
-从仓库根目录执行。先按[环境说明](TRAINING_ENV.md)配置两个 Python 环境和[路径文件](../configs/paths.env.example)。下例使用全新的输出目录，`ZJU_SMALL` 指向统一的 256 PNG 数据集。CRISP 配置和断点只用于 LFP，按机器设置为配套的可信文件。
+推荐从[快速上手](QUICKSTART.md)启动。下面展示同一目录结构下的底层命令，供逐步调试。采用面积池化时不加载 CRISP 检查点。
 
 ```bash
 set -e
 source configs/paths.env
 RUN="$OUTPUT_ROOT/zju-png-independent-lora"
-mkdir -p "$RUN/train"
-"$QWEN_PYTHON" scripts/zju_pairs.py --small "$ZJU_SMALL" --raw "$ZJU_RAW" --dest "$RUN/data"
-
-(
-  cd "$CRISP_RUN"
-  CUDA_VISIBLE_DEVICES=0 PYTHONPATH="$CRISP_REPO:$CRISP_RUN:$TAMING_REPO" \
-    "$CRISP_PYTHON" "$QWEN_REPO/scripts/zju_lfp.py" \
-    --augmentation crisp-v2 --steps-per-pattern 2000 --seed 23 \
-    --data "$RUN/data" --out "$RUN/train/inputs" \
-    --config "$CRISP_RUN/continuation_b359e11/normal-project.yaml" \
-    --checkpoint "$CRISP_RUN/snapshots/stageA_normal_20k/last.ckpt"
-)
+mkdir -p "$RUN/train" "$RUN/pilot"
+"$QWEN_PYTHON" scripts/zju_pairs.py --small "$ZJU_SMALL" --raw "$ZJU_RAW" --dest "$RUN/pilot/data"
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_lfp.py \
+  --projection area --augmentation crisp-v2 --steps-per-pattern 2000 --seed 23 \
+  --data "$RUN/pilot/data" --out "$RUN/train/inputs"
 CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/cache_zju_lfp.py \
   --inputs "$RUN/train/inputs" --output "$RUN/train/features.safetensors"
 CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/train_zju_lfp.py --root "$RUN/train"
 CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py \
-  --root "$RUN/train" --pilot "$RUN"
+  --root "$RUN/train" --pilot "$RUN/pilot"
 ```
 
 [训练入口](../scripts/train_zju_lfp.py)使用[训练计划](../configs/zju_lfp_8k.json)中的总预算。省略 `--name` 和 `--pattern` 时依次训练四类 LoRA，当前默认每类 2,000 步。显式 `--steps N` 指每个模型的步数。四类都跑 `--steps 8000` 会执行 32,000 次更新，须提前用 `--steps-per-pattern 8000` 准备增强。
@@ -277,10 +272,10 @@ CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py \
 
 ```bash
 "$QWEN_PYTHON" scripts/zju_maskbank.py --masks "$ZJU_MASKS" --small "$ZJU_SMALL" \
-  --raw "$ZJU_RAW" --out "$RUN/bank" --base-mode mixed
+  --raw "$ZJU_RAW" --out "$RUN/data" --base-mode mixed
 CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py \
-  --pattern-root "$RUN/train" --pattern-step 2000 --data "$RUN/bank" \
-  --dest "$RUN/render" --full --scales 3 --steps 40 --batch 4
+  --pattern-root "$RUN/train" --pattern-step 2000 --data "$RUN/data" \
+  --dest "$RUN/render/gpu0" --full --scales 3 --steps 40 --batch 4
 ```
 
 例如底图来自 pattern16，生成目标是 pattern18，[权重路由](../scripts/zju_routes.py)和[批量渲染](../scripts/zju_render.py)仍使用 pattern18 的 LoRA 和提示词。选择依据为 `label`，`base_pattern` 只标记底图来源。分区 CFG 是可选的另一种推理方式，见 [zju_regional.py](../scripts/zju_regional.py)。下游分类和定位另用[统一评测流程](ZJU_PIPELINE.md)。
