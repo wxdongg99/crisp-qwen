@@ -16,7 +16,9 @@
 
 [lora_budget.py](lora_budget.py) 对比[共享 8k 和独立 4 × 2k](../docs/ZJU_EQUAL_BUDGET.md)。按种子和真实图编号计算正误转换、分类和定位差值、填平后保持原判的次数和正常图对照。
 
-[joint_tokens.py](joint_tokens.py) 逐步核对共享 LoRA 与联合文本反推的输入和调度，输出验证与训练曲线。[token_validation.py](token_validation.py) 固定同一份 LoRA 比较正确、原始和错配的布种 token。运行方式见[训练指南](../docs/ZJU_IMG2IMG_FLOW.md)。
+[joint_tokens.py](joint_tokens.py) 逐步核对共享 LoRA 与联合文本反推或共享加小分支的输入和调度，输出验证与训练曲线。[token_validation.py](token_validation.py) 固定同一份 LoRA 比较正确、原始和错配的布种 token。运行方式见[训练指南](../docs/ZJU_IMG2IMG_FLOW.md)。
+
+[private_validation.py](private_validation.py) 用全部常驻的 PEFT 权重复算目标小分支、关闭小分支和循环错配三种条件。[private_edits.py](private_edits.py) 对现有的完整生成批次做相同条件的成图检查。用 Qwen 环境运行 `render`，用含 SciPy 和 scikit-learn 的 CRISP 环境运行 `measure`。
 
 ## 历史归档
 

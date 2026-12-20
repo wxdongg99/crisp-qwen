@@ -135,7 +135,7 @@ def chart_data(start, extension=None):
 def panel(rows, *, comparison="probability"):
     payload = json.dumps(rows, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")
     template = Path(__file__).with_name("loss_panel.html").read_text()
-    require(comparison in ("probability", "method"), "Unsupported comparison")
+    require(comparison in ("probability", "method", "routed"), "Unsupported comparison")
     return (
         template.replace("__LOSS_DATA__", payload)
         .replace("__WINDOW__", str(WINDOW))

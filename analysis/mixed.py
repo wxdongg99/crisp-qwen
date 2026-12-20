@@ -14,8 +14,9 @@ FIELDS = ("inside", "outside", "far", "edit_ap", "pink_fraction")
 NAMES = {"ldm": "LDM Normal 20k", "lora": "共享 LoRA 2k", "patterns": "独立 tail 2k"}
 
 
-def methods(extra):
-    names = dict(NAMES)
+def methods(extra, only_extra=False):
+    require(not only_extra or extra, "Specify --extra for the selected gallery")
+    names = {} if only_extra else dict(NAMES)
     for spec in extra:
         key, _, label = spec.partition("=")
         require(
@@ -26,7 +27,7 @@ def methods(extra):
     return names
 
 
-def publish(root, extra=()):
+def publish(root, extra=(), only_extra=False):
     rows = read(root / "data/manifest.json")
     source = read(root / "checks/bank.json")
     require(source["manifest_sha"] == digest(root / "data/manifest.json"), "Changed input manifest")
@@ -57,7 +58,7 @@ def publish(root, extra=()):
         )
     summary = {}
     stats = []
-    for name, title in methods(extra).items():
+    for name, title in methods(extra, only_extra).items():
         folder = root / "sets" / name
         data = GeneratedSet(folder)
         proof = read(root / f"checks/{name}.json")
@@ -87,7 +88,11 @@ def publish(root, extra=()):
         summary,
         title="ZJU · Q95 混合底图",
         hint="筛选项会标出洋红、任一像素 alpha < 128 或远景平均变化超过 10 的样本。浏览器显示透明度，评测读取 RGB。",
-        notes="表内均值始终覆盖全量。LDM 使用 200 步，Qwen 使用 40 步。各组使用相同底图和掩膜，LDM 与 Qwen 的随机流不同。",
+        notes=(
+            "表内均值覆盖全部样本。各组使用相同底图和掩膜。"
+            if only_extra
+            else "表内均值始终覆盖全量。LDM 使用 200 步，Qwen 使用 40 步。各组使用相同底图和掩膜，LDM 与 Qwen 的随机流不同。"
+        ),
         metrics="edits/all.csv",
     )
     print(f"Verified {len(cases)} groups and {len(stats)} outputs")
@@ -103,4 +108,5 @@ if __name__ == "__main__":
         metavar="SET=LABEL",
         help="Add a verified cohort from the same Q95 bank",
     )
+    p.add_argument("--only-extra", action="store_true", help="Show exactly the ordered --extra sets")
     publish(**vars(p.parse_args()))

@@ -49,6 +49,7 @@ class FlowInputs:
 
     rows = None
     prompt_encoder = None
+    select_row = None
 
     def __init__(self, path, bank):
         self.bank = bank
@@ -63,6 +64,8 @@ class FlowInputs:
         self.generator = torch.Generator(device="cuda")
 
     def __call__(self, i, t, seed, *, buffers=None):
+        if self.select_row is not None:
+            self.select_row(i)
         if self.rows is not None:
             i = self.rows[i]
         # Training uses the graph's existing storage. Validation keeps independent inputs.

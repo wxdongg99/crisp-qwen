@@ -63,13 +63,13 @@ box-sizing:border-box;scroll-margin-top:12px;color:var(--ink);margin:15px 0 23px
 <script data-loss-widget>
 (()=>{
 const rows=__LOSS_DATA__, box=document.getElementById("zju-loss"), get=s=>box.querySelector("#zl-"+s),
-  plot=get("plot"), scope=get("scope"), metric=get("metric"), range=get("start"), key="__SERIES__", joint=key==="method",
-  pc=joint?["shared","joint"]:[80,100], names=joint?["共享 LoRA","加布种 token"]:["80%","100%"],
+  plot=get("plot"), scope=get("scope"), metric=get("metric"), range=get("start"), variant="__SERIES__", routed=variant==="routed", joint=variant!=="probability", key=joint?"method":"probability",
+  pc=joint?["shared","joint"]:[80,100], names=joint?["共享 LoRA",routed?"加小 LoRA":"加布种 token"]:["80%","100%"],
   colors=["#007564","#ba5018"], fmt=x=>x.toFixed(6), signed=x=>(x>0?"+":"")+fmt(x),
   label=s=>s&&s%1000===0?(s/1000)+"k":s.toString(), last=Math.max(...rows.map(r=>r.step));
-get("title").textContent=joint?"共享 LoRA · 布种 token 对照":"新版增强 · 独立 LoRA 损失曲线";
+get("title").textContent=routed?"共享 LoRA · 布种小 LoRA 对照":joint?"共享 LoRA · 布种 token 对照":"新版增强 · 独立 LoRA 损失曲线";
 get("axis-name").textContent=joint?"共享模型":"每个布种";
-get("method").textContent=joint?"四类共享 LoRA。训练均值按实际样本次数计算，切换布种时仅统计该布种在每段内的更新。":"每个布种单独训练一个模型。";
+get("method").textContent=routed?"两组按相同混合序列训练。橙线每步同时更新共享 LoRA 和目标布种的小 LoRA。":joint?"四类共享 LoRA。训练均值按实际样本次数计算，切换布种时仅统计该布种在每段内的更新。":"每个布种单独训练一个模型。";
 get("left").textContent=get("a").textContent=names[0];
 get("right").textContent=get("b").textContent=names[1];
 let kind="validation", moving=null;

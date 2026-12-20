@@ -89,12 +89,21 @@ def training_jobs(args):
                 raise ValueError("Uneven default LoRA budget: specify --steps per pattern")
     if any(c.get("tune", "lora") != tune or c["steps"] != steps for c in saved):
         raise ValueError("Requested adapter or step budget conflicts with saved runs")
+    private_rank = getattr(args, "private_rank", None)
+    if private_rank is None:
+        private_rank = prior.get("private_rank")
+    if private_rank is not None:
+        require(hasattr(ADAPTERS[tune], "private_rank"), "--private-rank requires --tune lora_routed")
+        require(
+            all(c.get("private_rank") == private_rank for c in saved), "Private rank changed on resume"
+        )
     probability = args.augment_probability
     if probability is None:
         probability = prior.get("augment_probability")
     if any(c.get("augment_probability") != probability for c in saved):
         raise ValueError("Changed augmentation probability on resume")
     for job in jobs:
+        job.private_rank = private_rank
         job.augment_probability = probability
         job.tune, job.steps = tune, steps
     return jobs
@@ -311,6 +320,7 @@ def train(a, out, adapter, *, capture_stream=None):
     for j in range(start, end):
         k = j + 1
         values = flow(train_batch(j))
+        adapter.after_backward()
         if j == start and first_check:
             first_check()
         grad = torch.nn.utils.clip_grad_norm_(trainable, 1.0, foreach=True)
@@ -362,7 +372,7 @@ def parse_args(argv=None):
     p.add_argument(
         "--tune",
         choices=ADAPTERS,
-        help="Defaults to LoRA for new runs. Use tail for the two-block ablation.",
+        help="Defaults to LoRA. Use --name for shared training with lora_routed or lora_tokens.",
     )
     p.add_argument(
         "--no-spatial", action="store_true", help="Omit the target mask projection in the tail ablation"
@@ -372,6 +382,9 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--projection-lr", type=float, help="Optional separate LR for the zero-initialized projection"
+    )
+    p.add_argument(
+        "--private-rank", type=int, help="Rank of each fabric branch for lora_routed (default 2)"
     )
     p.add_argument("--lr", type=float, help="Defaults to 5e-6 for tail and 1e-4 for LoRA")
     p.add_argument("--seed", type=int, default=23)

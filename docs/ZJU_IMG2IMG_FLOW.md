@@ -150,6 +150,39 @@ loss = sq.mean()  # 默认 global，batch 1
 
 默认 `--objective global` 对所有目标位置和通道取平均。可选 `--objective lfp` 分别用 $m$ 和 $1-m$ 对各位置误差加权，各自除以权重和，再按 1:1 合并。某区域权重和为零时该项回退为全图均值。两种目标的速度标签与切片相同。
 
+## 共享 LoRA 与布种专用的小 LoRA
+
+`--name routed --tune lora_routed` 训练一份共享权重和四份专用权重。默认共享 rank 8，每个布种 rank 2。用 `--private-rank N` 选择一个大于零且低于共享 rank 的整数。每个分支的 alpha 取自身 rank，dropout 为零。
+
+每个 DiT 注意力的 Q、K、V 和输出投影同时计算两项增量。若当前训练样本的目标布种为 $c$，则
+
+$$
+y = W_0 x + B_s A_s x + B_c A_c x.
+$$
+
+- 共享权重的初始化和普通共享 LoRA 一致。所有小分支由同一组随机 A 和全零 B 分别复制，各自持有独立参数和优化器状态。每次 AdamW 更新共享权重及当前布种的小分支。其他布种梯度为 `None`，不会推进动量、衰减权重或增加更新计数。
+- [训练实现](../scripts/zju_private.py)在图捕获期间只放置一个活动小分支。每步将目标布种的参数复制到这个固定位置，反向后将梯度交还该布种的参数，再做联合梯度裁剪。连续两步来自同一布种也重新读取更新后的权重。每个样本的参数更新次序与验证用标签都来自固定清单。
+- [推理入口](../scripts/zju_cfg.py)按目标布种分批，激活共享权重和目标布种的权重。即使使用另一布种的正常底图，也由生成任务的目标布种决定分支。提示词、CFG、冻结的完整 VAE 和图文编码器均沿用共享模型设置。
+- 快照顶层是共享 LoRA。`pattern16` 至 `pattern19` 子目录各含一份标准 PEFT 格式的小 LoRA，五个文件均名为 `pytorch_lora_weights.safetensors`。部署时保留父级 `config.json`、本步 `validation.json` 和完整五份导出。传入单个 `--checkpoint` 即可，`--pattern-root` 用于完全独立训练的四份模型。恢复训练还需要原始的 `state.pt`、历史记录和输入缓存。
+
+在仓库根目录配置两个环境，以及 `BANK`、`OUT`、`EDIT_DATA`。其中 BANK 为已核对的完整输入与特征目录，OUT 是全新的输出目录，EDIT_DATA 是配对生成库。下面使用与共享模型相同的 8,000 次总更新。
+
+```bash
+source configs/paths.env
+mkdir -p "$OUT/train"
+ln -s "$(realpath "$BANK/inputs")" "$(realpath "$BANK/features.safetensors")" "$OUT/train/"
+CUDA_VISIBLE_DEVICES=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+  "$QWEN_PYTHON" scripts/train_zju_lfp.py --root "$OUT/train" --name routed \
+  --tune lora_routed --private-rank 2 --steps 8000 --lr 1e-4 --optimizer adamw \
+  --objective global --seed 23 --vae texture-fix
+CUDA_VISIBLE_DEVICES="" "$QWEN_PYTHON" scripts/verify_lfp_training.py \
+  --root "$OUT/train" --pilot "$PILOT_RUN" --runs routed --through 8000
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py --checkpoint "$OUT/train/routed/step-08000" \
+  --data "$EDIT_DATA" --dest "$OUT/render" --full --scales 3 --steps 40 --batch 4 --vae texture-fix
+```
+
+恢复时复用原命令并追加 `--resume`。可通过 [private_validation.py](../analysis/private_validation.py) 让五份权重同时驻留，用标准 PEFT 切换逐项重算验证结果，再关闭专用分支或循环错配布种。该对照中的共享权重来自同一份联合训练快照，与普通共享 8k 的单独训练权重不同。
+
 ## 共享 LoRA 加每布种一个可训练 token
 
 [Q95 联合训练结果](ZJU_SHARED_TOKEN.md)给出 2,000 张生成图的三种子评测、验证轨迹以及换回原词和换错布种向量的对照。
