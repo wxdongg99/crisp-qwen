@@ -71,9 +71,9 @@ def resolve_source(a):
     return INFERENCE[config.get("tune", "lora")].checkpoint(folder, config)
 
 
-def bank_batches(rows, batch, routes, steps, settings, regional):
+def bank_batches(rows, batch, routes, steps, settings, regional, *, unit=None):
     routed = bool(routes and None not in routes)
-    for target, chunk in pattern_batches(rows, batch, routed):
+    for target, chunk in pattern_batches(rows, batch, routed, unit=unit):
         plans = []
         for setting, value in settings.items():
             records = []
@@ -95,6 +95,14 @@ def run(a):
     config, routes, source = resolve_source(a)
     kind = config.get("tune", "lora")
     model = config.get("model", a.model)
+    unit_path = a.data / "unit.json"
+    unit = config.get("unit")
+    if unit is not None or unit_path.exists():
+        require(
+            unit is not None and unit_path.is_file() and read(unit_path) == unit,
+            "Wrong dataset, category or defect weights",
+        )
+        source.update(unit_sha=digest(unit_path))
     prior = read(a.dest / "launch.json") if a.resume and (a.dest / "launch.json").is_file() else None
     regional = INFERENCE[kind].needs_coverage(config) or a.cfg is not None
     if prior and a.bank and not a.scales:
@@ -166,7 +174,7 @@ def run(a):
         maps=maps,
         negative=negative,
     )
-    render(spec, info, bank_batches(rows, a.batch, routes, a.steps, settings, regional))
+    render(spec, info, bank_batches(rows, a.batch, routes, a.steps, settings, regional, unit=unit))
 
 
 def main():

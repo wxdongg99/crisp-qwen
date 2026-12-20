@@ -1,0 +1,13 @@
+{
+  "name": "visa",
+  "layout": "anomalydiffusion",
+  "root_env": "VISA_ROOT",
+  "masks_env": "VISA_MASKS",
+  "labels": "discover",
+  "mask_suffix": "",
+  "splits": {"train_divisor": 3, "validation_limit": 3},
+  "size": 256,
+  "resize": "stretch",
+  "background": "category",
+  "prompt": "Edit this inspection photo of {category}. Replace the magenta mark with a realistic {label} defect following its shape. Remove all magenta and preserve everything outside the marked region."
+}

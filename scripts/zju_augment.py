@@ -71,13 +71,13 @@ def crisp_view(rgb, mask, view, seed, attempt=0):
     return pixels, region, dict(view=view, flip=axes, angle=angle, crop=list(crop), attempt=attempt)
 
 
-def crisp_plan(order, cycle, seed, probability=DEFAULT_PROBABILITY):
+def crisp_plan(order, cycle, seed, probability=DEFAULT_PROBABILITY, *, sources=TRAIN):
     """Reserve one clean slot per source and a private slot for every augmented visit."""
     require(
         type(probability) in (float, int) and 0 <= probability <= 1, "Invalid augmentation probability"
     )
     rng = random.Random(f"crisp-gate/{seed}")
-    slots = [(src, 0) for src in range(TRAIN)]
+    slots = [(src, 0) for src in range(sources)]
     indices = []
     for step, original in enumerate(order, 1):
         source = original // cycle

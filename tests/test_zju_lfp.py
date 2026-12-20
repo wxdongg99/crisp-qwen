@@ -61,3 +61,77 @@ class LfpTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VariablePanelTests(unittest.TestCase):
+    def test_area_exact_and_global_objective_independent_of_partition(self):
+        from zju_lfp import area_coverage
+        from zju_protocol import GRID, SIZE
+
+        mask = torch.zeros((2, 1, SIZE, SIZE), dtype=torch.bool)
+        mask[0, 0, 15, 15] = True
+        mask[1, 0, 0:16, 16:32] = True
+        area = area_coverage(mask)
+        self.assertEqual(area.shape, (2, GRID * GRID))
+        self.assertEqual(area[0, 0].item(), 1 / 256)
+        self.assertEqual(area[1, 1].item(), 1)
+        torch.testing.assert_close(area.mean(1), mask.float().mean((1, 2, 3)), atol=0, rtol=0)
+        error = torch.arange(2 * GRID * GRID * 2).float().view(2, GRID * GRID, 2)
+        self.assertTrue(
+            torch.equal(region_losses(error, area)[0], region_losses(error, (area > 0).float())[0])
+        )
+
+    def test_single_defect_schedule_never_uses_validation(self):
+        from dataset_spec import panel_for
+        from zju_augment import crisp_plan
+        from zju_lfp import validate_manifest, view_slots
+        from zju_pattern import training_schedule, validation_rows
+
+        ids = [f"large_scratch_{i:04d}" for i in range(10)]
+        unit = dict(category="part", label="large_scratch", train=ids[:3], val=ids[3:5], holdout=ids[5:])
+        panel = panel_for(dict(unit=unit))
+        steps = 11
+        slots = view_slots(4, 23, steps, 1, panel=panel)
+        rows = [dict(key=ids[i], split="train", view=v) for i, v in slots]
+        n = len(rows)
+        rows.extend(dict(key=k, split="val", view=0) for k in panel.val)
+        meta = dict(
+            unit=unit,
+            views=4,
+            seed=23,
+            rows=rows,
+            augmentation="crisp-v2",
+            steps_per_pattern=steps,
+            augment_probability=1,
+        )
+        self.assertEqual(validate_manifest(meta), n)
+        order, _, _ = training_schedule(
+            rows, 4, steps, 23, augmentation="crisp-v2", augment_probability=1, panel=panel
+        )
+        self.assertEqual([rows[i]["view"] for i in order], list(range(1, steps + 1)))
+        self.assertTrue(all(i < n for i in order))
+        self.assertEqual([r["key"] for _, r in validation_rows(rows, panel=panel)], ids[3:5])
+        self.assertEqual(len(crisp_plan([], 4, 23, sources=3)[0]), 3)
+        rows[0]["key"] = ids[-1]
+        with self.assertRaises(ValueError):
+            validate_manifest(meta)
+
+    def test_area_cache_cannot_supervise_lfp(self):
+        import importlib.util
+
+        if importlib.util.find_spec("diffusers") is None:
+            self.skipTest("Use the Qwen environment")
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from train_zju_lfp import load_cache
+        from zju_common import atomic_json
+        from dataset_spec import ZJU_PANEL
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "inputs").mkdir()
+            rows = [dict(key=k, split=s, view=0) for s in ("train", "val") for k in getattr(ZJU_PANEL, s)]
+            atomic_json(root / "inputs/views.json", dict(projection="area", views=1, seed=23, rows=rows))
+            with self.assertRaisesRegex(ValueError, "diagnostic"):
+                load_cache(SimpleNamespace(root=root, objective="lfp", tune="lora"))

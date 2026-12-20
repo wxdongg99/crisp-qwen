@@ -1,4 +1,4 @@
-"""Prepare synchronized fabric views with the original CRISP Stage-A LFP projection."""
+"""Prepare aligned image/mask views with either diagnostic area pooling or CRISP LFP."""
 
 import argparse
 import hashlib
@@ -15,6 +15,7 @@ import torch
 from PIL import Image
 from torch.nn import functional as F
 
+from dataset_spec import ZJU_PANEL, panel_for
 from zju_augment import (
     CRISP,
     CRISP_V2,
@@ -27,9 +28,9 @@ from zju_augment import (
     protect_support,
 )
 from zju_common import digest as digest
-from zju_common import read, require
-from zju_pairs import CLASSES, prompt_for
-from zju_protocol import CONFIGS, IMAGE_SIZE, REAL_IDS, SIZE, SPLITS, TRAIN
+from zju_common import read, require, staged_dir
+from zju_pairs import prompt_for
+from zju_protocol import CLASSES, CONFIGS, GRID, IMAGE_SIZE, REAL_IDS, SIZE
 
 FLOW = read(CONFIGS / "zju_lfp_8k.json")["schedule"]
 
@@ -46,28 +47,32 @@ def snapshot_steps(total, profile="lora"):
     return sorted(early | set(range(every, total + 1, every)) | {total})
 
 
-def view_slots(views, seed, per_pattern, probability=DEFAULT_PROBABILITY):
+def view_slots(views, seed, per_pattern, probability=DEFAULT_PROBABILITY, *, panel=ZJU_PANEL):
     """Keep the old source order, including the partial last cycle for class routing."""
     require(views > 0, "At least one training view required")
+    n = len(panel.train)
     if per_pattern is None:
-        return [(src, v) for src in range(TRAIN) for v in range(views)]
+        return [(src, v) for src in range(n) for v in range(views)]
     require(per_pattern > 0, "Expected positive steps per pattern")
-    count = math.ceil(per_pattern / len(SPLITS["train"])) * TRAIN
-    slots, _ = crisp_plan(make_order(TRAIN, views, count, seed), views, seed, probability)
+    count = panel.visits(per_pattern)
+    slots, _ = crisp_plan(make_order(n, views, count, seed), views, seed, probability, sources=n)
     return slots
 
 
-def validate_views(rows, views, *, seed=23, per_pattern=None, probability=DEFAULT_PROBABILITY):
-    slots = view_slots(views, seed, per_pattern, probability)
-    keys = [k for k, split in REAL_IDS.items() if split == "train"]
+def validate_views(
+    rows, views, *, seed=23, per_pattern=None, probability=DEFAULT_PROBABILITY, panel=ZJU_PANEL
+):
+    slots = view_slots(views, seed, per_pattern, probability, panel=panel)
+    keys = panel.train
     expected = [("train", keys[src], v) for src, v in slots]
-    expected.extend(("val", k, 0) for k, split in REAL_IDS.items() if split == "val")
+    expected.extend(("val", k, 0) for k in panel.val)
     if [(r["split"], r["key"], r["view"]) for r in rows] != expected:
-        raise ValueError("Unexpected ZJU splits, duplicate images or reordered augmentations")
+        raise ValueError("Unexpected dataset splits, duplicate images or reordered augmentations")
     return len(slots)
 
 
 def validate_manifest(meta):
+    require(meta.get("projection", "lfp") in ("lfp", "area"), "Unknown mask projection")
     mode = meta.get("augmentation", LEGACY)
     budget = meta.get("steps_per_pattern")
     require(mode in MODES and (mode in DYNAMIC) == (budget is not None), "Invalid augmentation plan")
@@ -78,6 +83,7 @@ def validate_manifest(meta):
     return validate_views(
         meta["rows"],
         meta["views"],
+        panel=panel_for(meta),
         seed=meta["seed"],
         per_pattern=budget,
         probability=meta.get("augment_probability", DEFAULT_PROBABILITY),
@@ -141,17 +147,34 @@ def region_losses(squared, mask):
     return whole, weighted(mask), weighted(1 - mask)
 
 
+def area_coverage(raw):
+    """Exact foreground fraction of each Qwen token, independent of the CRISP autoencoder."""
+    require(tuple(raw.shape[1:]) == (1, *IMAGE_SIZE), "Unexpected source mask size")
+    return F.avg_pool2d(raw.float(), SIZE // GRID).flatten(1)
+
+
+def source_info(data):
+    path = data / "unit.json"
+    return {"unit": read(path)} if path.is_file() else {}
+
+
 def examples(
     data, views, seed, per_pattern=None, probability=DEFAULT_PROBABILITY, mode=CRISP, *, device="cpu"
 ):
-    slots = view_slots(views, seed, per_pattern, probability)
-    manifest = json.loads((data / "manifest.json").read_text())
-    if len({r["rgb_sha256"] for r in manifest}) != len(REAL_IDS) or len(manifest) != len(REAL_IDS):
-        raise ValueError("Expected distinct raw targets for the full cohort")
-    for split, idxs in [("train", SPLITS["train"]), ("val", SPLITS["val"])]:
-        rows = sorted((r for r in manifest if r["split"] == split), key=lambda r: r["key"])
-        if [r["key"] for r in rows] != [f"{k}_{i:03}" for k in CLASSES for i in idxs]:
-            raise ValueError(f"Unexpected {split} IDs")
+    info = source_info(data)
+    panel = panel_for(info)
+    slots = view_slots(views, seed, per_pattern, probability, panel=panel)
+    manifest = read(data / "manifest.json")
+    unit = info.get("unit")
+    expected = REAL_IDS if unit is None else {k: g for g in ("train", "val", "holdout") for k in unit[g]}
+    require(
+        len(manifest) == len(expected) == len({r["rgb_sha256"] for r in manifest})
+        and {r["key"]: r["split"] for r in manifest} == expected,
+        "Expected distinct raw targets for the full cohort",
+    )
+    by_key = {r["key"]: r for r in manifest}
+    for split, keys in [("train", panel.train), ("val", panel.val)]:
+        rows = [by_key[k] for k in keys]
         sources = []
         for r in rows:
             p = data / "pairs" / r["key"]
@@ -160,7 +183,9 @@ def examples(
             for image, key in [(rgb, "rgb_sha256"), (m, "mask_sha256")]:
                 if hashlib.sha256(image.tobytes()).hexdigest() != r[key]:
                     raise ValueError(f"Changed input {p}")
-            if r["caption"] != prompt_for(r["label"]):
+            if r["caption"] != (unit["caption"] if unit else prompt_for(r["label"])) or r["label"] != (
+                unit["label"] if unit else r["key"].split("_")[0]
+            ):
                 raise ValueError("Unexpected prompt")
             sources.append((rgb, m, dict(key=r["key"], caption=r["caption"], split=split)))
         if split == "val":
@@ -242,40 +267,46 @@ def build(args):
         *examples(args.data, args.views, args.seed, budget, probability, args.augmentation, device=device)
     )
     raw = torch.from_numpy(np.stack(masks))[:, None].float()
-    full, soft, projection = project(raw, args.config, args.checkpoint)
-    if args.augmentation in DYNAMIC:
+    area = args.projection == "area"
+    if area:
+        soft = area_coverage(raw)
+        projection = dict(projection="area")
+    else:
+        full, soft, projection = project(raw, args.config, args.checkpoint)
+    if not area and args.augmentation in DYNAMIC:
         projection["recovered"] = protect_support(raw, full, soft, meta)
         soft = reduce_mask(full)
     for row, p, s in zip(meta, raw, soft):
         row.update(
             raw=int(p.sum()),
-            bilinear=bool(p.mean() > 0.2),
+            bilinear=not area and bool(p.mean() > 0.2),
             coverage=float(s.mean()),
             active=int((s > 0).sum()),
         )
-    args.out.mkdir(parents=True, exist_ok=False)
-    arrays = args.out / "views.npz"
-    np.savez(
-        arrays,
-        target=np.stack(xs),
-        mask=raw[:, 0].bool().numpy(),
-        lfp32=full[:, 0].bool().numpy(),
-        coverage=soft.numpy(),
-    )
-    manifest = dict(
-        views=args.views,
-        seed=args.seed,
-        **projection,
-        source_sha256=digest(args.data / "manifest.json"),
-        arrays_sha256=digest(arrays),
-        rows=meta,
-    )
-    if args.augmentation != LEGACY:
-        manifest.update(
-            augmentation=args.augmentation, steps_per_pattern=budget, augment_probability=probability
+    with staged_dir(args.out) as stage:
+        arrays = stage / "views.npz"
+        np.savez(
+            arrays,
+            target=np.stack(xs),
+            mask=raw[:, 0].bool().numpy(),
+            **({} if area else {"lfp32": full[:, 0].bool().numpy()}),
+            coverage=soft.numpy(),
         )
-    validate_manifest(manifest)
-    (args.out / "views.json").write_text(json.dumps(manifest, indent=2))
+        manifest = dict(
+            views=args.views,
+            seed=args.seed,
+            **projection,
+            **source_info(args.data),
+            source_sha256=digest(args.data / "manifest.json"),
+            arrays_sha256=digest(arrays),
+            rows=meta,
+        )
+        if args.augmentation != LEGACY:
+            manifest.update(
+                augmentation=args.augmentation, steps_per_pattern=budget, augment_probability=probability
+            )
+        validate_manifest(manifest)
+        (stage / "views.json").write_text(json.dumps(manifest, indent=2))
     for split in ("train", "val"):
         rows = [r for r in meta if r["split"] == split]
         print(
@@ -285,7 +316,7 @@ def build(args):
             sum(r["bilinear"] for r in rows),
             "empty",
             sum(r["active"] == 0 for r in rows),
-            "LFP fraction",
+            args.projection + " fraction",
             np.percentile([r["coverage"] for r in rows], [0, 25, 50, 75, 95, 100]),
             flush=True,
         )
@@ -293,7 +324,10 @@ def build(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ("data", "out", "checkpoint", "config"):
+    p.add_argument("--projection", choices=("lfp", "area"), default="lfp")
+    p.add_argument("--checkpoint", type=Path)
+    p.add_argument("--config", type=Path)
+    for name in ("data", "out"):
         p.add_argument("--" + name, type=Path, required=True)
     p.add_argument(
         "--augmentation",
@@ -326,4 +360,9 @@ if __name__ == "__main__":
         help="CRISP cache budget. Rebuild for a longer training schedule.",
     )
     p.add_argument("--seed", type=int, default=23)
-    build(p.parse_args())
+    args = p.parse_args()
+    if (args.projection == "lfp" and not (args.config and args.checkpoint)) or (
+        args.projection == "area" and (args.config or args.checkpoint)
+    ):
+        p.error("Only --projection lfp requires --config and --checkpoint")
+    build(args)

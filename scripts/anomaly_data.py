@@ -1,0 +1,353 @@
+"""Build one isolated LoRA cache per defect and an AnomalyDiffusion evaluation tree."""
+
+import hashlib
+import shutil
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageOps
+
+from dataset_spec import component
+from zju_common import atomic_json, digest, hash_bytes, read, require, staged_dir
+from zju_pairs import fingerprint, mark
+from zju_protocol import IMAGE_SIZE
+
+EXTENSIONS = {".jpg", ".jpeg", ".bmp", ".png", ".webp"}
+RESAMPLE = getattr(Image, "Resampling", Image)
+
+
+def images(directory, recursive=False):
+    paths = directory.rglob("*") if recursive else directory.iterdir()
+
+    def order(p):
+        return (0, int(p.stem), str(p)) if p.stem.isdecimal() else (1, p.stem, str(p))
+
+    result = sorted((p for p in paths if p.is_file() and p.suffix.lower() in EXTENSIONS), key=order)
+    require(result, f"No images in {directory}")
+    return result
+
+
+def matched(root, label, suffix):
+    """Never pair independently sorted image and mask lists."""
+    xs = images(root / "test" / label)
+    masks = images(root / "ground_truth" / label)
+    by_stem = {p.stem: p for p in masks}
+    expected = [p.stem + suffix for p in xs]
+    require(
+        len(set(expected)) == len(xs) == len(by_stem) == len(masks) and set(by_stem) == set(expected),
+        f"Missing, duplicate or surplus ground truth in {root.name}/{label}",
+    )
+    return [(p, by_stem[key]) for p, key in zip(xs, expected)]
+
+
+def labels_for(spec, root, category, selected):
+    test = root / component(category) / "test"
+    available = sorted(
+        p.name for p in test.iterdir() if p.is_dir() and p.name != "good" and not p.name.startswith(".")
+    )
+    chosen = available if spec["labels"] == "discover" else spec["labels"]
+    labels = selected or chosen
+    require(
+        labels
+        and len(set(labels)) == len(labels)
+        and set(map(component, labels)) <= set(chosen) & set(available),
+        "Unknown or duplicate defect type",
+    )
+    return labels
+
+
+def resize(im, policy, *, mask=False):
+    kernel = RESAMPLE.NEAREST if mask else RESAMPLE.LANCZOS
+    if policy == "pad":
+        return ImageOps.pad(im, IMAGE_SIZE, method=kernel, color=0)
+    return im.resize(IMAGE_SIZE, kernel)
+
+
+def rgb(path, policy):
+    with Image.open(path) as im:
+        return resize(im.convert("RGB"), policy)
+
+
+def binary(path, *, allow_empty=False):
+    with Image.open(path) as im:
+        a = np.asarray(im.convert("L"))
+    keep = a > 0 if a.max() <= 1 and path.suffix.lower() not in (".jpg", ".jpeg") else a >= 128
+    if not allow_empty:
+        require(keep.any() and not keep.all(), f"Empty or full mask: {path}")
+    return Image.fromarray(keep.astype("uint8") * 255)
+
+
+def split_keys(spec, label, count):
+    rule = spec["splits"]
+    n = count // rule["train_divisor"]
+    require(
+        0 < n < count,
+        f"{label}: {count} images yield an empty split. Select a supported defect explicitly.",
+    )
+    end = n + rule["validation_limit"]
+    keys = [f"{label}_{i:04d}" for i in range(count)]
+    return dict(train=keys[:n], val=keys[n:end], holdout=keys[end:])
+
+
+def save_targets(unit, pairs, policy, pilot, native):
+    """Keep evaluation at native resolution. Only train and diagnostic rows are cached."""
+    records = []
+    ids = [(k, group) for group in ("train", "val", "holdout") for k in unit[group]]
+    label = unit["label"]
+    for (key, split), (path, gt) in zip(ids, pairs):
+        m = binary(gt)
+        with Image.open(path) as im:
+            require(im.size == m.size, f"Geometry mismatch: {path}")
+            target = resize(im.convert("RGB"), policy)
+        region = resize(m, policy, mask=True)
+        mask = np.asarray(region) > 0
+        require(mask.any() and not mask.all(), f"Lost defect on resize: {path}")
+        if split != "holdout":
+            folder = pilot / "pairs" / key
+            folder.mkdir(parents=True)
+            target.save(folder / "target.png")
+            region.save(folder / "mask.png")
+        # new_crisp recognizes '_mask.png' from the 'mvtec' component of this view.
+        # Canonical numeric names also avoid ambiguity for multi-dot source stems.
+        stem = f"{len(records):06d}"
+        (native / "test" / label / (stem + path.suffix)).symlink_to(path.absolute())
+        m.save(native / "ground_truth" / label / (stem + "_mask.png"))
+        records.append(
+            dict(
+                key=key,
+                split=split,
+                label=label,
+                caption=unit["caption"],
+                image=path.name,
+                gt=gt.name,
+                source_sha=digest(path),
+                gt_sha=digest(gt),
+                rgb_sha256=fingerprint(target),
+                mask_sha256=hash_bytes(mask),
+            )
+        )
+    atomic_json(pilot / "manifest.json", records)
+    atomic_json(pilot / "unit.json", unit)
+    return records
+
+
+def select_masks(paths, policy, count, mode):
+    require(mode in ("strict", "valid", "cycle") and count > 0, "Invalid mask policy")
+    usable, skipped = [], []
+    for path in paths:
+        region = resize(binary(path, allow_empty=True), policy, mask=True)
+        if region.getextrema() != (0, 255):
+            require(
+                mode != "strict",
+                f"Empty or full mask: {path}. Check the bank or choose --mask-policy valid or cycle.",
+            )
+            skipped.append(path.name)
+        else:
+            usable.append(path)
+        if len(usable) == count:
+            break
+    require(
+        usable and (len(usable) == count or mode == "cycle"),
+        f"{len(usable)} valid masks for {count} conditions in {paths[0].parent}",
+    )
+    return [usable[i % len(usable)] for i in range(count)], dict(
+        policy=mode, invalid=skipped, distinct_files=len(usable), reused=count - len(usable)
+    )
+
+
+def make_bank(unit, normal, masks, policy, count, data, mode):
+    chosen, inventory = select_masks(masks, policy, count, mode)
+    rows = []
+    for i, path in enumerate(chosen):
+        src = normal[i % len(normal)]
+        base = rgb(src, policy)
+        region = resize(binary(path), policy, mask=True)
+        mask = np.asarray(region) > 0
+        guide = mark(base, mask)
+        key = f"{unit['label']}_{i:04d}"
+        folder = data / "pairs" / key
+        folder.mkdir(parents=True)
+        for name, im in [("base", base), ("mask", region), ("guide", guide)]:
+            im.save(folder / (name + ".png"))
+        rows.append(
+            dict(
+                key=key,
+                label=unit["label"],
+                number=i,
+                base=src.name,
+                base_mode="matched",
+                category=unit["category"],
+                mask=path.name,
+                seed=unit["seed"] + i,
+                area=int(mask.sum()),
+                base_file_sha=digest(src),
+                mask_file_sha=digest(path),
+                base_sha=fingerprint(base),
+                mask_sha=hash_bytes(mask),
+                guide_sha=fingerprint(guide),
+                caption=unit["caption"],
+            )
+        )
+    atomic_json(data / "unit.json", unit)
+    atomic_json(data / "manifest.json", rows)
+    return dict(inventory, unique_masks=len({r["mask_sha"] for r in rows}))
+
+
+def prepare(dest, spec, category, labels, root, masks, count, mask_policy="strict"):
+    """Publish all units together, rejecting overlaps even across different defect names."""
+    require(
+        category != "all" and not set(labels) & {"mvtec-input", "cohort.json"}, "Reserved dataset name"
+    )
+    src = root / component(category)
+    inventory = {}
+    good = src / "train/good"
+    if (good / "all").is_dir():
+        good = good / "all"
+    normal = images(good, recursive=True)
+    test_normal = images(src / "test/good")
+    policy = spec["resize"]
+    use = {fingerprint(rgb(p, policy)) for p in normal}
+    unseen = {fingerprint(rgb(p, policy)) for p in test_normal}
+    require(count > 0 and set(labels_for(spec, root, category, labels)) == set(labels), "Invalid inputs")
+    with staged_dir(dest) as stage:
+        native = stage / "mvtec-input" / category
+        for group, paths in [("train", normal), ("test", test_normal)]:
+            d = native / group / "good"
+            d.mkdir(parents=True)
+            for i, path in enumerate(paths):
+                (d / f"{i:06d}{path.suffix}").symlink_to(path.absolute())
+        for label in labels:
+            pairs = matched(src, label, spec["mask_suffix"])
+            unit = dict(
+                dataset=spec["name"],
+                category=category,
+                label=label,
+                resize=policy,
+                caption=spec["prompt"].format(
+                    category=category.replace("_", " "), label=label.replace("_", " ")
+                ),
+                seed=int.from_bytes(
+                    (hashlib.sha256(f"{spec['name']}/{category}/{label}".encode()).digest())[:4], "big"
+                ),
+                **split_keys(spec, label, len(pairs)),
+            )
+            for group in ("test", "ground_truth"):
+                (native / group / label).mkdir(parents=True)
+            job = stage / label
+            rows = save_targets(unit, pairs, policy, job / "pilot/data", native)
+            require(len(set(r["rgb_sha256"] for r in rows)) == len(rows), f"Duplicate targets in {label}")
+            for r in rows:
+                (use if r["split"] == "train" else unseen).add(r["rgb_sha256"])
+            inventory[label] = make_bank(
+                unit, normal, images(masks / category / label), policy, count, job / "data", mask_policy
+            )
+            print(
+                category,
+                label,
+                "train",
+                len(unit["train"]),
+                "validation",
+                len(unit["val"]),
+                "generated conditions",
+                count,
+                flush=True,
+            )
+        require(use.isdisjoint(unseen), "Training and evaluation images overlap")
+        atomic_json(
+            stage / "cohort.json",
+            dict(
+                mask_inventory=inventory,
+                spec=spec,
+                category=category,
+                labels=labels,
+                count=count,
+                normals=len(normal),
+                test_normals=len(test_normal),
+            ),
+        )
+
+
+def export(units, dest, setting):
+    """Re-use the verified Qwen render ledger. Only image/mask/ori go to the evaluator."""
+    from zju_sets import publish_image, render_records
+
+    cohort = read(units / "cohort.json")
+    category = cohort["category"]
+    index = []
+    with staged_dir(dest) as stage:
+        for label in cohort["labels"]:
+            job = units / label
+            data = job / "data"
+            rows = read(data / "manifest.json")
+            require(
+                len(rows) == cohort["count"]
+                and all(
+                    row["number"] == i and row["key"] == f"{label}_{i:04d}" for i, row in enumerate(rows)
+                ),
+                "Incomplete or reordered condition bank",
+            )
+            train = job / "train"
+            receipt = read(train / "audit-runs.json")
+            snapshot = train / "adapter" / f"step-{receipt['steps_per_arm']['adapter']:05d}"
+            source = job / "render"
+            launch = read(source / "launch.json")
+            require(
+                read(train / "adapter/config.json")["unit"] == read(data / "unit.json")
+                and launch["unit_sha"]
+                == digest(data / "unit.json")
+                == digest(job / "pilot/data/unit.json")
+                and launch["weight_sha"]
+                == read(snapshot / "validation.json")["adapter_sha"]
+                == digest(snapshot / "pytorch_lora_weights.safetensors"),
+                "Wrong adapter unit",
+            )
+            out = stage / category / label
+            for row, path, base in render_records([source], rows, data, setting):
+                folder = base.parent
+                mask = folder / "mask.png"
+                with Image.open(base) as b, Image.open(mask) as m, Image.open(
+                    folder / "guide.png"
+                ) as guide:
+                    region = np.asarray(m) > 0
+                    require(
+                        row["label"] == label
+                        and row["category"] == category
+                        and fingerprint(b) == row["base_sha"]
+                        and hash_bytes(region) == row["mask_sha"]
+                        and fingerprint(mark(b, region)) == row["guide_sha"] == fingerprint(guide),
+                        f"Changed edit source: {folder}",
+                    )
+                name = f"{row['number']:04d}.png"
+                item = publish_image(path, out / "image" / name)
+                for kind, p in (("mask", mask), ("ori", base)):
+                    (out / kind).mkdir(exist_ok=True)
+                    shutil.copyfile(p, out / kind / name)
+                index.append(dict(row, render=item))
+        atomic_json(stage / "manifest.json", index)
+        atomic_json(
+            stage / "verified.json",
+            dict(cohort, manifest_sha=digest(stage / "manifest.json"), setting=setting, total=len(index)),
+        )
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["prepare", "export"])
+    parser.add_argument("run", type=Path)
+    args = parser.parse_args()
+    opts = read(args.run / "experiment.json")
+    if args.action == "prepare":
+        prepare(
+            args.run / "units",
+            opts["spec"],
+            opts["category"],
+            opts["labels"],
+            Path(opts["root"]),
+            Path(opts["masks"]),
+            opts["samples"],
+            opts["mask_policy"],
+        )
+    else:
+        export(args.run / "units", args.run / "sets" / opts["method"], f"cfg-{opts['scale']:g}")

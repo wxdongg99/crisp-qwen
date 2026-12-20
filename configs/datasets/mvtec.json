@@ -1,0 +1,13 @@
+{
+  "name": "mvtec",
+  "layout": "anomalydiffusion",
+  "root_env": "MVTEC_ROOT",
+  "masks_env": "MVTEC_MASKS",
+  "labels": "discover",
+  "mask_suffix": "_mask",
+  "splits": {"train_divisor": 3, "validation_limit": 3},
+  "size": 256,
+  "resize": "stretch",
+  "background": "category",
+  "prompt": "Edit this inspection photo of {category}. Replace the magenta mark with a realistic {label} defect following its shape. Remove all magenta and preserve everything outside the marked region."
+}

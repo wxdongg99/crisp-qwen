@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from zju_common import require
+from zju_common import staged_dir, require
 from zju_pairs import CLASSES, fingerprint, mark, normal_rgb
 from zju_protocol import CONFIGS, HOLDOUT, SPLITS, TRAIN
 
@@ -77,4 +77,5 @@ def main():
     for key in ["data", "raw", "small", "dest"]:
         p.add_argument("--" + key, type=Path, required=True)
     a = p.parse_args()
-    build(a.data, a.raw, a.small, a.dest)
+    with staged_dir(a.dest, create=False) as dest:
+        build(a.data, a.raw, a.small, dest)

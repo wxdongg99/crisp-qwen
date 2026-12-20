@@ -4,11 +4,12 @@ import torch
 from diffusers import FlowMatchEulerDiscreteScheduler, QwenImage21Transformer2DModel
 from peft import LoraConfig
 
+from dataset_spec import ZJU_PANEL
 from qwen_compat import prefix_segments
 from zju_common import require
 from zju_lfp import region_losses
 from zju_pattern import validation_rows
-from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, TARGET_TOKENS, VALIDATION
+from zju_protocol import GRID, GUIDE_SLOTS, LATENT_CHANNELS, TARGET_TOKENS
 from zju_tail import spatial_condition
 
 
@@ -89,17 +90,17 @@ class FlowInputs:
 
 
 @torch.no_grad()
-def validate_flow(flow, data, rows, indices, pattern=None):
+def validate_flow(flow, data, rows, indices, pattern=None, *, panel=ZJU_PANEL):
     records = []
-    panel = validation_rows(rows, pattern)
+    selected = validation_rows(rows, pattern, panel=panel)
     if len(indices) != 4:
         raise ValueError("Expected four reference timesteps")
     training = flow.model.training
     flow.model.eval()
     try:
-        for v, row in panel:
+        for v, row in selected:
             for j, t in enumerate(indices):
-                batch = data(len(rows) - VALIDATION + v, t, 700_000 + 4 * v + j)
+                batch = data(len(rows) - len(panel.val) + v, t, 700_000 + 4 * v + j)
                 result = flow.compute(batch, reference=True)
                 records.append(dict(key=row["key"], index=t, **dict(zip(METRICS, result.tolist()))))
     finally:

@@ -75,6 +75,11 @@ def build(args):
     config = json.loads((src / "views.json").read_text())
     rows = config["rows"]
     validate_manifest(config)
+    if "unit" in config:
+        require(
+            not args.extend_from and not args.clean_reference,
+            "ZJU continuation options do not apply to single defect caches",
+        )
     if digest(src / "views.npz") != config["arrays_sha256"]:
         raise ValueError("Views changed")
     if args.output.exists():

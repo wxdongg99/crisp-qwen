@@ -13,6 +13,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
+from dataset_spec import panel_for
 from zju_adapters import ADAPTERS
 from zju_augment import augmentation_options
 from zju_common import atomic_json, digest, locked, read, require
@@ -21,7 +22,7 @@ from zju_continuation import parent_run
 from zju_flow import METRICS, FlowInputs, FlowStep, validate_flow
 from zju_lfp import FLOW, snapshot_steps, validate_manifest
 from zju_pattern import schedule_sha, training_schedule
-from zju_protocol import CLASSES, LATENT_CHANNELS, TARGET_TOKENS, VALIDATION
+from zju_protocol import CLASSES, LATENT_CHANNELS, TARGET_TOKENS
 from zju_run import identify, restore, snapshot
 from zju_tail import adamw_parameters
 from zju_vae import add_vae, default_model, resolve_vae
@@ -167,8 +168,15 @@ def load_cache(a):
     viewpath = root / "inputs/views.json"
     views = read(viewpath)
     n = validate_manifest(views)
+    if views.get("projection") == "area":
+        require(
+            a.objective == "global" and a.tune == "lora",
+            "Area coverage is diagnostic only for global LoRA",
+        )
+    if "unit" in views:
+        require(a.tune == "lora" and a.pattern is None, "Use --name for a single defect cache")
     if "steps_per_pattern" in views:
-        limit = views["steps_per_pattern"] * (1 if a.pattern else len(CLASSES))
+        limit = views["steps_per_pattern"] * (1 if a.pattern or "unit" in views else len(CLASSES))
         if a.seed != views["seed"] or a.steps > limit:
             raise ValueError("Rebuild CRISP views for this seed and step budget")
     features = root / "features.safetensors"
@@ -184,7 +192,7 @@ def load_cache(a):
         getattr(a, "extend_from", None) is not None
     ):
         raise ValueError("A continuation cache and --extend-from must be used together")
-    expected = len(bank["row_ids"]) if parent else n + VALIDATION
+    expected = len(bank["row_ids"]) if parent else n + len(panel_for(views).val)
     if tuple(bank["target"].shape) != (expected, TARGET_TOKENS, LATENT_CHANNELS):
         raise ValueError("Unexpected cache")
     return (
@@ -255,14 +263,16 @@ def train(a, out, adapter, *, capture_stream=None):
     torch.manual_seed(a.seed)
     views, bank, caption, source = load_cache(a)
     rows = views["rows"]
+    panel = panel_for(views)
     augmentation = augmentation_options(views, a.augment_probability)
     order, schedule, stream = training_schedule(
-        rows, views["views"], a.steps, a.seed, a.pattern, **augmentation
+        rows, views["views"], a.steps, a.seed, a.pattern, panel=panel, **augmentation
     )
     data = FlowInputs(a.model, bank)
 
     net, params, settings = adapter.attach(bank, caption)
     adapter.bind_inputs(data, views, params, settings)
+    settings.update({k: views[k] for k in ("unit", "projection") if k in views})
     trainable = list(params.values())
     initial = initial_sha(params)
     if not a.resume or "trainable_tensors" in read(out / "config.json"):
@@ -303,7 +313,7 @@ def train(a, out, adapter, *, capture_stream=None):
     torch.cuda.empty_cache()
 
     def validate():
-        return validate_flow(flow, data, rows, config["validation_indices"], a.pattern)
+        return validate_flow(flow, data, rows, config["validation_indices"], a.pattern, panel=panel)
 
     if (not a.resume or a.restart) and not a.smoke:
         baseline = validate()

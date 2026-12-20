@@ -97,5 +97,6 @@ if __name__ == "__main__":
     args = vars(parser.parse_args())
     output = args.pop("output")
     receipt = check(**args)
+    output.parent.mkdir(parents=True, exist_ok=True)
     atomic_json(output, receipt)
     print(receipt)

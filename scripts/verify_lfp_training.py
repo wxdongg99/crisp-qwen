@@ -13,12 +13,21 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
+from dataset_spec import panel_for
 from zju_augment import DYNAMIC, DEFAULT_PROBABILITY, LEGACY, augmentation_options
 from zju_common import atomic_json, digest, read, require
 from zju_compact import FORMAT, linear_matrix
-from zju_lfp import FLOW, examples, reduce_mask, snapshot_steps, validate_manifest
+from zju_lfp import (
+    FLOW,
+    examples,
+    reduce_mask,
+    snapshot_steps,
+    validate_manifest,
+    area_coverage,
+    source_info,
+)
 from zju_pattern import schedule_sha, training_schedule, validation_rows
-from zju_protocol import CLASSES, LATENT_CHANNELS, TAIL_COUNT, TARGET_TOKENS, VALIDATION
+from zju_protocol import CLASSES, GRID, SIZE, LATENT_CHANNELS, TAIL_COUNT, TARGET_TOKENS
 from zju_tail import PROMPT
 
 
@@ -35,10 +44,23 @@ def validate_inputs(root, pilot):
     area = data["coverage"]
     rows = meta["rows"]
     n = validate_manifest(meta)
-    require(len(rows) == len(images) == n + VALIDATION and n > 0, "Wrong view count")
+    validation = len(panel_for(meta).val)
     require(
-        np.array_equal(reduce_mask(torch.from_numpy(data["lfp32"][:, None])).numpy(), area),
-        "Coverage disagrees with LFP masks",
+        source_info(pilot / "data") == ({"unit": meta["unit"]} if "unit" in meta else {}),
+        "Unexpected dataset identity",
+    )
+    pooled = meta.get("projection") == "area"
+    require(len(rows) == len(images) == n + validation and n > 0, "Wrong view count")
+    require(
+        np.array_equal(
+            (
+                area_coverage(torch.from_numpy(mask[:, None]))
+                if pooled
+                else reduce_mask(torch.from_numpy(data["lfp32"][:, None]))
+            ).numpy(),
+            area,
+        ),
+        "Coverage disagrees with projected masks",
     )
     with safe_open(root / "features.safetensors", framework="pt") as f:
         require(
@@ -53,10 +75,10 @@ def validate_inputs(root, pilot):
             require(
                 ids.ndim == 1
                 and ids.dtype == np.int64
-                and len(ids) > VALIDATION
+                and len(ids) > validation
                 and (np.diff(ids) > 0).all()
                 and ids[0] >= 0
-                and np.array_equal(ids[-VALIDATION:], np.arange(n, n + VALIDATION)),
+                and np.array_equal(ids[-validation:], np.arange(n, n + validation)),
                 "Changed validation indices",
             )
             cached = area[ids]
@@ -66,7 +88,7 @@ def validate_inputs(root, pilot):
             "Invalid target latent dimensions",
         )
     mode = meta.get("augmentation", LEGACY)
-    if mode in DYNAMIC:
+    if not pooled and mode in DYNAMIC:
         recovered = [i for i, row in enumerate(rows) if "projection_fallback" in row]
         require(len(recovered) == meta["recovered"], "Invalid fallback count")
         support = data["lfp32"]
@@ -99,7 +121,7 @@ def validate_inputs(root, pilot):
             "Augmentation metadata differs",
         )
         require(
-            int(m.sum()) == rows[j]["raw"] and (m.mean() > 0.2) == rows[j]["bilinear"],
+            int(m.sum()) == rows[j]["raw"] and (not pooled and m.mean() > 0.2) == rows[j]["bilinear"],
             "Wrong mask area or interpolation",
         )
     heldout = [r for r in read(pilot / "data/manifest.json") if r["split"] != "train"]
@@ -107,12 +129,13 @@ def validate_inputs(root, pilot):
         unseen = {r[key] for r in heldout}
         train = {hashlib.sha256(x.tobytes()).hexdigest() for x in arrays[:n]}
         require(train.isdisjoint(unseen), "Training contains held-out pixels")
-    counts = mask.reshape(-1, 16, 16, 16, 16).sum((2, 4)).reshape(-1, 256)
+    patch = SIZE // GRID
+    counts = mask.reshape(-1, GRID, patch, GRID, patch).sum((2, 4)).reshape(-1, TARGET_TOKENS)
     recall = ((area > 0) * counts).sum(1) / counts.sum(1)
     require((recall > 0).all() and (area.mean(1) < 1).all(), "Invalid projected mask coverage")
     return dict(
         training=n,
-        validation=VALIDATION,
+        validation=validation,
         unique_training=len({hashlib.sha256(im.tobytes()).digest() for im in images[:n]}),
         fallback=sum(r["bilinear"] for r in rows[:n]),
         empty=int((area.sum(1) == 0).sum()),
@@ -284,10 +307,19 @@ def check_history(d, cfg, step, prev, stream, order, schedule, meta):
 def audit_arm(root, arm, cfg, meta, through, tail_runs):
     summary = []
     pattern = cfg.get("pattern")
+    panel = panel_for(meta)
+    require(
+        all(cfg.get(k) == meta.get(k) for k in ("projection", "unit")), "Dataset or projection changed"
+    )
+    if meta.get("projection") == "area":
+        require(
+            cfg["objective"] == "global" and cfg["tune"] == "lora",
+            "Area diagnostic used as training supervision",
+        )
     augmentation = augmentation_options(meta, cfg.get("augment_probability"))
     require(augmentation_options(cfg) == augmentation, "Changed augmentation policy")
     order, schedule, stream = training_schedule(
-        meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern, **augmentation
+        meta["rows"], meta["views"], cfg["steps"], cfg["seed"], pattern, panel=panel, **augmentation
     )
     require(
         schedule_sha(order, schedule, stream, pattern) == cfg["schedule_sha"],
@@ -295,7 +327,7 @@ def audit_arm(root, arm, cfg, meta, through, tail_runs):
     )
     slots = [
         (r["key"], idx)
-        for _, r in validation_rows(meta["rows"], pattern)
+        for _, r in validation_rows(meta["rows"], pattern, panel=panel)
         for idx in cfg["validation_indices"]
     ]
     prev = []

@@ -378,7 +378,7 @@ def main():
     if args.source:
         from zju_common import locked
 
-        with locked(args.root / ".bind.lock"):
+        with locked(args.root / ".bind.lock", wait=True):
             bind_detector(args.root, args.source, args.protocol, args.match_classifier)
     deterministic()
     if torch.cuda.device_count() != 1:

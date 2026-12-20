@@ -122,7 +122,7 @@ def atomic_json(path, obj):
 
 
 @contextmanager
-def staged_dir(dest):
+def staged_dir(dest, *, create=True):
     """Publish only a complete new directory on the same filesystem."""
     from tempfile import TemporaryDirectory
 
@@ -131,18 +131,19 @@ def staged_dir(dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest.parent, prefix=f".{dest.name}-") as work:
         stage = Path(work) / dest.name
-        stage.mkdir()
+        if create:
+            stage.mkdir()
         yield stage
         stage.rename(dest)
 
 
 @contextmanager
-def locked(path):
+def locked(path, *, wait=False):
     import fcntl
 
     path.parent.mkdir(exist_ok=True, parents=True)
     with path.open("a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         yield
 
 

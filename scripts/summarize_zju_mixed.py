@@ -277,15 +277,22 @@ def report(root, rows, *, localization_positives=HOLDOUT):
     atomic_text(root / "REPORT.md", "\n".join(lines))
 
 
+def discover_methods(root):
+    """Include all named methods. An incomplete evaluation must fail rather than disappear."""
+    names = sorted(p.name for p in (root / "eval").iterdir() if p.is_dir() and not p.name.startswith("."))
+    require(names, "No methods in the evaluation directory")
+    return names
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, required=True)
-    p.add_argument("--methods", nargs="+", default=["ldm", "lora", "patterns"])
+    p.add_argument("--methods", nargs="+", help="Default to every method under RUN/eval")
     p.add_argument(
         "--out", type=Path, help="Write a new report directory without changing the source run"
     )
     args = p.parse_args()
-    rows = collect(args.root, args.methods)
+    rows = collect(args.root, args.methods or discover_methods(args.root))
     if args.out:
         args.out.mkdir(parents=True, exist_ok=False)
     report(args.out or args.root, rows)

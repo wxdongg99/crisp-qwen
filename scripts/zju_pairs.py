@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from zju_common import indexed_images, require
+from dataset_spec import ZJU
+from zju_common import staged_dir, indexed_images, require
 from zju_protocol import CLASSES as CLASSES
 from zju_protocol import IMAGE_SIZE, REAL_IDS, SPLITS
 
@@ -20,11 +21,7 @@ def fingerprint(im):
 
 
 def prompt_for(label):
-    return (
-        f"Edit this grayscale textile inspection photograph ({label}). Replace the solid magenta "
-        "guide with a subtle realistic weaving defect following the marked shape. Remove all "
-        "magenta. Keep the surrounding gray fabric, weave texture, lighting and framing unchanged."
-    )
+    return ZJU["prompt"].format(label=label, category=ZJU["category"])
 
 
 def mark(image, mask):
@@ -73,7 +70,7 @@ def normal_rgb(path, resample):
         return source.convert("RGB").resize(IMAGE_SIZE, kernels[resample])
 
 
-def export(small, raw, dest, normal_resample="lanczos"):
+def export(small, raw, dest, normal_resample=ZJU["resize"]):
     from datasets import Dataset, Features
     from datasets import Image as ImageFeature
     from datasets import Value, load_dataset
@@ -84,11 +81,11 @@ def export(small, raw, dest, normal_resample="lanczos"):
     seen = {}
     records = []
     for label in CLASSES:
-        files = list(indexed_images(small / "fabric/test" / label).values())
+        files = list(indexed_images(small / ZJU["category"] / "test" / label).values())
         if [int(p.stem) for p in files] != [i for ids in SPLITS.values() for i in ids]:
             raise ValueError(f"Missing or extra indexed ZJU samples of {label}")
         ids = json.loads((raw / f"ImageSets/Patterns/{label}.json").read_text())["normal"]["train"]
-        excluded = {x.stem for x in (small / "fabric/train/good/all").iterdir()}
+        excluded = {x.stem for x in (small / ZJU["category"] / "train/good/all").iterdir()}
         ids = sorted(
             set(ids) - excluded, key=lambda x: hashlib.sha256(f"23/{label}/{x}".encode()).hexdigest()
         )
@@ -96,7 +93,7 @@ def export(small, raw, dest, normal_resample="lanczos"):
             key = f"{label}_{f.stem}"
             split = REAL_IDS[key]
             tgt = Image.open(f).convert("RGB")
-            maskfile = small / "fabric/ground_truth" / label / (f.stem + ".png")
+            maskfile = small / ZJU["category"] / "ground_truth" / label / (f.stem + ".png")
             mask = np.asarray(Image.open(maskfile).convert("L")) > 0
             if tgt.size != IMAGE_SIZE or mask.shape != IMAGE_SIZE or not mask.any() or mask.all():
                 raise ValueError(f"Invalid pair {key}")
@@ -167,7 +164,9 @@ if __name__ == "__main__":
     ap.add_argument(
         "--normal-resample",
         choices=("lanczos", "bicubic"),
-        default="lanczos",
+        default=ZJU["resize"],
         help="Use bicubic only to recreate the historical pairs and normal test split.",
     )
-    export(**vars(ap.parse_args()))
+    args = vars(ap.parse_args())
+    with staged_dir(args.pop("dest"), create=False) as dest:
+        export(dest=dest, **args)

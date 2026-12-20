@@ -9,8 +9,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from dataset_spec import ZJU
 from zju_common import digest as digest
-from zju_common import indexed_images, require
+from zju_common import indexed_images, require, staged_dir
 from zju_pairs import CLASSES, fingerprint, mark, prompt_for
 from zju_protocol import DEFAULT_BANK, IMAGE_SIZE, NORMAL_POOL, NORMALS_PER_PATTERN, bank_plan
 
@@ -25,7 +26,7 @@ def decode_mask(image):
 
 def normal_owners(small, raw):
     """Use normal.train only to identify the origin of each local normal image."""
-    pool = small / "fabric/train/good/all"
+    pool = small / ZJU["category"] / "train/good/all"
     ids = {
         label: set(json.loads((raw / f"ImageSets/Patterns/{label}.json").read_text())["normal"]["train"])
         for label in CLASSES
@@ -149,11 +150,11 @@ def build(args):
     for label in CLASSES:
         bases = pools[label]
         rows = []
-        mask_files = indexed_images(args.masks / "fabric" / label)
+        mask_files = indexed_images(args.masks / ZJU["category"] / label)
         for i in range(per):
             mask_path = mask_files[i]
             name = bases[i % len(bases)]
-            normal = args.small / "fabric/train/good/all" / name
+            normal = args.small / ZJU["category"] / "train/good/all" / name
             m = decode_mask(Image.open(mask_path))
             base = Image.open(normal).convert("RGB")
             if base.size != IMAGE_SIZE:
@@ -218,9 +219,12 @@ if __name__ == "__main__":
     p.add_argument(
         "--base-mode",
         choices=("mixed", "matched"),
-        default="mixed",
+        default=ZJU["background"],
         help="mixed cycles all 16 by mask number like LDM; matched selects four per pattern",
     )
     p.add_argument("--protocol", type=Path, default=DEFAULT_BANK)
     p.add_argument("--preview", type=int, help="Number of area-stratified samples per fabric")
-    build(p.parse_args())
+    args = p.parse_args()
+    with staged_dir(args.out, create=False) as stage:
+        args.out = stage
+        build(args)

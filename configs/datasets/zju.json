@@ -1,0 +1,14 @@
+{
+  "name": "zju",
+  "layout": "zju",
+  "root_env": "ZJU_SMALL",
+  "masks_env": "ZJU_MASKS",
+  "category": "fabric",
+  "labels": ["pattern16", "pattern17", "pattern18", "pattern19"],
+  "splits": {"train": [1, 6], "val": [7, 9], "holdout": [10, 18]},
+  "size": 256,
+  "resize": "lanczos",
+  "background": "mixed",
+  "normals_per_label": 4,
+  "prompt": "Edit this grayscale textile inspection photograph ({label}). Replace the solid magenta guide with a subtle realistic weaving defect following the marked shape. Remove all magenta. Keep the surrounding gray fabric, weave texture, lighting and framing unchanged."
+}

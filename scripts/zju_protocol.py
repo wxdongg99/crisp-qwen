@@ -6,23 +6,22 @@ from pathlib import Path
 
 import numpy as np
 
+from dataset_spec import REAL_IDS as REAL_IDS, SPLITS as SPLITS, ZJU
 from zju_common import digest, read, require
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
-SIZE = 256
+SIZE = ZJU["size"]
 IMAGE_SIZE = (SIZE, SIZE)
 GRID = SIZE // 16
 TARGET_TOKENS = GRID * GRID
 GUIDE_SLOTS = TARGET_TOKENS // 4
 LATENT_CHANNELS = 64
 TAIL_COUNT = 2
-CLASSES = [f"pattern{i}" for i in range(16, 20)]
-SPLITS = {"train": range(1, 7), "val": range(7, 10), "holdout": range(10, 19)}
-REAL_IDS = {f"{label}_{i:03}": split for label in CLASSES for split, ids in SPLITS.items() for i in ids}
+CLASSES = ZJU["labels"]
 TRAIN = len(CLASSES) * len(SPLITS["train"])
 VALIDATION = len(CLASSES) * len(SPLITS["val"])
 HOLDOUT = len(CLASSES) * len(SPLITS["holdout"])
-NORMALS_PER_PATTERN = 4
+NORMALS_PER_PATTERN = ZJU["normals_per_label"]
 NORMAL_POOL = NORMALS_PER_PATTERN * len(CLASSES)
 RENDER_SEEDS = (42, 43)
 PILOT_RENDER_STEPS = 40
