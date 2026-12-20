@@ -152,6 +152,8 @@ loss = sq.mean()  # 默认 global，batch 1
 
 ## 共享 LoRA 与布种专用的小 LoRA
 
+[Q95 三组对照](ZJU_ROUTED.md)包含同一批底图和掩膜上的三种子分类、定位及关闭和错配小分支的实验。
+
 `--name routed --tune lora_routed` 训练一份共享权重和四份专用权重。默认共享 rank 8，每个布种 rank 2。用 `--private-rank N` 选择一个大于零且低于共享 rank 的整数。每个分支的 alpha 取自身 rank，dropout 为零。
 
 每个 DiT 注意力的 Q、K、V 和输出投影同时计算两项增量。若当前训练样本的目标布种为 $c$，则

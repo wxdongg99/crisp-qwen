@@ -78,7 +78,7 @@ paired decoder-only test on the independent pattern models.
 
 Independent LoRAs are the provisional default for classification. See the [matched 8,000-update study](docs/ZJU_EQUAL_BUDGET.md) for per-seed classification and localization and the [single-process GPU checks](docs/ZJU_SEQUENTIAL_LORA.md) for memory and recovery.
 
-For a shared LoRA plus one smaller LoRA per target fabric, use `--name routed --tune lora_routed --private-rank 2`. See the [training and inference guide](docs/ZJU_IMG2IMG_FLOW.md) for routing, checkpoint layout and branch controls.
+For a shared LoRA plus one smaller LoRA per target fabric, use `--name routed --tune lora_routed --private-rank 2`. See the [training and inference guide](docs/ZJU_IMG2IMG_FLOW.md) for routing, checkpoint layout and branch controls. The [Q95 comparison](docs/ZJU_ROUTED.md) reports three downstream seeds against shared and independent LoRAs at equal total steps.
 
 The [joint LoRA and fabric-token comparison](docs/ZJU_SHARED_TOKEN.md) reports the 8k Q95 classification, localization and token controls.
 

@@ -1,0 +1,10 @@
+method,seed,n,correct,unchanged,filled_correct,normal_correct
+shared8k,0,36,11,28,9,12
+shared8k,7,36,15,26,10,8
+shared8k,42,36,20,31,15,13
+pattern_lora,0,36,16,25,9,9
+pattern_lora,7,36,17,27,9,9
+pattern_lora,42,36,17,23,10,6
+routed8k,0,36,15,25,9,6
+routed8k,7,36,17,28,12,9
+routed8k,42,36,19,28,14,8

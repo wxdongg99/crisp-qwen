@@ -1,0 +1,10 @@
+method,seed,n,official_allows_tf32,allowed_correct,disabled_correct,flips,images
+shared8k,0,36,True,11,11,0,
+shared8k,7,36,True,15,15,0,
+shared8k,42,36,True,20,20,0,
+pattern_lora,0,36,True,16,16,0,
+pattern_lora,7,36,True,17,17,0,
+pattern_lora,42,36,True,17,17,0,
+routed8k,0,36,True,15,14,1,pattern18_017
+routed8k,7,36,True,17,17,0,
+routed8k,42,36,True,19,19,0,

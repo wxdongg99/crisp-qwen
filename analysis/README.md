@@ -20,6 +20,8 @@
 
 [private_validation.py](private_validation.py) 用全部常驻的 PEFT 权重复算目标小分支、关闭小分支和循环错配三种条件。[private_edits.py](private_edits.py) 对现有的完整生成批次做相同条件的成图检查。用 Qwen 环境运行 `render`，用含 SciPy 和 scikit-learn 的 CRISP 环境运行 `measure`。
 
+[holdout.py](holdout.py) 通过像素哈希匹配末轮分类预测和真实图定位分数，生成可按种子、布种和缺陷面积浏览的离线页。[cudnn_replay.py](cudnn_replay.py) 在同一张显卡上固定模型和批次，核对允许和禁用 cuDNN TF32 时的留出分类。运行示例见[小分支对照](../docs/ZJU_ROUTED.md)。
+
 ## 历史归档
 
 本目录保存 2026-12-16 从本地实验输出中找回的 52 个 Python 源文件。原始相对路径和文件字节保存在 [archive](archive)，校验清单见 [SHA256SUMS](SHA256SUMS)。这些脚本记录各实验当时的分析口径，包括中间尝试和失败对照。日常维护、训练、复算优先使用 [scripts](../scripts) 及[实验说明](../docs/ZJU_MAINTENANCE.md)。
