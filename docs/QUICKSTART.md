@@ -59,12 +59,14 @@ tools/experiment --run "$OUTPUT_ROOT/candle-smoke" --dataset visa --category can
 |数据|目录或规则|
 |---|---|
 |真实异常|`ROOT/<品类>/test/<缺陷>/`。文件名纯数字时按数值排序，其余按名称排序。|
-|真实标注|`ROOT/<品类>/ground_truth/<缺陷>/`。按文件主名配对，MVTec 后缀为 `_mask`，VisA 后缀为空。支持 0/1 和 0/255 PNG。|
+|真实标注|`ROOT/<品类>/ground_truth/<缺陷>/`。按文件主名配对，MVTec 后缀为 `_mask`，VisA 后缀为空。支持 0/1、0/255 和 0、1、2、4 等多标签 PNG。|
 |正常样本|`train/good` 中选同品类底图，有 `all/` 时优先使用。`test/good` 只做评测。|
 |生成掩膜|`MASKS/<品类>/<缺陷>/`。使用独立生成的掩膜库，避免引入真实评测标注。|
 |独立缓存|`units/<缺陷>/` 分别保存 `pilot/data`、`data`、`train` 和 `render`。不同长度的提示词不会共享固定形状的文本缓存。|
 |导出|`sets/<方法>/<品类>/<缺陷>/{image,mask,ori}/` 三个目录均为按编号对齐的 PNG。|
 |原生评测|`units/mvtec-input` 引用原图并提供统一命名、0/255 的原尺寸标注，兼容 new_crisp 的路径与掩膜约定。分数见 `native.json`、`REPORT.md`。|
+
+真实标注和生成掩膜都在缩放前按 new_crisp 规则二值化。存在亮度 ≥127.5 的像素时只保留这些像素，避免把 JPEG 边缘噪声当作缺陷。否则保留所有正值，包括整数标签 1、2、4。调色板 PNG 读取类别索引。全零文件仍然没有缺陷。
 
 掩膜默认 `strict`，发现空掩膜或全图掩膜就停止。显式选择 `valid` 会按顺序跳过无效掩膜，有效文件不足会停止。只有 `cycle` 会在不足时按顺序重复有效文件。三种模式均在 `units/cohort.json` 记录跳过的文件、不同掩膜像素图数量和复用次数。有效文件不同也可能有相同像素。
 

@@ -8,9 +8,10 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 from PIL import Image
 
-from anomaly_data import matched, prepare, select_masks, split_keys
+from anomaly_data import binary, foreground, matched, prepare, select_masks, split_keys
 from crisp_evaluation import classification, localization
 from dataset_spec import panel_for, profile
 from experiment import flags, main, select_stages
@@ -118,6 +119,21 @@ class DatasetTests(unittest.TestCase):
             split_keys(profile("visa"), self.label, 2)
         split = split_keys(profile("visa"), self.label, 3)
         self.assertEqual([len(v) for v in split.values()], [1, 2, 0])
+
+    def test_multilabel_foreground_in_real_and_generated_masks(self):
+        ids = np.array([[0, 1, 2, 4], [4, 2, 1, 0]], dtype=np.uint8)
+        for mode in ("L", "P"):
+            mask = Image.fromarray(ids)
+            if mode == "P":
+                mask.putpalette(bytes(768))
+            path = self.masks / (mode + ".png")
+            mask.save(path)
+            np.testing.assert_array_equal(np.asarray(binary(path)), (ids > 0) * 255)
+            selected, _ = select_masks([path], "stretch", 1, "strict")
+            self.assertEqual(selected, [path])
+        intensities = np.array([0, 1, 2, 4, 127, 128, 250, 255], dtype=np.uint8)
+        np.testing.assert_array_equal(foreground(intensities), intensities >= 128)
+        self.assertFalse(foreground(np.zeros(3)).any())
 
     def test_mask_reuse_requires_explicit_choice(self):
         blank = self.masks / "blank.png"

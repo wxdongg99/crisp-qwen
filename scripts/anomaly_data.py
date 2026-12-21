@@ -68,10 +68,19 @@ def rgb(path, policy):
         return resize(im.convert("RGB"), policy)
 
 
+def foreground(values):
+    """Match new_crisp normalize_gt_mask_array on single-channel annotations and mask banks."""
+    # Prefer a white foreground when present so that JPEG ringing stays background.
+    # Low integer class IDs are labels, not intensities.
+    high = values >= 127.5
+    return high if high.any() else values > 0
+
+
 def binary(path, *, allow_empty=False):
     with Image.open(path) as im:
-        a = np.asarray(im.convert("L"))
-    keep = a > 0 if a.max() <= 1 and path.suffix.lower() not in (".jpg", ".jpeg") else a >= 128
+        # A palette can map a nonzero class to black. Preserve its class index.
+        values = np.asarray(im if im.mode in ("P", "I", "I;16") else im.convert("L"))
+    keep = foreground(values)
     if not allow_empty:
         require(keep.any() and not keep.all(), f"Empty or full mask: {path}")
     return Image.fromarray(keep.astype("uint8") * 255)
