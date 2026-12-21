@@ -1,0 +1,12 @@
+{
+  "grid/bent": "Two or three tiny separated white flecks, scattered far apart, with large black gaps between them. They mark bent strands on a grid.",
+  "grid/broken": "A few separated jagged white fragments distributed across a wide area. They mark broken grid wires. Each fragment is small.",
+  "grid/glue": "One compact small white patch, roughly round with irregular edges, marking glue on a grid.",
+  "grid/metal_contamination": "A single small, solid angular white speck with a slightly uneven outline marking metal contamination on a grid.",
+  "grid/thread": "A thin winding white filament with a loose curved end, like a piece of thread on a grid.",
+  "leather/color": "One small irregular white smudge marking a discolored patch of leather.",
+  "leather/cut": "A very thin elongated white slit, tapered at the ends, marking a knife cut in leather.",
+  "leather/fold": "One long white crease with a broad, slightly curved middle and narrow ends marking a fold in leather.",
+  "leather/glue": "A solid irregular white splash with a lumpy outline marking a small glue stain on leather.",
+  "leather/poke": "One isolated tiny round white dot, the size of a pinhole, marking a puncture in leather."
+}

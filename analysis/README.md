@@ -24,6 +24,8 @@
 
 [MVTec 五种子对照](mvtec_transfer/README.md)保存 Grid 和 Leather 的配对训练、上游测试函数重放和逐种子统计。它使用独立的 30 轮分类和 200 轮定位选轮规则。
 
+[t2i_masks.py](t2i_masks.py) 在合成掩膜上检查边界、重复、面积分布和刚性对齐 IoU，并导出可用于 Img2Img 的候选掩膜。[训练和复算说明](../docs/T2I_MASKS.md)记录了对照条件。
+
 ## 历史归档
 
 本目录保存 2026-12-16 从本地实验输出中找回的 52 个 Python 源文件。原始相对路径和文件字节保存在 [archive](archive)，校验清单见 [SHA256SUMS](SHA256SUMS)。这些脚本记录各实验当时的分析口径，包括中间尝试和失败对照。日常维护、训练、复算优先使用 [scripts](../scripts) 及[实验说明](../docs/ZJU_MAINTENANCE.md)。
