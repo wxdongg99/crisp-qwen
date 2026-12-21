@@ -5,6 +5,7 @@ import importlib.util
 from collections import deque
 from pathlib import Path
 from train_t2i_mask import TRAINER, SOURCE_SHA, command, WEIGHTS
+from t2i_resume import SAMPLER, Shuffle, fingerprint, runtime_rng, seal, verify_state
 from zju_common import require, read, digest, atomic_json, staged_dir
 
 STEPS = list(range(10, 1001, 10))
@@ -24,17 +25,16 @@ def compare(live, archive):
     return dict(exact=count == 0, different=count, total=total, max_abs=delta)
 
 
-def replay_batches(epoch, length, start, restore_cpu):
-    """The pinned bucket sampler shuffles an entire epoch with its own random.Random."""
-    full, remainder = divmod(start, length)
-    for _ in range(full):
-        require(len(list(epoch())) == length, "Incorrect bucket count")
-    current = list(epoch())
-    require(len(current) == length, "Incomplete epoch")
-    if remainder:
-        # DataLoader consumed an extra worker base seed when it reopened a partial epoch.
-        restore_cpu()
-    yield from current[remainder:]
+def restore_batches(cursor, ref, step, rng):
+    import torch
+
+    def reset_cpu():
+        torch.set_rng_state(rng["torch_manual_seed"])
+
+    if (ref / SAMPLER).is_file():
+        cursor.restore(ref, step, reset_cpu)
+    else:
+        cursor.legacy(step, reset_cpu)
 
 
 def train(plan, idx, original, work, from_600=False):
@@ -110,24 +110,33 @@ def train(plan, idx, original, work, from_600=False):
 
     trainer.collate_fn = tracked
 
-    class RestoredSampler(trainer.BucketBatchSampler):
-        pending = True
-
-        def __iter__(self):
-            if not tracking or not self.pending:
-                yield from super().__iter__()
-                return
-            self.pending = False
-            yield from replay_batches(
-                super().__iter__, len(self), begin, lambda: torch.set_rng_state(rng["torch_manual_seed"])
-            )
-
+    identity = fingerprint(
+        [
+            case["panel"],
+            label,
+            SOURCE_SHA,
+            args.seed,
+            args.train_batch_size,
+            digest(folder / "metadata.jsonl"),
+        ]
+    )
+    cursor = Shuffle(identity)
+    trainer.BucketBatchSampler = cursor.wrap(trainer.BucketBatchSampler)
     if from_600:
-        # Original local Accelerate state only. Reject any drift in timing or tensor identities.
+        if (ref / SAMPLER).is_file():
+            verify_state(ref, begin, identity)
+        # This experiment only accepts the archived, local Accelerate state.
         rng = torch.load(ref / "random_states_0.pkl", map_location="cpu", weights_only=False)
-        trainer.BucketBatchSampler = RestoredSampler
 
     class Recorder(trainer.Accelerator):
+        def save_state(self, output_dir):
+            dest = Path(output_dir)
+            step = int(dest.name.split("-")[-1])
+            require(step == begin + len(self.events) + 1, "Unexpected save boundary")
+            with staged_dir(dest) as tmp:
+                super().save_state(str(tmp))
+                seal(cursor, tmp, step, {}, runtime_rng())
+
         def load_state(self, *a, **kw):
             import numpy as np
             import random
@@ -147,6 +156,7 @@ def train(plan, idx, original, work, from_600=False):
                 "GPU RNG mismatch",
             )
             require(self.num_processes == 1, "Single-device replay only")
+            restore_batches(cursor, ref, begin, rng)
             atomic_json(
                 job / "restore.json",
                 dict(step=begin, files={p.name: digest(p) for p in ref.iterdir() if p.is_file()}),

@@ -8,10 +8,13 @@ from statistics import mean
 from t2i_validation import build_banks, on_device, summary, validate
 from t2i_alignment import Trace, measure, first_signal
 from train_t2i_mask import TRAINER, SOURCE_SHA
-from zju_common import atomic_save, digest, read, require, write_csv
+from t2i_resume import Shuffle, fingerprint, runtime_rng, history, prefixes, seal, verify_state
+from zju_common import atomic_save, digest, read, require, staged_dir, write_csv
 
 
-def monitored_accelerator(base, schedule, inputs, ids, output, *, probes=None, feature_steps=()):
+def monitored_accelerator(
+    base, schedule, inputs, ids, output, *, probes=None, feature_steps=(), cursor=None, resume=None
+):
     """Inject only into the isolated trainer module. Use Accelerate's public model/log methods."""
 
     class MonitoredAccelerator(base):
@@ -26,7 +29,80 @@ def monitored_accelerator(base, schedule, inputs, ids, output, *, probes=None, f
             self.interval = []
             self.traces = {key: Trace() for key in (probes or {})}
             self.alignment = []
-            super().log(self.observe(0), step=0)
+            self.pending = None
+            if resume is None:
+                super().log(self.observe(0), step=0)
+                return
+            logs = resume["logs"]
+            self.history = history(output, logs, "validation.csv")
+            self.alignment = history(output, logs, "alignment.csv")
+            upto = resume["step"]
+            require(
+                [r["step"] for r in self.history] == [s for s in schedule if s <= upto],
+                "Missing validation history",
+            )
+            require(
+                [(r["step"], r["group"]) for r in self.alignment]
+                == [(s, k) for s in feature_steps if s <= upto for k in self.traces],
+                "Missing alignment history",
+            )
+            if self.traces:
+                # The freshly initialized LoRA still has zero output until load_state.
+                measure(self.denoiser, probes, self.traces, 0)
+
+        def save_state(self, output_dir):
+            # The pinned trainer requests a save immediately BEFORE logging this update.
+            require(cursor is not None and self.pending is None, "Out-of-order checkpoint")
+            self.pending = Path(output_dir)
+
+        def commit(self, step):
+            import torch
+
+            dest = self.pending
+            require(dest == output / f"checkpoint-{step}", "Unmatched checkpoint request")
+            require(not schedule or step in schedule, "Unflushed training interval")
+            names = []
+            if self.history:
+                names.append("validation.csv")
+            if self.alignment:
+                names.append("alignment.csv")
+            with staged_dir(dest) as folder:
+                super().save_state(str(folder))
+                # Off-grid probes need just the preceding change vector, never all observations.
+                if self.alignment and 0 < self.alignment[-1]["step"] < step:
+                    torch.save(
+                        {k: t.last.detach().cpu().clone() for k, t in self.traces.items()},
+                        folder / "previous.pt",
+                    )
+                seal(cursor, folder, step, prefixes(output, names), runtime_rng())
+            self.pending = None
+
+        def load_state(self, input_dir):
+            import torch
+
+            require(
+                resume is not None and Path(input_dir) == output / f"checkpoint-{resume['step']}",
+                "Unexpected T2I resume",
+            )
+            super().load_state(input_dir)
+            require(runtime_rng() == resume["rng"], "Global RNG restore failed")
+            cpu = torch.get_rng_state()
+            cursor.restore(Path(input_dir), resume["step"], lambda: torch.set_rng_state(cpu))
+            if self.alignment:
+                last = self.alignment[-1]["step"]
+                if last == resume["step"]:
+                    measure(self.denoiser, probes, self.traces, last)
+                elif last:
+                    previous = torch.load(
+                        Path(input_dir) / "previous.pt", map_location="cpu", weights_only=True
+                    )
+                    for key, trace in self.traces.items():
+                        require(previous[key].shape == trace.base.shape, "Changed probe dimensions")
+                        trace.last = previous[key].to(trace.base)
+            print(
+                f"Restored step {resume['step']}, epoch {resume['epoch']}, batch offset {resume['offset']}/{resume['batches']}",
+                flush=True,
+            )
 
         def observe(self, step):
             metrics = self.measure(step) if step in schedule else {}
@@ -77,7 +153,10 @@ def monitored_accelerator(base, schedule, inputs, ids, output, *, probes=None, f
                     self.interval.append(values["loss"])
                 if step in schedule or step in feature_steps:
                     values = {**values, **self.observe(step)}
-            return super().log(values, step=step, **kwargs)
+            result = super().log(values, step=step, **kwargs)
+            if self.pending is not None:
+                self.commit(step)
+            return result
 
     return MonitoredAccelerator
 
@@ -94,11 +173,27 @@ def run(plan_path, label, argv):
     args = trainer.args = trainer.parse_args(argv)
     plan = read(plan_path)
     require(
-        args.gradient_accumulation_steps == 1 and not args.resume_from_checkpoint,
-        "Expected a fresh mask run",
+        args.gradient_accumulation_steps == 1
+        and args.dataloader_num_workers == 0
+        and args.seed is not None
+        and args.cache_latents,
+        "Shuffle recovery needs the single-device, seeded, cached T2I protocol",
     )
+    identity = plan.get("identity") or fingerprint([plan["manifest"], plan["arm"], label, args.seed])
+    cursor = Shuffle(identity)
+    trainer.BucketBatchSampler = cursor.wrap(trainer.BucketBatchSampler)
+    resume = None
+    if args.resume_from_checkpoint:
+        folder = Path(args.output_dir) / args.resume_from_checkpoint
+        step = int(folder.name.split("-")[-1])
+        require(
+            0 < step < args.max_train_steps and args.resume_from_checkpoint == f"checkpoint-{step}",
+            "Invalid resume step",
+        )
+        resume = verify_state(folder, step, identity)
     cache = plan_path.with_suffix(".pt")
-    if not cache.exists():
+    enabled = bool(plan["steps"] or plan["feature_steps"])
+    if enabled and not cache.exists():
         bank = build_banks(
             Path(plan["panel"]),
             args.pretrained_model_name_or_path,
@@ -111,7 +206,7 @@ def run(plan_path, label, argv):
         del bank
         gc.collect()
         torch.cuda.empty_cache()
-    bank = torch.load(cache, map_location="cpu", weights_only=True)
+    bank = torch.load(cache, map_location="cpu", weights_only=True) if enabled else {}
     keys = [label] if label else list(plan["groups"])
     ids = {k: plan["ids"][k] for k in keys} if plan["steps"] else {}
     inputs = on_device(bank["validation"], keys) if ids else {}
@@ -125,6 +220,8 @@ def run(plan_path, label, argv):
         Path(args.output_dir),
         probes=probes,
         feature_steps=plan["feature_steps"],
+        cursor=cursor,
+        resume=resume,
     )
     trainer.main(args)
 

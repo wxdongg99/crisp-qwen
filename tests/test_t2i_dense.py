@@ -57,31 +57,23 @@ class DenseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             patch_keys(m, "wrong", bands)
 
-    def test_training_sampler_rewinds_only_the_incomplete_epoch(self):
-        import random
-        from analysis.t2i_dense_train import replay_batches
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "Torch")
+    def test_dense_restores_cursor_and_only_replays_pre_cursor_archives(self):
+        import tempfile
+        from unittest.mock import Mock
+        from pathlib import Path
+        from analysis.t2i_dense_train import restore_batches
+        from t2i_resume import SAMPLER
 
-        for n in [15, 21]:
-
-            def epoch_factory():
-                rng = random.Random(23)
-
-                def epoch():
-                    a = list(range(n * 4))
-                    rng.shuffle(a)
-                    b = [a[i : i + 4] for i in range(0, len(a), 4)]
-                    rng.shuffle(b)
-                    return iter(b)
-
-                return epoch
-
-            original = epoch_factory()
-            expected = [v for _ in range(44) for v in original()]
-            resume = epoch_factory()
-            calls = []
-            first = list(replay_batches(resume, n, 600, lambda: calls.append(True)))
-            self.assertEqual(first + list(resume()), expected[600 : 600 + len(first) + n])
-            self.assertEqual(len(calls), int(600 % n > 0))
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            cursor = Mock()
+            restore_batches(cursor, p, 600, {})
+            cursor.legacy.assert_called_once()
+            (p / SAMPLER).touch()
+            restore_batches(cursor, p, 600, {})
+            cursor.restore.assert_called_once()
+            cursor.legacy.assert_called_once()
 
     def test_delta_is_separate_for_each_trajectory_and_stays_causal(self):
         from analysis.t2i_dense_analysis import differences

@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 from dataset_spec import component
 from t2i_policy import PRESET, budgets
+from t2i_resume import fingerprint, latest, verify_state
 from t2i_validation import TIMES, POSTERIOR_SEED, NOISE_SEED, validation_ids, summary
 from zju_common import ROOT, atomic_json, digest, locked, read, require, staged_dir, write_csv
 from zju_vae import add_vae, default_model, resolve_vae
@@ -176,8 +177,41 @@ def monitoring(meta, lengths, checkpoint, every, alignment):
     return plan, schedules
 
 
+def finished(folder, registry, route):
+    if route not in registry:
+        return False
+    require(digest(folder / WEIGHTS) == registry[route], f"Completed adapter changed: {route}")
+    return True
+
+
+def worker_command(job, tag, meta, key, model, folder, out, start):
+    plan = tag["validation"]
+    schedule = plan["by_group"][key] if key and plan else (plan["steps"] if plan else [])
+    n = tag["steps_by_group"][key or "shared"]
+    size = meta["dataset"]["size"]
+    interval = tag["alignment_steps"]
+    atomic_json(
+        job,
+        dict(
+            panel=tag["options"]["panel"],
+            manifest=tag["manifest"],
+            groups=list(meta["groups"]),
+            steps=schedule,
+            ids=plan["ids"] if plan else {},
+            feature_steps=list(range(0, n + 1, interval)) if interval else [],
+            arm=tag["arm"],
+            identity=fingerprint([tag, key]),
+        ),
+    )
+    argv = command(model, folder, out, size, n, tag["seed"], tag["checkpoint_steps"], job=job, label=key)
+    if start:
+        argv.extend(["--resume_from_checkpoint", f"checkpoint-{start}"])
+    return argv
+
+
 def launch(args):
     require(digest(TRAINER) == SOURCE_SHA, "Check the upstream trainer revision before running")
+    require(args.panel is not None, "A new run requires --panel")
     data = args.panel.resolve()
     meta, split = verify(data, args.arm)
     lengths, checkpoint, preset = budgets(meta, args, read(PRESET))
@@ -188,7 +222,7 @@ def launch(args):
         and all(0 < s <= min(lengths.values()) and s % checkpoint == 0 for s in args.export_steps),
         "Exports need distinct checkpoint multiples available for every selected LoRA",
     )
-    plan, schedules = monitoring(meta, lengths, checkpoint, args.validation_steps, args.alignment_steps)
+    plan, _ = monitoring(meta, lengths, checkpoint, args.validation_steps, args.alignment_steps)
     vae = resolve_vae(args.model, args.vae)
     tag = dict(
         manifest=digest(data / "manifest.json"),
@@ -205,11 +239,32 @@ def launch(args):
         seed=args.seed,
         independent=None not in lengths,
         validation=plan,
+        options=dict(
+            panel=str(data),
+            model=str(Path(args.model).resolve()),
+            vae=args.vae,
+            arm=args.arm,
+            independent=args.independent,
+            steps=args.steps,
+            checkpoint_steps=args.checkpoint_steps,
+            seed=args.seed,
+            validation_steps=args.validation_steps,
+            alignment_steps=args.alignment_steps,
+            export_steps=args.export_steps,
+        ),
     )
     root = args.out.resolve()
-    require(not root.exists(), f"Refusing to replace {root}")
-    root.mkdir(parents=True)
-    atomic_json(root / "training.json", tag)
+    registry = root / "completed.json"
+    completed = {}
+    if args.resume:
+        require(read(root / "training.json") == tag, "Different T2I configuration or data")
+        if registry.is_file():
+            completed = read(registry)
+        require(set(completed) <= set(tag["steps_by_group"]), "Unknown completed route")
+    else:
+        require(not root.exists(), f"Refusing to replace {root}")
+        root.mkdir(parents=True)
+        atomic_json(root / "training.json", tag)
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_DATASETS_OFFLINE="1")
     with TemporaryDirectory(dir=root) as cache:
         # Use the selected full VAE via a local model view. Upstream and base weights stay untouched.
@@ -221,27 +276,22 @@ def launch(args):
         job = Path(cache) / "validation.json"
         runs = {}
         for key, n in lengths.items():
-            if plan or args.alignment_steps:
-                feature_steps = (
-                    list(range(0, n + 1, args.alignment_steps)) if args.alignment_steps else []
-                )
-                atomic_json(
-                    job,
-                    dict(
-                        panel=str(data),
-                        manifest=tag["manifest"],
-                        groups=list(split),
-                        steps=schedules[key],
-                        ids=plan["ids"] if plan else {},
-                        feature_steps=feature_steps,
-                        arm=args.arm,
-                    ),
-                )
-            out = root
+            route = key or "shared"
+            out = root / key if key else root
+            runs[key] = out
+            if finished(out, completed, route):
+                print("Verified completed adapter", route, flush=True)
+                continue
+            start = latest(out) if args.resume else 0
+            require(start <= n and start % checkpoint == 0, "Checkpoint outside the run schedule")
+            if start:
+                print("Restoring", route, "from", start, flush=True)
+            elif args.resume:
+                require(not (out / WEIGHTS).exists(), "Unregistered adapter without a checkpoint")
+                print("No saved update for", route, "starting at step zero", flush=True)
             folder = data / args.arm
             if key is not None:
                 category, defect = map(component, key.split("/"))
-                out = root / category / defect
                 subset = Path(cache) / "targets" / category / defect
                 subset.mkdir(parents=True)
                 for row in split[key]:
@@ -249,23 +299,41 @@ def launch(args):
                     (subset / name).symlink_to(folder / name)
                 (subset / "metadata.jsonl").write_text("".join(json.dumps(r) + "\n" for r in split[key]))
                 folder = subset
-            cmd = command(
-                model,
-                folder,
-                out,
-                meta["dataset"]["size"],
-                n,
-                args.seed,
-                checkpoint,
-                job=job if plan or args.alignment_steps else None,
-                label=key,
-            )
-            subprocess.run(cmd, check=True, env=env)
-            runs[key] = out
+            if start == n:
+                # A crash after the final checkpoint but before the final export must not add an update.
+                src = out / f"checkpoint-{n}"
+                verify_state(src, n, fingerprint([tag, key]))
+                if not (out / WEIGHTS).exists():
+                    os.link(src / WEIGHTS, out / WEIGHTS)
+                else:
+                    from safetensors.torch import load_file
+
+                    a, b = (load_file(str(p / WEIGHTS)) for p in (src, out))
+                    require(
+                        a.keys() == b.keys() and all(a[k].equal(b[k]) for k in a),
+                        "Final adapter differs from checkpoint",
+                    )
+            else:
+                cmd = worker_command(job, tag, meta, key, model, folder, out, start)
+                subprocess.run(cmd, check=True, env=env)
+            completed[route] = digest(out / WEIGHTS)
+            atomic_json(registry, completed)
         if plan:
             collect_validation(root, runs, plan)
         weights = {key or "shared": digest(folder / WEIGHTS) for key, folder in runs.items()}
-        export_snapshots(root, tag["manifest"], runs, args.export_steps)
+        if args.resume and (root / "snapshots").exists():
+            for step in args.export_steps:
+                view = root / "snapshots" / str(step)
+                expected = {
+                    k or "shared": digest(v / f"checkpoint-{step}" / WEIGHTS) for k, v in runs.items()
+                }
+                require(
+                    read(view / "routes.json") == dict(manifest=tag["manifest"], weights=expected)
+                    and all(digest(view / (k or "") / WEIGHTS) == expected[k or "shared"] for k in runs),
+                    "Snapshot changed",
+                )
+        else:
+            export_snapshots(root, tag["manifest"], runs, args.export_steps)
         atomic_json(root / "routes.json", dict(manifest=tag["manifest"], weights=weights))
 
 
@@ -273,7 +341,12 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     add_vae(p)
     p.add_argument("--model", default=default_model())
-    p.add_argument("--panel", required=True, type=Path)
+    p.add_argument("--panel", type=Path)
+    p.add_argument(
+        "--resume",
+        action="store_true",
+        help="Restore the saved plan and latest complete checkpoint per adapter",
+    )
     p.add_argument("--arm", choices=["repeat", "augment"], default="repeat")
     p.add_argument("--out", type=Path, required=True)
     modes = p.add_mutually_exclusive_group()
@@ -306,4 +379,11 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=23)
     a = p.parse_args()
     with locked(a.out.parent / ("." + a.out.name + ".train.lock")):
+        if a.resume:
+            file = a.out / "training.json"
+            require(file.is_file(), "Missing training.json for --resume")
+            options = read(file).get("options")
+            require(options, "Legacy run has no saved shuffle state")
+            p.set_defaults(**options)
+            a = p.parse_args()
         launch(a)
