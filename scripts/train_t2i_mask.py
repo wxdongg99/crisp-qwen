@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from dataset_spec import component
-from zju_common import ROOT, atomic_json, digest, locked, read, require
+from zju_common import ROOT, atomic_json, digest, locked, read, require, staged_dir
 from zju_vae import add_vae, default_model, resolve_vae
 
 TRAINER = ROOT / "third_party/diffusers/examples/dreambooth/train_dreambooth_lora_qwenimage21.py"
@@ -51,7 +51,27 @@ def verify(panel, arm):
     return meta, split
 
 
-def command(model, folder, out, size, steps, seed):
+def export_snapshots(root, manifest, runs, steps):
+    """Index requested upstream checkpoints without copying optimizer files or weights."""
+    if not steps:
+        return
+    with staged_dir(root / "snapshots") as stage:
+        for step in steps:
+            weights = {}
+            for key, folder in runs.items():
+                src = folder / f"checkpoint-{step}" / WEIGHTS
+                out = stage / str(step)
+                if key is not None:
+                    category, defect = map(component, key.split("/"))
+                    out = out / category / defect
+                out.mkdir(parents=True, exist_ok=True)
+                require(src.is_file() and src.stat().st_size, f"Missing snapshot {src}")
+                os.link(src, out / WEIGHTS)
+                weights[key or "shared"] = digest(src)
+            atomic_json(stage / str(step) / "routes.json", dict(manifest=manifest, weights=weights))
+
+
+def command(model, folder, out, size, steps, seed, checkpoint_steps=250):
     return [
         sys.executable,
         "-B",
@@ -91,7 +111,7 @@ def command(model, folder, out, size, steps, seed):
         "--max_train_steps",
         str(steps),
         "--checkpointing_steps",
-        "250",
+        str(checkpoint_steps),
         "--report_to",
         "tensorboard",
         "--skip_final_inference",
@@ -108,6 +128,12 @@ def launch(args):
         args.steps > 0 and meta["per_class"] % 4 == 0,
         "Use a positive budget and multiples of four targets per label",
     )
+    require(
+        args.checkpoint_steps > 0
+        and len(set(args.export_steps)) == len(args.export_steps)
+        and all(0 < s <= args.steps and s % args.checkpoint_steps == 0 for s in args.export_steps),
+        "Exports need distinct checkpoint multiples within the training budget",
+    )
     vae = resolve_vae(args.model, args.vae)
     tag = dict(
         manifest=digest(data / "manifest.json"),
@@ -116,6 +142,8 @@ def launch(args):
         model=str(Path(args.model).resolve()),
         vae=vae.identity,
         steps=args.steps,
+        checkpoint_steps=args.checkpoint_steps,
+        export_steps=args.export_steps,
         seed=args.seed,
         independent=args.independent,
     )
@@ -131,7 +159,7 @@ def launch(args):
         for name in ("text_encoder", "processor", "transformer", "scheduler", "model_index.json"):
             (model / name).symlink_to((Path(args.model) / name).resolve(strict=True))
         (model / "vae").symlink_to(vae.path.resolve(strict=True))
-        weights = {}
+        runs = {}
         for key in split if args.independent else [None]:
             out = root
             folder = data / args.arm
@@ -146,11 +174,21 @@ def launch(args):
                 (subset / "metadata.jsonl").write_text("".join(json.dumps(r) + "\n" for r in split[key]))
                 folder = subset
             subprocess.run(
-                command(model, folder, out, meta["dataset"]["size"], args.steps, args.seed),
+                command(
+                    model,
+                    folder,
+                    out,
+                    meta["dataset"]["size"],
+                    args.steps,
+                    args.seed,
+                    args.checkpoint_steps,
+                ),
                 check=True,
                 env=env,
             )
-            weights[key or "shared"] = digest(out / WEIGHTS)
+            runs[key] = out
+        weights = {key or "shared": digest(folder / WEIGHTS) for key, folder in runs.items()}
+        export_snapshots(root, tag["manifest"], runs, args.export_steps)
         atomic_json(root / "routes.json", dict(manifest=tag["manifest"], weights=weights))
 
 
@@ -165,6 +203,16 @@ if __name__ == "__main__":
         "--independent", action="store_true", help="Run one official training process per defect"
     )
     p.add_argument("--steps", type=int, default=500, help="Optimizer steps per trained LoRA")
+    p.add_argument(
+        "--checkpoint-steps", type=int, default=250, help="Save upstream state every N updates"
+    )
+    p.add_argument(
+        "--export-steps",
+        type=int,
+        nargs="+",
+        default=[],
+        help="Prepare renderable snapshots at these saved steps",
+    )
     p.add_argument("--seed", type=int, default=23)
     a = p.parse_args()
     with locked(a.out.parent / ("." + a.out.name + ".train.lock")):

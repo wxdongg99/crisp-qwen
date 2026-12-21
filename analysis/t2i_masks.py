@@ -152,7 +152,7 @@ def export_bank(source, root, rows):
     return len(chosen)
 
 
-def audit(panel, source, dest, arm):
+def reference_data(panel):
     meta = read(panel / "manifest.json")
     require(digest(panel / "reference.npy") == meta["reference"], "Changed masks")
     ref = np.load(panel / "reference.npy", allow_pickle=False)
@@ -162,12 +162,17 @@ def audit(panel, source, dest, arm):
         "Changed reference identity",
     )
     bank = support(meta, ref)
+    real = [
+        dict(group=r["group"], index=i, pixels=r["pixels"], **describe(ref[i], r["group"], bank))
+        for i, r in enumerate(meta["rows"])
+        if r["role"] == "evaluation"
+    ]
+    return meta, ref, bank, real
+
+
+def audit(panel, source, dest, arm):
+    meta, ref, bank, real = reference_data(panel)
     with staged_dir(dest) as stage:
-        real = [
-            dict(group=r["group"], index=i, pixels=r["pixels"], **describe(ref[i], r["group"], bank))
-            for i, r in enumerate(meta["rows"])
-            if r["role"] == "evaluation"
-        ]
         write_csv(stage / "real.csv", real)
         write_csv(stage / "reference.csv", summarize(real, real))
         launch = read(source / "result.json")

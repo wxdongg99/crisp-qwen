@@ -1,6 +1,8 @@
 # 用 Qwen-Image-2.1 文生图 LoRA 生成缺陷掩膜
 
-**当前建议用形状描述和重复原始标注的共享 LoRA 做候选生成。** 在 Grid 和 Leather 的十种缺陷上，每类固定 16 个种子。该模型的 160 张输出都通过了非空和边界检查，160 份二值像素图互不相同。它仍有类别混淆与面积偏小的问题。原 CRISP 掩膜库和 Img2Img 默认训练流程保持不变。
+**最新结果见[十类独立 LoRA 500、1k、2k 对照](MVTEC_T2I_INDEPENDENT.md)。** 新一轮用相同形状词和每类 64 个固定种子比较两种训练方式。原 CRISP 掩膜库继续保留。
+
+以下为首轮先导实验。这里的共享 LoRA 使用形状描述和重复原始标注。 在 Grid 和 Leather 的十种缺陷上，每类固定 16 个种子。该模型的 160 张输出都通过了非空和边界检查，160 份二值像素图互不相同。它仍有类别混淆与面积偏小的问题。原 CRISP 掩膜库和 Img2Img 默认训练流程保持不变。
 
 [逐方案统计](MVTEC_T2I_MASK_SCORES.csv) · [各缺陷诊断](MVTEC_T2I_MASK_CLASSES.csv) · [训练回执摘要](MVTEC_T2I_MASK_TRAINING.csv) · [提示词](../configs/mvtec_mask_prompts.json)
 
@@ -35,7 +37,7 @@ CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$CRISP_PYTHON" analysis/t2i_masks.py
 
 - 训练在实验室 L20X 上完成。本机 RTX 4090 验证了推理。原版训练器在准备阶段同时将多个大模块置于显存，观察到单卡占用约 33 GiB。未验证 24 GiB 单卡直接训练。模型全部来自已存在的本地缓存。
 - 已有导出时只需[生成入口](../scripts/t2i_mask_render.py)。便携包的 `prompts.json` 可替代上面的生成清单。可用 `--labels grid/broken leather/cut` 指定子集。变更 `--seed` 可生成新候选。省略权重为底模对照。
-- 普通提示词省略 `--descriptions`，几何增强用 `--arm augment`。独立方案在训练时用 `--independent --steps 50`，推理时用 `--lora-root` 替代 `--lora`。单类训练预算为 50 步。
+- 普通提示词省略 `--descriptions`，几何增强用 `--arm augment`。独立方案在训练时用 `--independent --steps 50`，推理时用 `--lora-root` 替代 `--lora`。首轮实验的单类预算为 50 步。新实验使用 `--steps 2000 --checkpoint-steps 500 --export-steps 500 1000 2000`。
 - [数据准备](../scripts/t2i_mask_data.py)要求每类条数是原图数的公倍数，训练时每类条数还须能被 4 整除。重复组按固定顺序轮转原图。增强组保留每张原图的第一次出现，对其余访问做直角旋转、镜像和整数平移，保证前景像素数不变。二者每类 60 条、总计 600 条。含真实非训练标注的 `reference.npy` 只用于检查，训练路径仅指向目标子目录。
 - `render/raw` 保留所有原始输出，`render/mask` 保留全部二值化结果。[诊断程序](../analysis/t2i_masks.py)将通过检查、没有复制训练像素且在类内未重复的掩膜导出到 `audit/bank/<品类>/<缺陷>/`。检查实际数量后可作为 [tools/experiment](QUICKSTART.md) 的 `--masks`。该轮每类仅 16 个候选，不能当作每类已有 500 个有效样本。便携提示词只够生成，完整诊断需要原始实验输入清单。
 
