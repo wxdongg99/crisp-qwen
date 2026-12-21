@@ -10,7 +10,7 @@ case "$mode" in
   all|--core) ;;
   *) echo "Usage: tools/check [--core]" >&2; exit 2 ;;
 esac
-paths=(scripts tests analysis/vae analysis/*.py)
+paths=(scripts tests analysis/vae analysis/mvtec_transfer analysis/*.py)
 if command -v "${RUFF:-ruff}" >/dev/null; then
   "${RUFF:-ruff}" check "${paths[@]}"
   "${RUFF:-ruff}" format --check "${paths[@]}"
@@ -26,7 +26,7 @@ PYTHONPYCACHEPREFIX="$cache" "$python_bin" -m compileall -q "${paths[@]}"
 "$python_bin" -O -m unittest tests.test_repository tests.test_zju_cohort tests.test_evaluation_policy
 if [[ $mode == --core ]]; then
   "$python_bin" -m unittest tests.test_model_download tests.test_zju_normals tests.test_zju_rotation \
-    tests.test_zju_pairs tests.test_zju_maskbank tests.test_zju_run tests.test_dataset_workflow
+    tests.test_zju_pairs tests.test_zju_maskbank tests.test_zju_run tests.test_dataset_workflow tests.test_mvtec_transfer
   exit
 fi
 "$python_bin" -c 'import sys; print("Qwen", sys.version); import diffusers, peft, torch'

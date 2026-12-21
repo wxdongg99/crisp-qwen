@@ -22,6 +22,8 @@
 
 [holdout.py](holdout.py) 通过像素哈希匹配末轮分类预测和真实图定位分数，生成可按种子、布种和缺陷面积浏览的离线页。[cudnn_replay.py](cudnn_replay.py) 在同一张显卡上固定模型和批次，核对允许和禁用 cuDNN TF32 时的留出分类。运行示例见[小分支对照](../docs/ZJU_ROUTED.md)。
 
+[MVTec 五种子对照](mvtec_transfer/README.md)保存 Grid 和 Leather 的配对训练、上游测试函数重放和逐种子统计。它使用独立的 30 轮分类和 200 轮定位选轮规则。
+
 ## 历史归档
 
 本目录保存 2026-12-16 从本地实验输出中找回的 52 个 Python 源文件。原始相对路径和文件字节保存在 [archive](archive)，校验清单见 [SHA256SUMS](SHA256SUMS)。这些脚本记录各实验当时的分析口径，包括中间尝试和失败对照。日常维护、训练、复算优先使用 [scripts](../scripts) 及[实验说明](../docs/ZJU_MAINTENANCE.md)。

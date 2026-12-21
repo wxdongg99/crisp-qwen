@@ -12,6 +12,8 @@ tools/experiment --run "$OUTPUT_ROOT/zju-independent-01" --gpus 0,1
 
 ZJU keeps its fixed splits and shared background pool. For MVTec or converted VisA use `--dataset mvtec --category grid` or `--dataset visa --category candle`. Each defect gets an independent model, with AnomalyDiffusion exports and native CRISP evaluation. The [stage reference](docs/QUICKSTART.md) covers small trials, mask policies and recovery.
 
+The [Grid and Leather five-seed study](docs/MVTEC_GRID_LEATHER_2K.md) compares 5,000 Qwen outputs against the matching CRISP Stage-A archive. See [paired evaluation and replay](analysis/mvtec_transfer/README.md) for the 30/200 protocol.
+
 Training and inference use the full local Texture-Fix VAE by default. Pass `--vae original` for stock ablations. See the [weight and cache rules](docs/MODEL.md) and [Q95 mixed-background protocol](docs/ZJU_Q95.md).
 
 See the [independent LoRA comparison](docs/ZJU_PATTERN_LORA.md) and [original three-arm study](docs/ZJU_Q95_RESULTS.md) for the 48-image validation set and 36-image holdout.
