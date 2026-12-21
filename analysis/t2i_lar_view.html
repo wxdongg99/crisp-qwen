@@ -1,0 +1,233 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>秩稳定了，掩膜就学好了吗？ · CRISP 研究手记</title>
+<style>
+:root{--bg:#f4f5f2;--ink:#172b33;--dim:#546b73;--line:#dfe6e4;--teal:#00796c;--blue:#3365b4;--red:#c75a37;--violet:#8157bc}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:15px/1.55 "Inter","Noto Sans CJK SC","Microsoft Yahei",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+main,nav>div,footer{max-width:1370px;margin:auto;padding:0 28px}h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,3vw,40px);letter-spacing:-1px;line-height:1.28;margin:11px 0 13px}h2{font-size:22px;line-height:1.38;margin-bottom:6px}h3{font-size:16px}small,.small{color:var(--dim);font-size:13px}a{color:var(--teal);text-underline-offset:3px}
+header{padding:29px 0 20px}.over{letter-spacing:2px;color:var(--teal);font:700 12px/1.5 ui-monospace,monospace}.flex,.selector,.tags,.legend{display:flex;align-items:center;gap:11px;flex-wrap:wrap}.spread{justify-content:space-between}.tags{gap:7px}.tags span{font-size:12px;border-radius:20px;border:1px solid #cad7d3;padding:4px 12px}.grid,.trio,.stats{display:grid;gap:15px;grid-template-columns:repeat(2,minmax(0,1fr))}.trio{grid-template-columns:repeat(3,minmax(0,1fr))}.stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;color:white;background:#36515a;border-radius:15px;overflow:hidden}.stats>div{padding:17px 20px;background:#15363f}.stats b{display:block;font-size:29px;letter-spacing:-.5px;font-weight:650}.stats span{font-size:13px;color:#cae0dd}.stats strong{color:#90e4ce}
+section{margin-top:18px;scroll-margin-top:78px}.card,.toolbar{background:white;border-radius:15px;border:1px solid var(--line);padding:17px 21px;min-width:0}.card>p,.caption{font-size:13px;line-height:1.7;color:var(--dim);margin-top:7px}.card h3+p{margin-top:3px}.line{display:flex;gap:8px;align-items:center}.box{padding:12px 16px;border-radius:9px;background:#edf6f2;color:#275349;font-size:14px}.box strong{color:var(--teal)}.space{margin-top:14px}.stack{display:grid;gap:14px}.sectionTitle{padding:10px 0;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.sectionTitle h2{margin:0}.sectionTitle em{margin-right:9px;color:var(--teal);font:700 15px monospace}
+nav{background:#fff;position:sticky;top:0;z-index:3;border-bottom:1px solid var(--line);box-shadow:0 2px 8px #14332a04}nav>div{display:flex;gap:25px;align-items:center;overflow:auto;white-space:nowrap}nav b{font:bold 14px monospace;letter-spacing:1px}nav a{font-size:14px;color:var(--dim);padding:15px 1px;text-decoration:none;border-bottom:3px solid transparent}nav a:hover,nav a:focus{color:var(--teal);border-color:var(--teal)}nav b:last-child{margin-left:auto;font-size:12px;font-weight:400;color:#556e73}
+button,select,input{font:inherit;cursor:pointer;max-width:100%;accent-color:var(--teal)}button,select{background:#fff;border:1px solid #ccd8d6;color:var(--ink);border-radius:8px;padding:6px 10px;line-height:1.42;font-size:14px}
+button:hover,button.on,button:focus-visible{border-color:var(--teal);color:var(--teal);background:#e7f7f1}button.primary{color:white;background:var(--teal);border-color:var(--teal)}.toolbar{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding:15px 18px}.toolbar label{color:var(--dim);font-size:13px}select{font-weight:600}.selector{gap:6px}.tick{display:inline-block;height:10px;width:10px;background:currentColor;border-radius:3px;margin-right:5px}.legend{gap:13px;margin-top:9px;font-size:12px;color:var(--dim)}
+svg{display:block;width:100%;height:auto;overflow:visible}.plot{margin-top:6px}svg text{font-size:11px;fill:#668087;font-family:inherit}svg .mark{cursor:pointer}svg .mark:hover{stroke:#25323a;stroke-width:2}.note{border-left:3px solid #89bfb2;padding-left:13px;margin:9px 0 0}.tip{display:none;position:fixed;background:#192f36;color:#fafdfd;z-index:20;border-radius:9px;pointer-events:none;font-size:13px;padding:10px 14px;white-space:pre;box-shadow:0 5px 13px #0f414522}
+.strip{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:8px;margin:14px 0 9px}.tile{padding:6px 4px;border-color:var(--line);font-variant-numeric:tabular-nums}.tile.on{box-shadow:0 0 0 2px var(--teal)}.tile img,.mimg{display:block;width:100%;aspect-ratio:1;background:#000;border-radius:5px}.tile img{margin:6px 0}.tile b{font-size:14px}.tile small{font-size:12px;display:block}.tile.hi small{color:var(--red);font-weight:600}.specimen{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.specimen b{font-size:14px}.specimen .mimg{margin-bottom:6px}.support{display:flex;flex-wrap:wrap;gap:7px}.support div{max-width:68px;position:relative;flex:1 0 51px}.support img{border:2px solid transparent;border-radius:5px}.support .picked img{border-color:#ed8141}.support i{display:block;background:var(--teal);height:5px;border-radius:5px;margin:5px 0}.support span{font-size:12px}.support div small{display:block}
+.heat{display:grid;grid-template-columns:19px repeat(32,1fr);gap:3px;align-items:center;margin-top:12px}.heat button{padding:0;border-radius:3px;border:1px solid transparent;width:100%;height:24px}.heat button.active{outline:2px solid #162f39;outline-offset:1px}.heat span{font-size:10px;text-align:center;color:#51666b}.band{height:22px;display:flex;width:100%;border-radius:6px;overflow:hidden;margin:16px 0 7px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;text-align:right}th,td{padding:9px 10px;border-bottom:1px solid #e6ecea}th{background:#f3f7f5;color:#53686f;font-weight:500}td:first-child,th:first-child{text-align:left}tr.chosen td{background:#e6f4ef;font-weight:600}tbody tr:hover td{background:#f4f9fb}td a{cursor:pointer;text-decoration:underline}details{margin-top:12px}summary{cursor:pointer;color:var(--teal);font-weight:600}footer{font-size:13px;color:var(--dim);margin:24px auto 50px}li{margin-bottom:8px}code{font-size:13px;background:#f1f4f4;padding:2px 5px;border-radius:4px}.big{font-size:23px;font-weight:650}.accent{color:var(--teal)}.bad{color:#ae4928}.nodes{display:flex;gap:9px;align-items:center;flex-wrap:wrap;font-size:13px;color:#496269}.nodes b{color:var(--ink)}.nodes i{color:#669a91;font-style:normal}#stepLabel{font-size:19px;font-weight:700;color:var(--teal);min-width:70px}
+@media(max-width:850px){main,nav>div,footer{padding:0 14px}.grid,.trio{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.stats b{font-size:23px}.stats>div{padding:12px}.card{padding:15px}.strip{overflow:auto;grid-template-columns:repeat(9,105px);padding:4px}nav>div{gap:17px}.toolbar{padding:12px}nav b:last-child{display:none}.heat{gap:2px}.heat button{height:20px}.big{font-size:20px}h2{font-size:19px}}
+.window{background:black;overflow:hidden;border-radius:5px;aspect-ratio:1}.window img{border-radius:0}.showcase>div{min-width:0}.showcase{display:grid;grid-template-columns:1.4fr 1fr;gap:20px}.mini{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.mini button{padding:4px;text-align:center;min-width:0}.mini figcaption{font-size:12px;line-height:1.6}.mini button .window{margin:5px 0}
+.mini figure{margin:0}.mini small{display:block;font-size:12px}.micro td,.micro th{padding:7px}.micro td:first-child,.micro th:first-child{text-align:left}
+@media(max-width:960px){.showcase{grid-template-columns:1fr}.mini{grid-template-columns:repeat(5, minmax(93px,1fr));overflow:auto}}
+</style></head><body>
+<nav><div><b>CRISP / LAB</b><a href="#start">核心发现</a><a href="#study">逐张看掩膜</a><a href="#signals">拆解信号</a><a href="#case">新种子复核</a><a href="#budget">停训对照</a><a href="#evidence">预测能力</a><a href="#methods">方法</a><b>2026 · 12 · 21</b></div></nav>
+<main id="start"><header><div class="flex spread"><div class="over">RESEARCH NOTES &nbsp; / &nbsp; QWEN IMAGE 2.1 &nbsp; + &nbsp; LORA</div><div class="tags"><span>MVTec · VisA</span><span>T2I 掩膜生成</span><span>离线重放</span></div></div>
+<h1>秩稳定了，掩膜就学好了吗？</h1><p>把同一批训练掩膜、噪声和生成种子固定下来，看参数、特征和生成结果各自在什么时候发生变化。</p></header>
+<div class="stats"><div><span>独立缺陷模型</span><b>28 <strong>×</strong> 10</b><span>280 份阶段权重 · 每 100 步</span></div><div><span>秩稳定条件首次满足</span><b>27 <strong>/ 28</strong></b><span>在 300 步已连续两次达标</span></div><div><span>加上秩条件后改变的决策</span><b>0 <strong>/ 28</strong></b><span>与四档等权相关性逐一相同</span></div><div><span>累计生成尝试</span><b>19,136</b><span>16,128 次主组 + 3,008 次新种子</span></div></div>
+<section id="overview"><div class="sectionTitle"><h2><em>01</em>参数还在变化，秩已经趋缓</h2><span class="small">所有缺陷等权平均 · 悬停读数</span></div>
+<div class="grid"><div class="card"><h3>更新幅度与谱的分散程度</h3><p>把各缺陷的第 100 步记为 1，分别观察整体更新范数和有效秩的相对变化。</p><div id="bigRank"></div>
+<div class="box" id="overviewText"></div></div>
+<div class="card"><h3>四档噪声学得一样快吗？</h3><p>前景速度相对底模的变化方向，与前一个存档比较。越接近 1，方向越稳定。</p><div id="bigCorr"></div><div class="box" id="noiseText"></div></div></div></section>
+<section id="study"><div class="sectionTitle"><h2><em>02</em>同一个生成种子，九个训练阶段</h2><div class="selector" id="cases"></div></div>
+<div class="toolbar"><div class="selector"><label for="group">缺陷</label><select id="group"></select></div><div class="selector"><button id="prev">上一张</button><label for="seed">种子</label><select id="seed"></select><button id="next">下一张</button><button id="similar">找近似模板</button></div></div>
+<div class="card space"><div id="story" class="nodes"></div><div class="strip" id="strip"></div><p>点击阶段切换下方图表。图下为与本类训练模板的最高对齐 IoU，着色依据未舍入的值。橙色表示 ≥ 0.80，分数不包含验证损失。黑色区域是背景。</p></div>
+<div class="grid space"><div class="card"><div class="flex spread"><h3>生成图与训练模板</h3><button id="zoom">放大前景</button><span class="small" id="maskScore"></span></div><div id="pair" class="specimen space"></div><p>默认显示原始位置，放大视图各自居中，只用于看轮廓。评分时允许整数平移、直角旋转和镜像，不缩放。并列时展示第一个最近模板。</p></div>
+<div class="card"><h3>64 个种子最常走向哪张训练图？</h3><p>下方横条表示各模板被选为最近邻的比例。只有有效生成图参加分配，并列时平分。橙框指向当前样本的最近邻。</p><div class="support space" id="support"></div><div id="exposure"></div><div id="focusText" class="box"></div></div></div></section>
+<section id="signals"><div class="sectionTitle"><h2><em>03</em>沿着一次预测追踪信号</h2><span id="which" class="small"></span></div>
+<div class="toolbar"><div class="nodes"><b>训练掩膜</b><i>→</i>四档固定噪声<i>→</i><b>32 个 DiT 块</b><i>→</i>前景速度<i>→</i><b>还原潜变量</b></div><div class="selector"><button id="back">−100</button><input type="range" min="1" max="10" value="6" id="step" aria-label="浏览阶段"><span id="stepLabel"></span><button id="forward">+100</button></div></div>
+<div class="grid space"><div class="card"><h3>这 128 个矩阵各自用了几个方向？</h3><p>每格对应一个 Q、K、V 或输出投影。浅色接近 1，深色接近 4。点击色块查看四个奇异值的能量占比。</p><div id="heat" class="heat"></div><div id="spectrum"></div></div><div class="card"><h3>四个方向上的能量变化</h3><p id="layerCaption"></p><div id="layerChart"></div><div class="small">谱使用归一化的奇异值平方。有效秩是能量分布的熵取指数。分支的整体增益变化不会改变这个数值。</div></div></div>
+<div class="grid space"><div class="card"><h3>有效秩的变化速度与加速度</h3><div class="selector space"><select id="rankKind" aria-label="有效秩对象"><option value="rank">LoRA 更新矩阵</option><option value="clean">去噪潜变量</option></select><select id="diff" aria-label="差分方式"><option value="acc">加速度 · 二阶差分</option><option value="speed">速度 · 一阶差分</option><option value="level">有效秩原值</option></select></div><div id="accel"></div><div id="slowExplain" class="box"></div></div>
+<div class="card"><h3>不同噪声时刻的表现</h3><div class="selector space"><select id="sigmaKind" aria-label="噪声指标"><option value="cos">特征相关性</option><option value="share">相对底模的变化能量占比</option><option value="lar">LoRA 分支 LAR</option><option value="clean">去噪潜变量有效秩</option></select></div><div id="sigmaChart"></div><div id="sigmaExplain" class="box"></div></div></div>
+<div class="grid space"><div class="card"><h3>掩膜质量与形状匹配</h3><div id="performance"></div><p>质量分兼顾低相似匹配、形状、面积和有效率。每点含 64 次尝试，未匹配与无效图都保留在分母内。</p></div><div class="card"><h3>事后验证损失</h3><div id="loss"></div><div id="lossExplain" class="box"></div></div></div></section>
+<section id="case"><div class="sectionTitle"><h2><em>复核</em>多等 100 步，能改变多少？</h2><div class="selector"><select id="newGroup" aria-label="新种子复核缺陷"></select><select id="newSeed" aria-label="独立复核种子"></select><button id="recheck">换一张</button></div></div>
+<div class="card"><div class="showcase"><div><div id="newStory" class="nodes"></div><div class="mini space" id="newMasks"></div><p class="caption">上图均为同一个新种子，按各自前景居中放大以便看轮廓，点击可查看原始位置。表中的匹配率按同一训练阶段的全部种子计算。只有锁定方案及固定对照参与新种子复核。</p></div><div class="scroll micro" id="newTable"></div></div>
+<div class="box space" id="changed"></div></div></section>
+<section id="budget"><div class="sectionTitle"><h2><em>04</em>少训练的代价有多大？</h2><div class="selector"><select id="part" aria-label="评测组"><option value="transfer">迁移组 · 18 类</option><option value="prior">初始组 · 10 类</option></select><select id="panel" aria-label="种子组"><option value="main">主组 · 每类 64 个种子</option><option value="confirm">新种子 · 每类 32 个</option></select></div></div>
+<div class="card"><div class="scroll" id="rules"></div><p id="budgetText"></p><div class="box space" id="compareText"></div></div>
+<div class="card space"><div class="flex spread"><h3>把联合规则与固定 1,000 步逐类对齐</h3><span class="small">点击缺陷名称回到同种子图像</span></div><div class="scroll space" id="members"></div></div></section>
+<section id="evidence"><div class="sectionTitle"><h2><em>05</em>描述当前状态，还是预示后续变化？</h2><select id="timing" aria-label="关联方式"><option value="level">同一步的相关性</option><option value="next">当前值与未来 100 步的变化</option><option value="increments">两者相邻增量的相关性</option></select></div>
+<div class="card"><div class="flex spread"><h3 id="evidenceTitle"></h3><div class="legend"><span><b class="tick" style="color:#168b7c"></b>正相关</span><span><b class="tick" style="color:#ce6036"></b>负相关</span></div></div><div class="scroll space" id="relations"></div>
+<p>使用完整主组，给每个指标减去缺陷均值和共同步数均值，再加总体均值后计算 Pearson 相关系数。红绿表示方向，验证损失越低越好。每个缺陷只有一条训练曲线，重复观测不独立。表中的系数用于探索。</p>
+<div class="box space">迁移组的更新分支 LAR 与同期验证损失相关，但对下一段的预测很弱。原文研究语言模型输出层，这里借用的是参数与激活的谱重合定义。任务、矩阵和样本量都不同。</div></div></section>
+<section id="methods"><div class="card"><h2>如何重算与解读</h2><details open><summary>训练信号与停训规则</summary><ul>
+<li>每类仅一次独立 T2I LoRA 训练，rank = α = 4。每张训练原图只做一次固定输入，共 164 张，四档 σ 分别为 0.875、0.625、0.375、0.125。只使用训练缓存做前向重放，未计算新的梯度。</li>
+<li>把 Aᵀ 与 B 各自做薄 QR，在 4 × 4 的 R<sub>B</sub>R<sub>A</sub>ᵀ 上做 SVD。方向能量 pᵢ = sᵢ² / Σsⱼ²，有效秩为 exp(−Σ pᵢ ln pᵢ)。每个缺陷先平均 128 个矩阵的有效秩。零更新的秩留空。</li>
+<li>每个 LoRA 分支都观察该层输入 X 的 256 个图像位置，排除文本。按噪声分别汇总能量，再用 LAR = 1 + log₄₀₉₆(‖ΔWX‖² / (‖ΔW‖² ‖X‖²)) / 2。这里 W 只取 BA。参照 <a target="_blank" rel="noopener" href="https://arxiv.org/html/2605.28975v1#S3">Shehper 与 Vaswani 的公式 1–3</a>。</li>
+<li>还原潜变量为 x<sub>σ</sub> − σv。取覆盖前景的潜空间位置，在每个噪声档独立中心化，先计算协方差熵秩，再平均。特征相关性比较 vₜ − v₀ 和 vₜ₋₁ − v₀ 的归一化内积。旧规则拼接四档向量，新规则等权平均四个余弦。</li>
+<li>联合规则要求 LoRA 秩相对变化 ≤ 2%，且四档等权相关性 ≥ 0.98，连续两次。减速规则要求最近两段的绝对对数增量都不超过 100→200、200→300 的平均绝对增量的一半，最早 500 步。减速联合再要求这两段相关性也达标。触发前只能查看当前及之前的存档，未触发回退到 1,000。</li></ul></details>
+<details><summary>生成质量、独立采样与统计边界</summary><ul>
+<li>初始组为 Grid 与 Leather，迁移组为 Capsule、Screw、Chewinggum 与 PCB1。这次是回顾研究，历史结论此前可见。新增 37,001–37,032 号种子，只检验采样波动，训练模型与类别不变。</li>
+<li>形状匹配比较同一产品下全部缺陷的最近训练模板，允许八种刚性对称与平移，最高 IoU 并列平分。近似率为本缺陷最大 IoU ≥ 0.80 的有效样本占全部尝试的比例。同模板概率按不同有效样本对计算，不要求 IoU 达阈值。</li>
+<li>质量分 = (0.4 × 低相似匹配 + 0.2 × 形状匹配 + 0.2 × 面积拟合 + 0.05 × 有效率) / 0.85。面积按原协议使用三张验证掩膜作事后参照。验证 MSE 单独展示，全部建议在联接结果前锁定。质量分不能替代下游分类或定位。</li>
+<li>同预算互换保留同产品内的步数多重集，枚举分配组合，比较实际质量分和随机分配均值。区间为按缺陷成对重采样 10,000 次的百分位区间。没有重新训练种子、没有校正多重探索，结果应在新产品复验。</li>
+</ul></details></div></section></main>
+<footer>CRISP · 研究用离线页面。所有断点、掩膜缩略图和图表均已嵌入。<a href="README.md">研究记录</a>　<a href="sealed/signals.csv">训练信号 CSV</a>　<a href="results/outcomes.csv">主组逐阶段</a>　<a href="confirm/summary.csv">新种子复核</a></footer>
+<div id="tip" class="tip"></div>
+<script id="data" type="application/json">__PAYLOAD__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), D=JSON.parse($('data').textContent), G=D.groups, groups=Object.keys(G), colors=['#bd502a','#c89523','#198c7c','#4263b4'], teal='#00796c',blue='#3365b4',rust='#c75a37',purple='#8950b9';
+const fmt=(n,d=3)=>n==null?'—':Number(n).toFixed(d),pct=(v,d=1)=>v==null?'—':fmt(v*100,d)+'%',sign=(x,d=3)=>x==null?'—':(x>0?'+':'')+fmt(x,d),avg=xs=>xs.reduce((a,b)=>a+b,0)/xs.length,seq=n=>Array.from({length:n},(_,i)=>i),opt=(val,text)=>`<option value="${val}">${text}</option>`;
+const sig=['875','625','375','125'], sigmaNames=['0.875 高噪','0.625','0.375','0.125 低噪'];
+const line=(key,name,color)=>({key,name,color}),levels=k=>sig.map((n,i)=>line(k+n,sigmaNames[i],colors[i]));
+const val=(row,key)=>typeof key==='function'?key(row):row[key];
+let group='grid/glue', step=6, seed=0, layer=62;
+function plot(id,rows,lines,opts={}){
+ const w=550,h=190,x0=63,x1=522,y0=15,y1=h-26;
+ const xs=rows.map(r=>r.step),values=rows.flatMap(r=>lines.map(l=>val(r,l.key))).filter(Number.isFinite);
+ if(opts.rule!=null)values.push(opts.rule);
+ let lo=opts.min??Math.min(...values),hi=opts.max??Math.max(...values);
+ if(lo===hi){lo-=.01;hi+=.01}
+ const gap=(hi-lo)*.085;
+ lo-=opts.min==null?gap:0;hi+=opts.max==null?gap:0;
+ const x=s=>x0+(s-xs[0])/(xs.at(-1)-xs[0])*(x1-x0),y=v=>y1-(v-lo)/(hi-lo)*(y1-y0);
+ const f=opts.f??(v=>fmt(v,opts.d??3));
+ let html=`<div class="legend">${lines.map(l=>`<span><b style="color:${l.color}" class="tick"></b>${l.name}</span>`).join('')}</div><div class="plot"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${lines.map(l=>l.name).join('、')}">`;
+ for(let j=0;j<5;j++){let a=lo+(hi-lo)*j/4;html+=`<line x1="${x0}" x2="${x1}" y1="${y(a)}" y2="${y(a)}" stroke="#e5ebea"/><text text-anchor="end" x="${x0-9}" y="${y(a)+4}">${f(a)}</text>`}
+ if(opts.rule!=null)html+=`<line x1="${x0}" x2="${x1}" y1="${y(opts.rule)}" y2="${y(opts.rule)}" stroke="#667c86" stroke-dasharray="5 4"/>`;
+ const snap=step*100;
+ if(opts.active&&xs.includes(snap))html+=`<rect x="${x(snap)-9}" y="${y0}" width="18" height="${y1-y0}" rx="6" fill="#d9eae6"/>`;
+ for(const l of lines){
+ const pts=rows.filter(r=>Number.isFinite(val(r,l.key)));
+ html+=`<polyline points="${pts.map(r=>x(r.step)+','+y(val(r,l.key))).join(' ')}" stroke-width="2.4" stroke="${l.color}" stroke-linejoin="round" fill="none"/>`;
+ for(const r of pts)html+=`<circle cx="${x(r.step)}" cy="${y(val(r,l.key))}" r="${opts.active&&r.step==snap?4.5:3}" fill="${l.color}" stroke="white" stroke-width="1"/>`;
+ }
+ for(const r of rows){
+ const pos=x(r.step),tip=[r.step+' 步',...lines.map(l=>l.name+'   '+(val(r,l.key)==null?'—':(opts.tip??f)(val(r,l.key))))].join('&#10;');
+ html+=`<text x="${pos}" y="${h-6}" text-anchor="middle">${r.step}</text><rect fill="transparent" x="${pos-19}" y="4" height="168" width="38" data-tip="${tip}" ${opts.active?'data-s="'+r.step/100+'" style="cursor:pointer"':''}/>`
+ }
+ $(id).innerHTML=html+'</svg></div>';
+}
+const tip=$('tip');
+document.addEventListener('pointermove',e=>{const t=e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}tip.textContent=t.dataset.tip;tip.style.display='block';tip.style.left=Math.max(4,Math.min(e.clientX+12,innerWidth-tip.offsetWidth-8))+'px';tip.style.top=Math.max(4,Math.min(e.clientY+15,innerHeight-tip.offsetHeight-8))+'px'});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-s]');if(t){tip.style.display='none';setStep(+t.dataset.s)}});
+function overview(){
+ let base=seq(10).map(j=>{let i=j+1, row={step:i*100};
+ for(const key of ['rank','norm'])row[key]=avg(groups.map(g=>G[g].signals[i][key]/G[g].signals[1][key]));
+ for(const n of sig)row['cos'+n]=avg(groups.map(g=>G[g].signals[i]['cos'+n]));
+ return row});
+ plot('bigRank',base,[line('norm','整体更新范数',teal),line('rank','LoRA 有效秩',rust)],{d:2});
+ plot('bigCorr',base.slice(1),levels('cos'),{rule:.98,tip:v=>fmt(v,4)});
+ const ranks=i=>avg(groups.map(g=>G[g].signals[i].rank));
+ $('overviewText').innerHTML=`100 → 1,000 步，平均有效秩从 <strong>${fmt(ranks(1))} 升至 ${fmt(ranks(10))}</strong>。更新范数平均达到起点的 ${fmt(base[9].norm,2)} 倍。方向分布变化小，更新幅度仍在增长。`;
+ $('noiseText').innerHTML=`到 1,000 步，高噪声档为 <strong>${fmt(base[9].cos875)}</strong>，低噪声档为 <strong>${fmt(base[9].cos125)}</strong>。虚线是 0.98。高噪声档后期还在波动。`;
+}
+const image=(s,alt)=>`<img class="mimg" src="data:image/png;base64,${s}" alt="${alt}">`;
+function setStep(n){step=Math.max(1,Math.min(10,n));$('step').value=step;$('stepLabel').textContent=step*100+' 步';redraw()}
+function setGroup(k){group=k;$('group').value=k;setStep((D.choices[k].joint??1000)/100)}
+function setSeed(n){seed=(n+64)%64;$('seed').value=seed;showMasks()}
+let zoomed=false;
+function zoom(src) {
+ const windowEl=document.createElement('div');
+ windowEl.className='window';src.parentNode.insertBefore(windowEl,src);windowEl.appendChild(src);
+ const refresh=()=>{
+   const cv=document.createElement('canvas');cv.width=cv.height=256;
+   const ctx=cv.getContext('2d');ctx.drawImage(src,0,0,256,256);
+   const a=ctx.getImageData(0,0,256,256).data;
+   let left=256,right=-1,top=256,bottom=-1;
+   for(let i=0;i<65536;i++){if(a[i*4]<128)continue;let x=i%256,y=i>>8;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y)}
+   if(left>right)return;
+   let scale=Math.min(12,210/Math.max(1,right-left+1,bottom-top+1));
+   src.style.transform='translate('+((127.5-(left+right)/2)*scale/2.56)+'%,'+((127.5-(top+bottom)/2)*scale/2.56)+'%) scale('+scale+')';
+   src.style.imageRendering='pixelated';src.dataset.zoom=src.style.transform;
+ };
+ if(src.complete&&src.naturalWidth)refresh();else src.onload=refresh;
+}
+function freshMasks(){
+ const g=$('newGroup').value,idx=+$('newSeed').value,chosen=D.choices[g],main=G[g].results,records=D.new.filter(x=>x.group===g).sort((a,b)=>a.step-b.step);
+ $('newStory').innerHTML='<b>'+g+'</b><i>·</i>同一采样种子 '+(37001+idx)+'<i>·</i>各步使用同一组 32 个新种子';
+ let tbody='';
+ $('newMasks').innerHTML=records.map(row=>{
+    let stage=row.step,obs=G[g].fresh[stage][idx],source=main.find(x=>x.step==stage);
+    tbody+=tr([stage,pct(source.shape,2),pct(row.shape,2),fmt(source.quality,3),fmt(row.quality,3)],stage===(chosen.slow_joint??1000));
+    return '<button class="demo" title="切换原图和放大视图"><b>'+stage+' 步</b>'+image(obs[0],g+' '+stage)+'<small>'+(obs[4]?'匹配得分 '+fmt(obs[2],1):'无效')+'</small><small>IoU '+fmt(obs[1],3)+'</small></button>';
+ }).join('');
+ for(const img of $('newMasks').querySelectorAll('img')){zoom(img);img.parentNode.parentNode.onclick=()=>{img.style.transform=img.style.transform==='none'?img.dataset.zoom:'none';};}
+ $('newTable').innerHTML=table(['步数','主组匹配','复核匹配','主组质量','复核质量'],tbody);
+ $('changed').innerHTML='浅绿色标出减速联合规则选中的阶段。<b>'+g+'</b> 的原联合建议为 '+(chosen.joint??1000)+' 步，加入减速条件后为 '+(chosen.slow_joint??1000)+' 步。'+(g==='capsule/poke'?'迁移组中，减速联合相对固定 1,000 步的质量分变化为主组 +0.0036、新种子 +0.0051。移除这一类后，分别变为 <strong>'+sign(D.without[0][g],4)+'</strong> 和 <strong>'+sign(D.without[1][g],4)+'</strong>。':'同一步数的不同判断规则共用同一批输出。');
+}
+function showMasks(){
+ const g=G[group],m=g.images,idx=Math.max(0,step-2),a=m[idx][seed],best=a[4][0],r=g.results[idx],pick=D.choices[group];
+ $('story').innerHTML=`<b>${group}</b><i>·</i>训练模板 ${g.support.length} 张<i>→</i>秩稳定 ${pick.rank??'未触发'} 步<i>→</i><b>联合规则 ${pick.joint??'未触发，取 1,000'} 步</b><i>·</i>验证最低 ${r.best_mse} 步`;
+ $('strip').innerHTML=m.map((v,i)=>`<button data-s="${i+2}" class="tile ${i===idx?'on':''} ${v[seed][1]>=.8?'hi':''}"><b>${(i+2)*100} 步</b>${image(v[seed][0],'种子 '+(17001+seed))}<small>${v[seed][4].length?'IoU '+fmt(v[seed][1],3):'无效'}</small></button>`).join('');
+ $('maskScore').textContent=`${step===1?'100 步未生成，展示 200 步 · ':''}${(idx+2)*100} 步 · 前景 ${fmt(a[3],3)}%`;
+ $('pair').innerHTML=`<div>${image(a[0],'生成掩膜')}<b>生成 · ${17001+seed}</b><div class="small">${a[4].length?'本类形状匹配得分 '+fmt(a[2],2):'未通过有效性检查'}</div></div><div>${best!=null?image(g.support[best],'最接近的训练掩膜')+'<b>训练模板 '+(best+1)+'</b><div class="small">对齐 IoU '+fmt(a[1])+'</div>':'<div class="box">无效图不分配最近模板</div>'}</div>`;
+ if(zoomed)for(let img of $('pair').querySelectorAll('img'))zoom(img);
+ $('support').innerHTML=g.support.map((v,j)=>`<div class="${a[4].includes(j)?'picked':''}">${image(v,'训练模板'+(j+1))}<i style="width:${pct(r.shares[j],3)}"></i><small>#${j+1} · ${pct(r.shares[j],0)}</small></div>`).join('');
+ plot('exposure',g.results,[line('near','近似训练图',rust),line('collision','指向同一模板',teal)],{f:v=>pct(v,0),tip:v=>pct(v,2),min:0,active:true});
+ $('focusText').innerHTML=`本阶段 <strong>${Math.round(r.near*64)}/64</strong> 张高度近似训练图。抽两张不同的有效生成图，它们最像同一张模板的概率为 <strong>${pct(r.collision)}</strong>。`;
+}
+function showLayer(){
+ let g=G[group],v=g.layers[step][layer],s=g.layers.slice(1).map((v,i)=>({step:(i+1)*100,m:v[layer]})),names=['Q','K','V','O'];
+ $('heat').innerHTML='<span></span>'+seq(32).map(i=>`<span>${i%4===0||i===31?i:''}</span>`).join('')+names.map((nm,j)=>`<span>${nm}</span>`+seq(32).map(i=>{let k=4*i+j,r=g.layers[step][k][0],tone=(r-1)/3;
+ return `<button class="${k===layer?'active':''}" aria-label="Block ${i} ${nm}" data-tip="Block ${i} · ${nm}  有效秩 ${fmt(r)}" data-layer="${k}" style="background:hsl(171 50% ${96-67*tone}%)"></button>`}).join('')).join('');
+ let desc=`Block ${Math.floor(layer/4)} · ${names[layer%4]}`;
+ $('spectrum').innerHTML=`<div class="flex spread space"><b>${desc}</b><span>有效秩 <b class="accent">${fmt(v[0])}</b> / 4</span></div><div class="band">${seq(4).map(i=>`<b style="background:${colors[i]};width:${pct(v[i+1],4)}"></b>`).join('')}</div><div class="legend">${seq(4).map(i=>`<span><i class="tick" style="color:${colors[i]}"></i>${i+1} · ${pct(v[i+1])}</span>`).join('')}</div><div class="caption">该投影的 LAR 按噪声由高到低依次为 ${v.slice(5).map(x=>fmt(x,4)).join(' / ')}。</div>`;
+ $('layerCaption').textContent=desc+' · 依照每个阶段的奇异值大小排序，方向序号随阶段重新排列。';
+ plot('layerChart',s,seq(4).map(j=>line(r=>r.m[j+1],'方向 '+(j+1),colors[j])),{min:0,f:v=>pct(v,0),tip:v=>pct(v,2),active:true})
+}
+function signalPlots(){
+ let g=G[group],rows=g.signals.slice(1),out=g.results,which=$('rankKind').value,diff=$('diff').value,field=diff==='level'?which:(which==='clean'?'clean_':'')+diff,kind=$('sigmaKind').value;
+ $('which').textContent=group+' · '+step*100+' 步';
+ plot('accel',rows,[line(v=>v[field]==null?null:v[field]*(diff==='level'?1:100),$('rankKind').selectedOptions[0].text+' · '+$('diff').selectedOptions[0].text,teal)],{active:true,d:3,rule:diff==='level'?null:0});
+ let slowdown=D.choices[group][which==='clean'?'slow_clean':'slow_rank'];
+ $('slowExplain').innerHTML=`减速规则 <strong>${slowdown?slowdown+' 步触发':'未触发'}</strong>。${diff==='level'?'纵轴是熵有效秩。':'纵轴为 100 × 对数差分，横轴每格间隔 100 步。'}二阶差分为负代表斜率变小，只有增量绝对值也下降时，才是趋稳的证据。`;
+ plot('sigmaChart',kind==='cos'||kind==='share'?rows.slice(1):rows,levels(kind),{active:true,d:4,rule:kind==='cos'?.98:null,f:kind==='share'?v=>pct(v):null});
+ $('sigmaExplain').textContent=({share:'旧算法拼接全部向量，变化能量较大的噪声档对结果影响更大。等权规则给每档相同权重。',cos:'比较前景特征相对于底模的改变量。100 步只有第一个改变量，因此从 200 步开始计算余弦。',clean:'用四个噪声时刻的预测速度分别还原潜变量，保留覆盖缺陷的前景位置。有效秩会受前景数量影响。',lar:'对 128 个 LoRA 分支各自算真实输入和更新矩阵的对齐程度后平均。偏高不直接说明泛化变好。'})[kind];
+ plot('performance',out,[line('quality','质量分',teal),line('shape','形状匹配',blue),line('fresh','低相似匹配',rust)],{min:0,max:1,d:2,active:true});
+ plot('loss',out,[line('val_loss','验证 MSE',purple)],{d:5,active:true});
+ let j=D.choices[group].joint??1000, win=out[0].best_mse,minimum=out.find(r=>r.step===win),best=out.reduce((a,b)=>a.quality>=b.quality?a:b),chosen=out.find(r=>r.step===j);
+ $('lossExplain').innerHTML=`联合建议 <strong>${j} 步</strong>。九个候选点中，MSE 最低在 <strong>${win} 步</strong>，质量分最高在 <strong>${best.step} 步</strong>。建议步的损失比最低点高 ${pct(chosen.val_loss/minimum.val_loss-1)}。`;
+}
+function redraw(){showMasks();showLayer();signalPlots()}
+const table=(heads,body)=>`<table><thead><tr>${heads.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${body}</tbody></table>`;
+const tr=(cells,focus=false)=>'<tr class="'+(focus?'chosen':'')+'">'+cells.map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+const names={joint:'LoRA 秩 + 等权相关性',slow_joint:'LoRA 减速 + 等权相关性',balanced:'仅四档等权相关性',corr:'旧拼接相关性',rank:'仅 LoRA 秩',slow_clean:'仅去噪秩减速',slow_rank:'仅 LoRA 秩减速',high:'高噪声两档',low:'低噪声两档',s875:'σ 0.875',s625:'σ 0.625',s375:'σ 0.375',s125:'σ 0.125'};
+function budget(){
+ const part=$('part').value,fresh=$('panel').value==='confirm',keys=groups.filter(k=>G[k].part===part);
+ const rows=(fresh?D.confirm:D.rules).filter(r=>r.part===part);
+ const j=rows.find(r=>r.rule==='joint'),base=rows.find(r=>r.rule==='1000'),n=keys.length,cols=['停训规则','平均步数','节约','质量分 ↑','形状匹配 ↑','低相似匹配 ↑','近似率','面积 W₁ ↓',...(fresh?[]:['MSE ↓','同预算均值','随机不低于实测'])];
+ $('rules').innerHTML=table(cols,rows.map(r=>tr([names[r.rule]||'固定 '+r.rule,fmt(r.steps/n,1),pct(1-r.steps/n/1000),fmt(r.quality,4),pct(r.shape,2),pct(r.fresh,2),pct(fresh?r.near_rate:r.near,2),fmt(r.w1_pp,3),...(fresh?[]:[fmt(r.val_loss,5),fmt(r.exchange,4),r.assignments===1?'—':pct(r.p_ge,1)])],r.rule==='joint')).join(''));
+ $('budgetText').textContent=(fresh?'新种子只验证已锁定的部分方案，相同步数复用同一批生成结果。没有重新训练。':'同预算均值只在同产品内交换步数，保留总训练量。随机不低于实测的比例越小，说明实际分配越占优。')+' 每个策略行含 '+n+' 种缺陷 × '+(fresh?32:64)+' 次尝试。节约按更新步数计算，未扣除信号测量成本。';
+ $('compareText').innerHTML=`与固定 1,000 步相比，联合规则节约 <strong>${pct(1-j.steps/(1000*n))}</strong>，平均质量分变化 <strong>${sign(j.delta1000,4)}</strong>，按缺陷配对重采样区间 [${sign(j.low,4)}, ${sign(j.high,4)}]。形状匹配变化 ${sign(100*(j.shape-base.shape),2)} 个百分点。`;
+ let body='';
+ for(const k of keys){
+  let plan=D.choices[k],s=plan.joint??1000,g=G[k],measure=fresh?D.new.filter(r=>r.group===k):g.results,x=measure.find(r=>r.step===s),ref=measure.find(r=>r.step===1000);
+  let delta=x.quality-ref.quality;
+  body+=tr([`<a href="#study" data-key="${k}">${k}</a>`,plan.rank,plan.joint==null?'1,000 回退':plan.joint,plan.slow_joint??'1,000 回退',g.results[0].best_mse,fmt(x.quality,4),fmt(ref.quality,4),`<b class="${delta>0?'accent':delta<0?'bad':''}">${sign(delta,4)}</b>`,pct(x.shape),pct(fresh?x.near_rate:x.near)],k===group)
+ }
+ $('members').innerHTML=table(['缺陷','秩稳定','联合','减速联合','最低 MSE 步','联合质量','1k 质量','差值','联合匹配','联合近似率'],body);
+ relations();
+}
+function relations(){
+ const rows=D.associations.filter(r=>r.part===$('part').value&&r.mode===$('timing').value);
+ $('evidenceTitle').textContent=$('part').selectedOptions[0].text+' · 扣除缺陷和步数的共同影响';
+ let html='';
+ const defs={rank:'LoRA 更新有效秩',speed:'LoRA 秩速度',acc:'LoRA 秩加速度',clean:'去噪有效秩',clean_acc:'去噪秩加速度',first:'第一方向能量占比',norm:'更新总范数',alignment:'LoRA 分支 LAR',head:'冻结输出头 LAR',pooled:'拼接相关性',balanced:'等权相关性',cos875:'σ 0.875 相关性',cos625:'σ 0.625 相关性',cos375:'σ 0.375 相关性',cos125:'σ 0.125 相关性'};
+ for(const [k,name] of Object.entries(defs)){
+  html+='<tr><td>'+name+'</td>';
+  for(const m of ['shape','near','collision','fresh','quality','val_loss']){
+   const r=rows.find(r=>r.feature===k&&r.outcome===m),v=r.within;
+   html+=`<td data-tip="${r.n} 个观测，由同一批模型重复测量&#10;原始相关系数 ${sign(r.raw)}" style="background:rgba(${v>0?'35,164,138':'228,112,51'},${Math.abs(v)*.83})">${sign(v)}</td>`;
+  }html+='</tr>'
+ }
+ $('relations').innerHTML=table(['训练信号','形状匹配','近似率','同模板概率','低相似匹配','质量分','验证损失'],html)
+}
+$('group').innerHTML=groups.map(k=>opt(k,k)).join('');
+$('seed').innerHTML=seq(64).map(i=>opt(i,i+17001)).join('');
+$('cases').innerHTML=[['grid/glue','近似率上升'],['leather/cut','提前有利'],['capsule/crack','提前有代价'],['capsule/poke','减速多等 100 步']].map(([k,v])=>`<button data-key="${k}">${v}</button>`).join('');
+document.addEventListener('click',e=>{const t=e.target.closest('[data-key]');if(t){setGroup(t.dataset.key);budget()}});
+$('group').onchange=e=>{setGroup(e.target.value);budget()};
+$('seed').onchange=e=>setSeed(+e.target.value);
+$('next').onclick=()=>setSeed(seed+1);$('prev').onclick=()=>setSeed(seed-1);
+$('similar').onclick=()=>{let m=G[group].images[Math.max(0,step-2)];setSeed(m.reduce((a,x,i)=>x[1]>m[a][1]?i:a,0))};
+$('heat').onclick=e=>{let t=e.target.closest('[data-layer]');if(t){layer=+t.dataset.layer;showLayer()}};
+$('step').oninput=e=>setStep(+e.target.value);
+$('back').onclick=()=>setStep(step-1);$('forward').onclick=()=>setStep(step+1);
+for(let id of ['rankKind','diff','sigmaKind'])$(id).onchange=signalPlots;
+$('part').onchange=budget;$('panel').onchange=budget;$('timing').onchange=relations;
+$('zoom').onclick=()=>{zoomed=!zoomed;$('zoom').textContent=zoomed?'原始位置':'放大前景';showMasks()};
+$('newGroup').innerHTML=groups.map(g=>opt(g,g)).join('');$('newGroup').value='capsule/poke';
+$('newSeed').innerHTML=seq(32).map(i=>opt(i,37001+i)).join('');$('newGroup').onchange=freshMasks;$('newSeed').onchange=freshMasks;
+$('recheck').onclick=()=>{$('newSeed').value=(Number($('newSeed').value)+1)%32;freshMasks()};
+overview();setGroup(group);budget();freshMasks();
+</script></body></html>

@@ -12,6 +12,8 @@ tools/experiment --run "$OUTPUT_ROOT/zju-independent-01" --gpus 0,1
 
 ZJU keeps its fixed splits and shared background pool. For MVTec or converted VisA use `--dataset mvtec --category grid` or `--dataset visa --category candle`. Each defect gets an independent model, with AnomalyDiffusion exports and native CRISP evaluation. The [stage reference](docs/QUICKSTART.md) covers small trials, mask policies and recovery.
 
+[LoRA spectra and four noise levels](docs/T2I_LAR.md) compares 280 checkpoints and 3,008 additional fixed-seed masks. It reports when a stop rule changes a decision and how sensitive its apparent gain is to one defect.
+
 [Training-only stop signals](docs/T2I_TRANSFER.md) were tested on 18 additional MVTec and VisA defects with validation withheld until the decisions were locked. Neither signal is enabled as an automatic stop.
 
 [Per-defect mask budgets](docs/MVTEC_MASK_SWEEP.md) are now the default for matching MVTec Grid and Leather training sets. The [text-to-mask pipeline](docs/T2I_MASKS.md) trains the unmodified Diffusers T2I LoRA example on binary masks and exports candidates for the Img2Img pipeline. The [independent LoRA study](docs/MVTEC_T2I_INDEPENDENT.md) compares 500, 1,000 and 2,000 steps per defect against the shared model and stored CRISP masks. [Training-time validation](docs/T2I_MASKS.md#训练期间的验证损失) records a fixed-noise loss curve for each defect in CSV and TensorBoard. Existing generation commands still use the supplied mask bank.
