@@ -1,0 +1,116 @@
+{
+  "cases": [
+    {
+      "group": "capsule/poke",
+      "prior": false,
+      "sha": {
+        "100": "b839c5e05b1590ccef2ab8fec715c137b1f240b554b65b2b4108e269c9c1d59a",
+        "200": "e594e4002dd2f7bd40b87b96b268b9bda57d2c84143f53137eb01a268dc58d27",
+        "300": "d98dcfe4825722eb790011bcd0388c4b6fdf547723ec986253e7c0464d291179",
+        "400": "3082b9f601add272775605a8c6e28af32d245706c688791a2c5acd5999f34e0c",
+        "500": "f6d136356db652ec113003f231fff69016a1f196d957209107a7bd1a1ab88586",
+        "600": "304e87369ed34cb9bf9571f23e8d034fba76f6fb962bcae13358e4b650d99d2c",
+        "700": "9962df83c9f9554f772366fbaed94707e3627cd31967ad482ba27386dc3cef5f",
+        "800": "204ca368eb942126b8cf21dbfdc30054807d0c000568a2c469fca316c446ae84",
+        "900": "4830c82c36a9a63814c1bf41c7f3931e36d7a8d7ee6d705296c3fc7af3c4a603",
+        "1000": "761a05f741a8950154f1cc9a2e48a5bfd7dceb083bb0c3ea8964243235a89573"
+      },
+      "images": 7,
+      "cache": "ac2f434e2a0a0aa63b2c0418113a64f1f9fc89b24d44c6b418d710fa4c40041a",
+      "panel": "6fae4ae916be9837681a35f366f7a31dc86b1d5e7ba1e18b4c35ac31d2ab0838"
+    },
+    {
+      "group": "grid/glue",
+      "prior": true,
+      "sha": {
+        "100": "85e0d370f8dc03cced06cb1237c29ee701bc0541d770b21bcbcd70f4786d8740",
+        "200": "0da690999978c2d64a1f8df0ef57a091d39d3f9702e65a7c5355aaec3131d47a",
+        "300": "5d500a3ae028975c4e1a9bc32b6d602c41bdc14bffb2d0bb59cd75cb4fea282f",
+        "400": "9ed6ab67b3caeb7700528391396031a7de50a8bbc44c8d4e2a71a8489c6c1882",
+        "500": "034db0f1f4ce3b6859bb03196eeef46d6d3cd00e004dd81eeac839d4ce059318",
+        "600": "5e64332c3cabfd9cba4af0bb74fbf3040a88e793073974bbb282e2ed6499241b",
+        "700": "b9bdc78825cc4dd2f51853053c0e3184c4f2015b4c3b605d697452b7784f4fe4",
+        "800": "a9bff0c13e8da01b6c4a53e9d73a832b84069e5230fdebe74fbfe8592f284c72",
+        "900": "13b92feddfa5198fe3d3009f087c2943ee3f8746bddfda43f18e038c0cb0f023",
+        "1000": "73c11ff5e6e0c12c5ec7a0c20d064a5678da4567b986a0a3d99a942a4f505fe7"
+      },
+      "images": 3,
+      "cache": "b231c928b11bfaba172131a8508d42757f47ff554c0c5e92eef0cc6d97228441",
+      "panel": "9987a0ecc1a43ef56c1543e3c8acce22c1e79f99eec006b885da78c86e46dbeb"
+    },
+    {
+      "group": "leather/cut",
+      "prior": true,
+      "sha": {
+        "100": "cd38298bba9edac619c1265d70189a1c24df788e7291fcb716bd943c5bebb67d",
+        "200": "a0873530ec14a0e6990bb2d0ac7913f3424487b1d7b7a87f6f03bf44461c498a",
+        "300": "e7cbf09974db1acb44b2e325331fee752669c97cd86de86087bbede03378ff4e",
+        "400": "1bd18ac1631684f16e538b62e03af8f1ba70e5e708d3b3823e964152b22ec664",
+        "500": "de009603d170fa35f9c99ca79f36b7a1494ad218f7a155b5f76c3d855f5f6f91",
+        "600": "42e81432459ed19fd2fa8ebade4dfdd9a186f050535e01221d14e21161fecea3",
+        "700": "152d3ebb312ddea54711d1f737b0bbd61e24b355944a56df9fe250164856b332",
+        "800": "165fba1503e0f5761a2ba7a00902b0ca4521f67104dfca16e072a9f1d1c61409",
+        "900": "1f455f1f83017915872759f2e0c8f8d164a7fabce2cdfcda2abe58bfd145cd4f",
+        "1000": "e0c763fedb8a7062783e66a9cbcca127069e8141b865e508bb9af2579ef0e5a0"
+      },
+      "images": 6,
+      "cache": "b231c928b11bfaba172131a8508d42757f47ff554c0c5e92eef0cc6d97228441",
+      "panel": "9987a0ecc1a43ef56c1543e3c8acce22c1e79f99eec006b885da78c86e46dbeb"
+    },
+    {
+      "group": "pcb1/melt",
+      "prior": false,
+      "sha": {
+        "100": "c028b5dc7b333819c1fdc720cfd0d0649147e91479c440d701702679f03a2b18",
+        "200": "100080b05ce5ec8b2a8a9cefb5cdf71abba66f20209605ef651214ae68adf0e5",
+        "300": "b22a76ed1a94b819027a46a627647d465774362114055a5a2eb96d644495ad15",
+        "400": "ae5c71138990573e7d05953a6989aa70309be1e7ca5e49bef465a6e9525a7bbb",
+        "500": "992dbf882b87c4562d30f75717f6ca9a949bf6437b8e337864388cb8895a91f8",
+        "600": "d484fb9087014fe3f13616b32410886d5034e92bd972ba44752a73bfb8b77257",
+        "700": "72a7c74e4cc48a361be3a291fda4fbc42ece5dff55ba3a17c39cf086112e4096",
+        "800": "3e7a1cab9ad4288bbe9ba386312be65704578a2a439279fb4b2334eb25a6c662",
+        "900": "e8663d8219bf684598e031323178796046d440f3467043092f2a416c786bdd99",
+        "1000": "36e6eb93f257c2b0d1859542d8832ef6b0e80bdb2b31b7be40240df21a7d2e86"
+      },
+      "images": 15,
+      "cache": "4e4aa276dd9a793936cbeff9c9b6baa4898922cd346eb40e3eb98b749b8a3b85",
+      "panel": "136e0f66cd42e317bdfb64de0f56ef80aaa2fbb25e8abc75be8ac9af7e2b2aea"
+    }
+  ],
+  "seed": 23,
+  "steps": 1000,
+  "period": 10,
+  "begin": 550,
+  "end": 750,
+  "primary": [
+    600,
+    700
+  ],
+  "seeds": [
+    17001,
+    37001
+  ],
+  "n": [
+    64,
+    32
+  ],
+  "cfg": 1.0,
+  "sampler_steps": 40,
+  "size": 256,
+  "block_bands": [
+    [
+      0,
+      9
+    ],
+    [
+      10,
+      21
+    ],
+    [
+      22,
+      31
+    ]
+  ],
+  "prior_hypothesis": "Middle and late V projections may change before shape matching improves. Evaluate current and next interval changes separately. No threshold search and no validation use in stopping.",
+  "source": "99b49262fd187cfaac00f791c3c400da061042f4"
+}

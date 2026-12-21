@@ -26,6 +26,8 @@
 
 [t2i_masks.py](t2i_masks.py) 在合成掩膜上检查边界、重复、面积分布和刚性对齐 IoU，并导出可用于 Img2Img 的候选掩膜。[训练和复算说明](../docs/T2I_MASKS.md)记录了对照条件。
 
+[每 10 步的分层研究](../docs/T2I_DENSE.md)复用原始 LoRA 和训练探针。分开记录完整重跑、从原 600 步续跑和原始端点替换。可从本机存档单独重算统计和交互页。
+
 [LoRA 谱与噪声时刻](../docs/T2I_LAR.md)使用 [t2i_probe](t2i_probe.py) 重放训练前向，[t2i_templates](t2i_templates.py) 复查最近模板，[t2i_lar](t2i_lar.py) 锁定决策和评估，再由 [t2i_lar_check](t2i_lar_check.py)、[t2i_lar_score](t2i_lar_score.py) 复核新种子。[t2i_lar_view](t2i_lar_view.py) 将掩膜和曲线嵌入离线页面。
 
 [跨品类训练信号实验](../docs/T2I_TRANSFER.md)使用 [t2i_transfer](t2i_transfer.py) 分开锁定建议与事后评估，复算只需仓库内的 CSV。

@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第 600 到 700 步，究竟变了什么？ · CRISP 实验笔记</title>
+<style>
+:root{--ink:#172c37;--bg:#f3f5f5;--gray:#516573;--green:#007969;--purple:#7359af;--gold:#bd581d;--line:#dbe4e6;--blue:#2660a0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Inter,"Noto Sans CJK SC","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+main,nav>div,footer{margin:auto;max-width:1376px;padding:0 28px}header{padding:24px 0 10px}h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,3.2vw,41px);line-height:1.36;letter-spacing:-1px;margin:7px 0}h2{font-size:21px}h3{font-size:16px;font-weight:680}
+nav{background:white;position:sticky;top:0;z-index:9;border-bottom:1px solid var(--line)}nav>div,.bar,.buttons,.legend,.flex{display:flex;align-items:center;gap:9px;flex-wrap:wrap}nav>div{gap:23px;white-space:nowrap;overflow:auto;flex-wrap:nowrap;height:54px}nav a{color:var(--gray);text-decoration:none;font-size:14px}nav a:hover,a{color:var(--green)}nav b,.eyebrow{font:700 13px/1.5 ui-monospace,monospace;letter-spacing:1.5px;color:var(--green)}
+nav small{margin-left:auto}small,.sub,.foot,.card p{color:var(--gray);font-size:13px}.card p{margin:6px 0 0}.bar{justify-content:space-between}.flex{gap:12px}.tag{border:1px solid #cbdcd9;padding:4px 10px;border-radius:20px;font-size:12px}
+button,select,input{color:var(--ink);font:inherit;font-size:14px;cursor:pointer;border-radius:7px;accent-color:var(--green);max-width:100%}
+button,select{background:#fff;border:1px solid #ccd8dc;padding:5px 11px}button:hover,button.on,select:focus{background:#eaf6f2;border-color:var(--green);color:var(--green)}button.on{font-weight:600}.buttons{gap:6px}
+.card{padding:18px 20px;background:#fff;border:1px solid var(--line);border-radius:14px;min-width:0}.grid,.duo,.tiles{display:grid;grid-template-columns:1fr 1fr;gap:14px}.duo{grid-template-columns:1.04fr 1fr}.grid>*,.duo>*{min-width:0}.heading{margin:20px 0 11px}.heading i{font-size:15px;color:var(--green);font-style:normal;margin-right:8px}.space{margin-top:13px}
+section{scroll-margin-top:70px}.tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#385963;overflow:hidden;border-radius:13px;margin-top:13px}.tiles div{padding:13px 18px;background:#173641;color:#c4dada;font-size:13px}.tiles b{color:#fff;font-size:clamp(21px,2vw,29px);display:block;margin:1px 0}.tiles em{font-size:18px;font-style:normal;color:#93d6c9}.tiles strong{color:#8ee1cb}.interpret{border-radius:9px;background:#eaf5f1;color:#20584d;font-size:14px;padding:11px 14px;margin-top:11px}.warning{color:#825026;background:#fff6e9}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}#pair>div{min-width:0}#pair b,.inline{font-size:14px}
+.window{position:relative;display:block;overflow:hidden;border-radius:6px;background:#000;aspect-ratio:1;width:100%}.window img{display:block;width:100%;image-rendering:pixelated}.legend{gap:15px;font-size:12px;margin:10px 0 7px;color:var(--gray)}.dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{font-size:11px;fill:#657a83}svg polyline{fill:none;stroke-linecap:round;stroke-linejoin:round}svg rect[data-t]{cursor:crosshair}.tip{display:none;position:fixed;z-index:90;pointer-events:none;padding:8px 12px;white-space:pre;background:#142f38;color:white;font-size:13px;border-radius:7px;box-shadow:0 4px 12px #14332a31}
+.dumb{display:grid;grid-template-columns:105px 1fr 76px;gap:5px 9px;align-items:center;font-size:13px;margin-top:12px}.dumb label{font-weight:600}.meter{display:flex;gap:6px;align-items:center}.meter i{height:13px;display:block;max-width:100%;border-radius:4px}.meter span{font-size:12px;white-space:nowrap}.dumb strong{font-weight:600;font-size:15px;text-align:right}.em{color:var(--green)}.neg{color:#ba532a}
+.scroll{overflow:auto}.strip{display:grid;grid-template-columns:repeat(11,minmax(80px,1fr));gap:7px;padding:4px 2px;overflow:auto}.frame{padding:4px;min-width:0;font-size:13px;line-height:1.5}.frame b,.frame small{display:block;margin:4px auto}.frame small{font-size:12px;overflow-wrap:anywhere}.frame.on{outline:2px solid var(--green)}.label{font-family:monospace;font-weight:600;font-size:13px}
+table{border-collapse:collapse;white-space:nowrap;text-align:right;width:100%;font-size:13px}th,td{padding:8px;border-bottom:1px solid #e7edef}th{color:var(--gray);font-weight:550;background:#f1f6f7}th:first-child,td:first-child{text-align:left}tr.on td{background:#e5f5ef}tr:hover td{background:#edf4f9}td button{padding:2px 7px}.matrix{display:grid;grid-template-columns:22px repeat(32,minmax(0,1fr));gap:4px;align-items:center;margin:13px 0 8px}.matrix span{text-align:center;font:12px monospace}.matrix button{padding:0;height:29px;border-radius:3px;border:1px solid transparent}.matrix .sel{outline:2px solid var(--ink);outline-offset:1px}.gauge{width:130px;height:8px;border-radius:3px;background:linear-gradient(90deg,#bc4e21,#f5f7f7,#007969)}
+#sampleTools select{font-size:13px}.arrow{color:#54787d}.big{font-size:21px;font-weight:700;color:var(--green)}.lineup{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.strip .dim{opacity:.68}
+#support{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;text-align:center}#support .source{width:61px;min-width:36px}summary{cursor:pointer;font-weight:600;color:var(--green)}li{margin-bottom:8px}footer{padding-top:23px;padding-bottom:47px;font-size:13px;color:var(--gray)}.full{display:grid;gap:10px}#caseStory{min-height:45px}
+@media(max-width:920px){.grid,.duo{grid-template-columns:minmax(0,1fr)}main,nav>div,footer{padding-left:13px;padding-right:13px}.tiles{grid-template-columns:1fr 1fr}.tiles div{padding:12px}.card{padding:14px}.matrix{gap:2px}.matrix span{font-size:9px}nav>div{gap:14px}.matrix button{height:26px}.dumb{grid-template-columns:81px 1fr 60px;gap:4px}.dumb strong{font-size:13px}#pair{gap:8px}.lineup{grid-template-columns:1fr 1fr}h2{font-size:18px}}
+</style></head><body>
+<nav><div><b>CRISP / LAB</b><a href="#start">原始端点</a><a href="#path">逐步重放</a><a href="#layer">分层 LAR</a><a href="#swap">权重替换</a><a href="#across">跨缺陷</a><a href="#how">证据边界</a><small>2026 · 12 · 21</small></div></nav>
+<main id="start"><header><div class="bar"><span class="eyebrow">QWEN IMAGE 2.1　 /　 T2I MASK　 /　 Δ STEP 10</span><div class="buttons"><span class="tag">4 种缺陷</span><span class="tag">13,440 次采样</span><span class="tag">32 个 DiT 块</span></div></div>
+<h1>第 600 到 700 步，究竟变了什么？</h1><p>固定生成种子，分开看图形大小、轮廓和 LoRA 的变化。先检查真实存档，再看每 10 步的重放。</p></header>
+<div class="bar"><div id="groups" class="buttons"></div><span class="sub">本页所有信号及掩膜随缺陷同步切换</span></div>
+<div class="tiles" id="tiles"></div>
+<section id="endpoints"><div class="bar heading"><h2><i>01</i>原始权重对照 · 大小还是轮廓？</h2><div class="buttons"><select id="original" aria-label="端点种子组"><option value="swap_main">64 个种子 · L20X</option><option value="swap">32 个种子 · 4090</option></select><select id="view" aria-label="掩膜显示"><option value="same">同倍率居中</option><option value="fit">分别放大轮廓</option><option value="raw">原始画布</option></select></div></div>
+<div class="duo"><div class="card"><div class="bar"><h3>相同的初始噪声</h3><div class="buttons"><button id="prev">‹</button><select id="seed" aria-label="生成种子"></select><button id="next">›</button></div></div><div class="space" id="pair"></div><p id="pairNote"></p></div>
+<div class="card"><h3>同一批掩膜，三种匹配方式</h3><div class="legend"><span><i class="dot" style="background:#97acbc"></i>600 步</span><span><i class="dot" style="background:#007969"></i>700 步</span><span>右侧为变化百分点</span></div><div class="dumb" id="bars"></div><div id="caseStory" class="interpret"></div><details class="space"><summary>面积分布与模板覆盖</summary><div class="scroll" id="bucket"></div><p id="minima"></p></details>
+<p>原始评分允许平移、镜像、直角旋转。统一尺度后保持宽高比，将长边归一到 64 像素。只看面积时，取前景像素数与生成图最接近的训练模板，按相对比例比较。</p></div></div></section>
+<section id="path"><div class="heading bar"><h2><i>02</i>从 600 走到 700 · 完整重跑与断点续跑</h2><div class="buttons"><select id="track" aria-label="重放轨迹"><option value="main">从头重跑 · 64 个种子</option><option value="check">从头重跑 · 32 个种子</option><option value="branch">原 600 续跑 · 32 个种子</option></select><select class="selectGroup" aria-label="选择缺陷"></select></div></div>
+<div class="interpret warning" style="margin-bottom:12px">原实验只在整百步保存。重放可用于观察细节。两条重放的数值都与历史权重有差异，不要把曲线中的 700 步当作原存档。图中阴影标记 600–700 步。</div>
+<div class="grid"><div class="card"><h3>匹配率随训练变化</h3><div id="scores"></div></div><div class="card"><h3>面积随训练变化 · 像素</h3><div id="areas"></div></div></div>
+<div class="card space"><div class="bar"><h3>同种子的 11 张掩膜</h3><div class="buttons" id="sampleTools"><button id="prior">上一张</button><select id="draw" aria-label="重放种子"></select><button id="after">下一张</button><select id="scale" aria-label="重放显示方式"><option value="same">同倍率居中</option><option value="fit">分别放大轮廓</option><option value="raw">原始画布</option></select></div></div>
+<div class="strip space" id="timeline"></div><div id="slotText" class="interpret"></div><details class="space"><summary>查看全部训练模板及最近邻</summary><div id="support" class="space"></div></details><p>卡片底部为该张掩膜的前景像素数和最近的训练缺陷类型。点击卡片或图中的时间点，同步切换第 03 节的分析位置。</p></div></section>
+<section id="layer"><div class="heading bar"><h2><i>03</i>沿 32 层追踪变化</h2><div class="buttons"><select class="selectGroup" aria-label="选择缺陷"></select><select id="scope" aria-label="选择时段"><option value="focus">550–750 步</option><option value="full">10–1,000 步</option><option value="branch">原 600 续跑</option></select></div></div>
+<div class="card"><div class="bar"><div class="buttons"><select id="deriv" aria-label="差分"><option value="1">速度 · 一阶差分</option><option value="2">加速度 · 二阶差分</option><option value="0">LAR 原值</option></select><select id="proj" aria-label="选择投影"><option value="2">V 投影</option><option value="0">Q 投影</option><option value="1">K 投影</option><option value="3">O 输出投影</option><option value="all">四种投影均值</option></select><select id="noise" aria-label="选择噪声"><option value="all">四档等权</option><option value="0">σ 0.875</option><option value="1">σ 0.625</option><option value="2">σ 0.375</option><option value="3">σ 0.125</option></select></div>
+<div class="buttons"><button id="minus">−10</button><input type="range" id="slider" min="550" max="750" step="10" value="650" aria-label="步数"><span class="big" id="now"></span><button id="plus">+10</button></div></div>
+<div class="matrix" id="heat"></div><div class="bar sub"><div class="flex"><span id="lo"></span><span class="gauge"></span><span id="hi"></span></div><span>每一列是一个 DiT 块。点击色块查看该投影。差分显示值乘 1,000。</span></div>
+<div class="grid space"><div><h3>三段层深 · 同一投影</h3><div id="bands"></div></div><div><h3 id="selectedTitle"></h3><div id="individual"></div></div></div><div class="interpret" id="interpret"></div></div>
+<div class="grid space"><div class="card"><h3>验证损失 · 只在训练完成后测量</h3><div id="loss"></div><p>每个点取 3 张验证掩膜 × 4 档固定噪声。该曲线没有参与权重更新和停训。</p></div><div class="card"><h3>每 10 步的训练记录</h3><div id="grad"></div><p>训练损失为区间均值，梯度范数为裁剪前区间最大值。大梯度本身不能证明泛化改善。</p></div></div></section>
+<section id="swap"><div class="heading bar"><h2><i>04</i>如果只替换一部分权重</h2><div class="buttons"><select class="selectGroup" aria-label="选择缺陷"></select><select id="whichSwap" aria-label="权重替换样本组"><option value="swap_main">64 个种子 · L20X</option><option value="swap">32 个种子 · 4090</option></select></div></div>
+<div class="card"><p>从原始 600 步开始，取 700 步中指定的 LoRA 投影，成对替换 A 和 B。各行使用同一批采样种子及相同推理设置。不同替换的效果存在交互，不能直接相加。</p>
+<div class="scroll space" id="swaps"></div><div id="swapText" class="interpret"></div>
+<div class="bar space"><h3>同一种子的权重替换结果</h3><div class="buttons"><select id="arm" aria-label="比较投影"></select><select id="swapSeed" aria-label="替换实验种子"></select><button id="swapNext">换一张</button></div></div><div class="lineup space" id="swapImgs"></div></div></section>
+<section id="across"><div class="heading bar"><h2><i>05</i>其他缺陷也一样吗？</h2><span class="sub">原始端点 · 每类 64 次尝试</span></div><div class="card"><div id="acrossTable" class="scroll"></div>
+<p>前景面积取中位数，单位为像素。统一长边后，Grid/glue 和 Leather/cut 的匹配率仍升高。PCB1/melt 在原口径下起点已接近上限。</p>
+<h3 class="space">深层 V 的变化能提前预告下一段吗？</h3><div class="scroll space" id="lead"></div>
+<p>表中的系数用每条从头重跑轨迹的 550–750 步区间计算。对每个时点 t，用该时点的 LAR 速度或加速度，关联 t 到 t+10 的匹配率变化。每种缺陷 20 个时间对，彼此不独立。系数没有跨缺陷保持方向，不能据此启用自动停训。</p>
+</div></section>
+<section class="card space" id="how"><h3>数据与判断边界</h3>
+<ul><li>主组的 4 种缺陷 × 2 个原始端点 × 64 个种子，512 个槽位全部复现了历史二值图。另一组 32 个种子使用 4090 复核。两个种子组的设备也不同，比较以各组内部配对为准。</li>
+<li>完整重跑使用训练种子 23，从头训练 1,000 步。每 10 步保存 LoRA 进行测量，按原训练源采集固定噪声下的特征。续跑从原 600 步恢复权重、AdamW、学习率、随机状态和批次位置。601 步损失与历史记录逐类一致，602 步开始出现差异。原始中间存档不存在，图中没有插值伪造的观测。</li>
+<li>按 <a href="https://arxiv.org/html/2605.28975v1#S3" target="_blank" rel="noopener">LAR 论文 `3</a> 的定义，在每个投影处用实际的 256 个图像 token 计算 ΔW = BA 的输入输出能量比。噪声 σ 分别为 0.875、0.625、0.375、0.125。每 10 步计算一次向后差分，连续两次差分得到加速度。零更新没有定义 LAR。所有指标只显示可计算的点。</li>
+<li>匹配率为最高刚性对齐 IoU 所属类别的命中率，并列平分。无效图按零分保留。尺度控制会受到小掩膜栅格化和零散前景影响。面积单独打分取 min(面积 A, 面积 B) / max(面积 A, 面积 B) 的最佳类别。两者都仅用于诊断，不能直接当作下游识别或定位结果。</li>
+<li>这些是已知历史结果后的探索性对照。训练标签、采样批次与噪声都固定，无法估计独立训练种子带来的变化。未修改默认训练预算。</li></ul></section>
+</main><footer>本地离线实验记录 · <a href="README.md">复算说明</a>　<a href="report/features.csv">逐阶段特征</a>　<a href="report/scores.csv">生成质量</a>　<a href="report/paired.csv">配对差异</a>　<a href="report/lead.csv">时间关联</a></footer>
+<div class="tip" id="tip"></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),D=JSON.parse($('data').textContent),keys=Object.keys(D);
+const f=(n,d=2)=>n==null?'—':n.toFixed(d),pct=(v,d=1)=>f(v*100,d)+'%',sign=(v,d=2)=>(v>0?'+':'')+f(v,d),arr=n=>Array.from({length:n},(_,i)=>i),mean=a=>a.reduce((x,y)=>x+y,0)/a.length,px=r=>r.area_p50*655.36;
+const green='#00796a',blue='#3266ae',purple='#7855ae',gold='#c26821',muted='#869fac',palette=[blue,gold,green,purple];
+const opt=(k,n)=>`<option value="${k}">${n}</option>`,fill=(id,t)=>$(id).innerHTML=t;
+const tr=(xs,a=false)=>'<tr class="'+(a?'on':'')+'">'+xs.map(x=>'<td>'+x+'</td>').join('')+'</tr>',table=(heads,rows)=>'<table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
+const arms=['600','all_v','not_v','early','mid','late','early_v','mid_v','late_v','700'],armName=['原 600','全部 V','仅 Q、K、O','浅层全投影','中层全投影','深层全投影','浅层 V','中层 V','深层 V','原 700'];
+const label=a=>armName[arms.indexOf(a)];
+let key=keys[0],step=650,block=25,proj=2;
+const g=()=>D[key],mode=()=>$('track').value,selected=()=>g()[mode()],scope=()=>$('scope').value;
+const tick=v=>`<span class="label">${v}</span>`,chg=v=>`<b class="${v>=0?'em':'neg'}">${sign(100*v,1)}</b>`;
+function frames(target,n){let e=$(target),old=+e.value,base=n===64?17001:37001;if(e.options.length!==n){e.innerHTML=arr(n).map(i=>opt(i,base+i)).join('');e.value=old%n}}
+function canvas(m,alt){return `<span class="window"><img src="data:image/png;base64,${m[0]}" alt="${alt}"></span>`}
+function magnify(id,kind){
+ if(kind==='raw')return;
+ let imgs=[...$(id).querySelectorAll('img')];Promise.all(imgs.map(i=>i.decode())).then(()=>{
+ if(imgs.some(i=>!i.isConnected))return;
+ let boxes=imgs.map(im=>{const cv=document.createElement('canvas');cv.width=cv.height=256;const c=cv.getContext('2d');c.drawImage(im,0,0);const a=c.getImageData(0,0,256,256).data;let x0=256,y0=256,x1=-1,y1=-1;
+ for(let n=0;n<65536;n++)if(a[4*n]>127){let x=n%256,y=n>>8;x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1)}
+ return [Math.max(x1-x0+1,y1-y0+1,1),(x1+x0)/2,(y1+y0)/2]});
+ let size=Math.max(...boxes.map(b=>b[0]));
+ imgs.forEach((im,i)=>{let [s,x,y]=boxes[i],factor=Math.min(32,202/(kind==='fit'?s:size));im.style.transform=`translate(${(127.5-x)*factor/2.56}%,${(127.5-y)*factor/2.56}%) scale(${factor})`})
+ }).catch(()=>{})
+}
+function ends(){
+ const a=g()[$('original').value],x=a['600'],y=a['700'];frames('seed',x.n);
+ let n=+$('seed').value;
+ fill('tiles', [['原口径形状匹配',pct(x.shape,2),pct(y.shape,2)],['前景面积中位数',f(px(x),1),f(px(y),1)+' px'],['统一轮廓长边',pct(x.shape64,2),pct(y.shape64,2)],['只用面积判断类别',pct(x.size_only,2),pct(y.size_only,2)]].map(([k,u,v])=>`<div>${k}<b>${u} <em>→</em> ${v}</b><span>600 → 700 步</span></div>`).join(''));
+ fill('pair',[x,y].map(r=>{const m=r.masks[n];return `<div>${canvas(m,r.key+'步')}<div class="bar"><b>${r.key} 步</b><small>${m[1]} 像素</small></div><small>最近类别 · ${m[7].join(' / ')||'无效'}</small></div>`}).join(''));magnify('pair',$('view').value);
+ $('pairNote').textContent=($('view').value==='same'?'两张图按同一倍率居中，保留相对尺寸。':$('view').value==='raw'?'保留 256 × 256 原始位置和比例。':'两张图分别放大，便于比较轮廓。')+' 统计包含全部 '+x.n+' 个种子。';
+ fill('bars',[['shape','原口径'],['shape64','统一长边'],['size_only','仅面积']].map(([k,title])=>`<label>${title}</label><div>${[x,y].map((r,i)=>`<div class="meter"><i style="background:${i?green:'#97acbc'};width:${r[k]*78}%"></i><span>${pct(r[k],2)}</span></div>`).join('')}</div><strong>${chg(y[k]-x[k])}</strong>`).join(''));
+ let min=Math.min(...g().sources);
+ const texts={'capsule/poke':`700 步的 ${y.n} 次尝试里，<b>${y.buckets[0]} 张</b>有效图比最小训练模板还小。只用面积就能得到 ${pct(y.size_only,2)} 的匹配率，统一尺度后原先的明显提升消失。`,'grid/glue':'统一尺度后仍有提升。查看近似模板率和逐张形状，可以区分形状变准与重复训练模板。','leather/cut':'统一尺度后仍可观察到匹配率提升。长条掩膜的形态变化与面积变化可能同时存在。','pcb1/melt':'原口径匹配率起点已较高。切换到另一批种子，可以看到小幅变化方向并不稳定。'};
+ fill('caseStory',texts[key]);
+ const [low,high]=[min,g().others].sort((a,b)=>a-b);
+ fill('bucket',table(['步数','< '+low+' px',low+' 至 < '+high,'≥ '+high,'无效','长边 32','长边 96'],[x,y].map(r=>tr([r.key,...r.buckets,pct(r.shape32),pct(r.shape96)]))));
+ $('minima').textContent='本类最小训练面积 '+min+' 像素，其他类别最小 '+g().others+' 像素。参考验证图面积分别为 '+g().reference.join('、')+' 像素。'
+}
+function graph(id,rows,lines,options={}){
+ const W=560,H=194,l=65,r=532,t=15,b=166;let nums=rows.flatMap(d=>lines.map(a=>a[1](d))).filter(Number.isFinite);
+ let lo=options.min??Math.min(...nums),hi=options.max??Math.max(...nums);if(hi===lo){lo-=.01;hi+=.01}
+ if(options.zero){lo=Math.min(0,lo);hi=Math.max(0,hi)}const dy=(hi-lo)*.065;lo-=options.min==null?dy:0;hi+=options.max==null?dy:0;
+ const first=rows[0].step,last=rows.at(-1).step,x=v=>l+(r-l)*(v-first)/(last-first),y=v=>b-(b-t)*(v-lo)/(hi-lo),fmt=options.f||((n)=>f(n,3));
+ let html='<div class="legend">'+lines.map(a=>`<span><b class="dot" style="background:${a[2]}"></b>${a[0]}</span>`).join('')+'</div>'+`<svg role="img" aria-label="${lines[0][0]}" viewBox="0 0 ${W} ${H}"><rect x="${x(600)}" y="${t}" width="${x(700)-x(600)}" height="${b-t}" fill="#f0f7f4"/>`;
+ for(let j=0;j<=4;j++){const q=lo+j*(hi-lo)/4;html+=`<line x1="${l}" x2="${r}" y1="${y(q)}" y2="${y(q)}" stroke="#dde7e7"/><text x="${l-8}" y="${y(q)+3}" text-anchor="end">${fmt(q)}</text>`}
+ if(options.zero)html+=`<line x1="${l}" x2="${r}" y1="${y(0)}" y2="${y(0)}" stroke="#678993" stroke-dasharray="4 3"/>`;
+ if(step>=first&&step<=last)html+=`<line x1="${x(step)}" x2="${x(step)}" y1="${t}" y2="${b}" stroke="#69848a" stroke-dasharray="3 4"/>`;
+ for(const [nm,fn,c] of lines){
+  const points=rows.filter(v=>Number.isFinite(fn(v)));html+=`<polyline points="${points.map(v=>[x(v.step),y(fn(v))].join(',')).join(' ')}" stroke="${c}" stroke-width="2.3"/>`;
+  for(let q of points)if(rows.length<50||q.step===step)html+=`<circle fill="${c}" cx="${x(q.step)}" cy="${y(fn(q))}" r="${q.step===step?4.7:2.8}" stroke="white"/>`;
+ }
+ const gap=(r-l)/(rows.length-1);
+ rows.forEach((row,i)=>{
+ let a=row.step;
+ if(i===0||a% (rows.length>50?100:20)===0||i===rows.length-1)html+=`<text x="${x(a)}" y="184" text-anchor="middle">${a}</text>`;
+ html+=`<rect data-target="${options.track?'path':'layer'}" data-t="${a}" data-tip="${[a+' 步',...lines.map(([n,fn])=>n+'  '+(fn(row)==null?'—':(options.tip||fmt)(fn(row))))].join('&#10;')}" x="${x(a)-gap/2}" y="4" width="${gap}" height="167" fill="transparent"/>`});
+ fill(id,html+'</svg>')
+}
+function pathPlots(){
+ let rs=Object.values(selected()).filter(r=>r.key!=='old700').map(r=>({...r,step:+r.key})).sort((a,b)=>a.step-b.step);
+ graph('scores',rs,[['原口径',r=>r.shape,green],['统一长边',r=>r.shape64,purple],['只看面积',r=>r.size_only,gold]],{min:0,max:1,f:v=>pct(v,0),tip:v=>pct(v,2),track:true});
+ graph('areas',rs,[['中位数',px,blue],['第 10 百分位',r=>r.area_p10*655.36,muted],['第 90 百分位',r=>r.area_p90*655.36,gold]],{min:0,f:v=>f(v,0),tip:v=>f(v,2),track:true});
+ frames('draw',rs[0].n);timeline()
+}
+function timeline(){
+ const n=+$('draw').value,rs=selected();
+ fill('timeline',arr(11).map(i=>{let k=600+i*10,m=rs[k].masks[n];return `<button data-t="${k}" class="frame ${step===k?'on':''}"><b>${k} 步</b>${canvas(m,'seed '+(rs[k].seed+n))}<small>${m[1]} px<br>${m[7].join('/')||'无效'}</small></button>`}).join(''));
+ magnify('timeline',$('scale').value);
+ let s=rs[step];if(!s){fill('slotText','本阶段只有训练探针。上方固定显示 600–700 步的采样结果。')}else{
+ let m=s.masks[n];fill('slotText',`<b>${s.key} 步 · ${s.seed+n} 号种子</b>　前景 ${m[1]} 像素 · 本类最高 IoU ${f(m[5],3)} · 该张原始得分 ${f(m[2])} · 统一长边得分 ${f(m[3])}。全组质量分 ${f(s.quality,4)}，近似训练模板率 ${pct(s.near_rate)}。`);
+ }
+ fill('support',g().examples.map((url,j)=>`<div class="source"><div style="outline:${s?.masks[n][6].includes(j)?'2px solid #d77936':'none'}">${canvas([url],'模板 '+(j+1))}</div>#${j+1} · ${g().sources[j]} px</div>`).join(''));magnify('support','fit')
+}
+
+function redrawScope(){
+ let branch=scope()==='branch',kind=branch?'branch':'replay';
+ let layers=g().grids[kind],all=g().features[kind],rows=all.filter(r=>scope()!=='focus'||(r.step>=550&&r.step<=750));
+ const start=rows[0].step,end=rows.at(-1).step;
+ step=Math.min(end,Math.max(start,step));
+ Object.assign($('slider'),{min:start,max:end,value:step});$('now').textContent=step+' 步';
+ let order=+$('deriv').value,channel=$('proj').value,sig=$('noise').value;
+ function value(s,i,p){
+  let m=layers[s];if(!m)return null;
+  let j=i*16+p*4;return (sig==='all'?mean(m.slice(j,j+4)):m[j+(+sig)])/1e7
+ }
+ function cell(s,i,p){
+  let a=value(s,i,p),b=value(s-10,i,p),c=value(s-20,i,p);
+  if(!order)return a;
+  if(b==null||(order===2&&c==null))return null;
+  return 1000*(order===1?a-b:a-2*b+c)
+ }
+ let grid=arr(4).map(j=>arr(32).map(i=>cell(step,i,j))),raw=grid.flat().filter(Number.isFinite);
+ const extent=raw.length?Math.max(...raw.map(Math.abs)):1,max=order?extent:Math.max(...raw),min=order?-extent:Math.min(...raw);
+ const digits=order?3:5;
+ $('lo').textContent=f(min,digits);$('hi').textContent=f(max,digits);
+ const heat=(s,i,j)=>{
+  const v=grid[j][i],frac=(v-min)/(max-min||1),tone=frac-.5;
+  const col=v==null?'#dce1e3':`hsl(${tone<0?18:168},55%,${96-115*Math.abs(tone)}%)`;
+  return `<button style="background:${col}" class="${block===i&&proj===j?'sel':''}" data-block="${i}" data-proj="${j}" aria-label="Block ${i} ${'QKVO'[j]}" data-tip="Block ${i}  ·  ${'QKVO'[j]}&#10;LAR ${f(value(s,i,j),6)}&#10;当前展示 ${f(v,digits)}"></button>`
+ };
+ fill('heat','<span></span>'+arr(32).map(i=>`<span>${i%4===0||i===31?i:''}</span>`).join('')+arr(4).map(j=>`<span>${'QKVO'[j]}</span>`+arr(32).map(i=>heat(step,i,j)).join('')).join(''));
+ const vals=(s,i)=>channel==='all'?arr(4).map(j=>cell(s,i,j)):[cell(s,i,+channel)];
+ const band=(s,a,b)=>{let vs=arr(b-a+1).flatMap(j=>vals(s,j+a));return vs[0]==null?null:mean(vs)};
+ const lines=[['浅层 0–9',r=>band(r.step,0,9),blue],['中层 10–21',r=>band(r.step,10,21),green],['深层 22–31',r=>band(r.step,22,31),gold]];
+ const opts={zero:order!==0,f:x=>f(x,order?2:4),tip:x=>f(x,digits+1)};
+ graph('bands',rows,lines,opts);
+ $('selectedTitle').textContent='Block '+block+' · 四个投影';
+ graph('individual',rows,arr(4).map(j=>['QKVO'[j]+(j===proj?' · 已选':''),r=>cell(r.step,block,j),palette[j]]),opts);
+ const peaks=lines.map(([n,fn])=>{let a=rows.filter(r=>r.step>600&&r.step<=700&&fn(r)!=null);let peak=a.reduce((p,r)=>Math.abs(fn(r))>Math.abs(fn(p))?r:p);return n+' 在 '+peak.step+' 步（'+f(fn(peak),digits)+'）'});
+ $('interpret').innerText=(order?'610–700 步绝对值最大的区间终点，':'610–700 步最高读数，')+peaks.join('，')+'。'+(raw.length?'这些信号的先后顺序不足以证明因果。':'灰色表示此前观察点不足。');
+ graph('loss',rows,[['验证 MSE',r=>r.loss,purple]],{f:v=>f(v,5),tip:v=>f(v,6)});
+ graph('grad',rows,[['训练损失',r=>r.train_loss,blue],['最大梯度范数',r=>r.grad,gold]],{min:0});
+}
+function chooseStep(s){
+ const l=scope()==='full'?10:scope()==='focus'?550:600,h=scope()==='full'?1000:scope()==='focus'?750:700;
+ step=Math.max(l,Math.min(h,s));redrawScope();pathPlots()
+}
+function swapView(){
+ let r=g()[$('whichSwap').value],base=r['600'],pick=$('arm').value;frames('swapSeed',base.n);
+ fill('swaps',table(['从 700 步移入','原始匹配','相对 600 步','统一长边','仅面积','面积中位数','质量分'],arms.map(k=>{let x=r[k];return tr([`<button data-arm="${k}">${label(k)}</button>`,pct(x.shape,2),chg(x.shape-base.shape),pct(x.shape64,2),pct(x.size_only,2),f(px(x),1)+' px',f(x.quality,4)],k===pick)})));
+ fill('swapText',`仅替换 V 为 <b>${pct(r.all_v.shape,2)}</b>，仅替换 Q、K、O 为 <b>${pct(r.not_v.shape,2)}</b>，完整 700 步为 <b>${pct(r['700'].shape,2)}</b>。表中差值的单位为百分点。点击某一行可以查看具体掩膜。`);
+ swapImages()
+}
+function swapImages(){
+ let r=g()[$('whichSwap').value],i=+$('swapSeed').value,choice=$('arm').value;
+ const list=choice==='all_v'?['600',choice,'not_v','700']:['600','all_v',choice,'700'];
+ fill('swapImgs',list.map(k=>{let v=r[k].masks[i];return `<div>${canvas(v,label(k))}<b>${label(k)}</b><div class="sub">${v[1]} px · ${v[7].join('/')||'无效'}</div></div>`}).join(''));magnify('swapImgs','same')
+}
+function compare(){
+ const change=(a,b,k)=>pct(a[k])+' → '+pct(b[k]);
+ fill('acrossTable',table(['缺陷','原始匹配','统一长边 64','仅面积','面积中位数','近似训练模板'],keys.map(k=>{
+ let a=D[k].swap_main['600'],b=D[k].swap_main['700'];
+ return tr([`<button data-g="${k}">${k}</button>`,change(a,b,'shape'),change(a,b,'shape64'),change(a,b,'size_only'),f(px(a),1)+' → '+f(px(b),1),change(a,b,'near_rate')],k===key)})));
+ const corr=(x,y)=>{let u=mean(x),v=mean(y);return mean(x.map((n,i)=>(n-u)*(y[i]-v)))/Math.sqrt(mean(x.map(n=>(n-u)**2))*mean(y.map(n=>(n-v)**2)))};
+ fill('lead',table(['缺陷','速度 → 原始匹配','加速度 → 原始匹配','速度 → 统一长边','加速度 → 统一长边'],keys.map(k=>{
+ const pts=D[k].features.replay.filter(r=>r.step>=550&&r.step<750),v=D[k].main;
+ return tr([k,...['shape','shape64'].flatMap(name=>['v_late_v','a_late_v'].map(col=>sign(corr(pts.map(x=>x[col]),pts.map(x=>v[x.step+10][name]-v[x.step][name])),3)))],k===key)})))
+}
+function all(){
+ fill('groups',keys.map(k=>`<button data-g="${k}" class="${k===key?'on':''}">${k}</button>`).join(''));document.querySelectorAll('.selectGroup').forEach(e=>e.value=key);
+ ends();pathPlots();redrawScope();swapView();compare()
+}
+function advance(name,delta,fn){let v=$(name);v.selectedIndex=(v.selectedIndex+delta+v.options.length)%v.options.length;fn()}
+document.querySelectorAll('.selectGroup').forEach(e=>{e.innerHTML=keys.map(k=>opt(k,k)).join('');e.onchange=()=>{key=e.value;all()}});
+fill('arm',arms.slice(1,-1).map(k=>opt(k,label(k))).join(''));$('arm').value='not_v';
+$('original').onchange=()=>{$('whichSwap').value=$('original').value;ends();swapView()};
+$('seed').onchange=$('view').onchange=ends;$('prev').onclick=()=>advance('seed',-1,ends);$('next').onclick=()=>advance('seed',1,ends);
+$('draw').onchange=$('scale').onchange=timeline;$('prior').onclick=()=>advance('draw',-1,timeline);$('after').onclick=()=>advance('draw',1,timeline);
+$('track').onchange=()=>{$('scope').value=mode()==='branch'?'branch':'focus';chooseStep(step)};
+$('scope').onchange=()=>{if(scope()==='branch')$('track').value='branch';else if(mode()==='branch')$('track').value='main';chooseStep(step)};
+$('noise').onchange=$('proj').onchange=$('deriv').onchange=redrawScope;
+$('slider').oninput=()=>chooseStep(+$('slider').value);$('minus').onclick=()=>chooseStep(step-10);$('plus').onclick=()=>chooseStep(step+10);
+$('whichSwap').onchange=$('arm').onchange=swapView;$('swapSeed').onchange=swapImages;$('swapNext').onclick=()=>advance('swapSeed',1,swapImages);
+document.addEventListener('click',e=>{
+ const t=e.target.closest('[data-t],[data-g],[data-block],[data-arm]');if(!t)return;let v=t.dataset;
+ $('tip').style.display='none';
+ if(v.g){key=v.g;all()}else if(v.arm){if(v.arm==='600'||v.arm==='700'){$('original').value=$('whichSwap').value;ends();$('seed').value=$('swapSeed').value;ends();$('endpoints').scrollIntoView()}else{$('arm').value=v.arm;swapView()}}
+ else if(v.t!==undefined){chooseStep(+v.t)}
+ else {block=+v.block;proj=+v.proj;$('proj').value=v.proj;redrawScope()}
+});
+document.addEventListener('pointermove',e=>{let a=e.target.closest('[data-tip]'),box=$('tip');if(!a){box.style.display='none';return}
+ box.textContent=a.dataset.tip;box.style.display='block';box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-7,e.clientX+11))+'px';box.style.top=Math.max(5,Math.min(innerHeight-box.offsetHeight-7,e.clientY+12))+'px'
+});
+all();
+</script></body></html>

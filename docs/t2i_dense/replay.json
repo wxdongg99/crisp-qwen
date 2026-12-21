@@ -1,0 +1,102 @@
+{
+  "capsule/poke": {
+    "first_error": 0.0,
+    "second_error": 8.286722004413605e-05,
+    "max_lar_error": 0.0,
+    "restore": {
+      "step": 600,
+      "files": {
+        "scheduler.bin": "d925ef3a312cf9f1dd743e06beceb9401782b525caeac7539c0f63bd21821f45",
+        "pytorch_lora_weights.safetensors": "304e87369ed34cb9bf9571f23e8d034fba76f6fb962bcae13358e4b650d99d2c",
+        "optimizer.bin": "fbc5b812395553017cdf646e7a66756b086c70092b418fb54f43636a1dba0051",
+        "random_states_0.pkl": "228ecc4d92d9dad609c6882d73511a4c6a14502a6d7b0b00bda7422bcd09b6e4"
+      }
+    },
+    "reference": {
+      "600": 0.019853445578036144,
+      "700": 0.01944096571290288
+    },
+    "matches": 0,
+    "restart700": {
+      "exact": false,
+      "different": 2001533,
+      "total": 4194304,
+      "max_abs": 0.00286865234375
+    }
+  },
+  "grid/glue": {
+    "first_error": 0.0,
+    "second_error": -4.187691956758499e-06,
+    "max_lar_error": 0.0,
+    "restore": {
+      "step": 600,
+      "files": {
+        "scheduler.bin": "d925ef3a312cf9f1dd743e06beceb9401782b525caeac7539c0f63bd21821f45",
+        "pytorch_lora_weights.safetensors": "5e64332c3cabfd9cba4af0bb74fbf3040a88e793073974bbb282e2ed6499241b",
+        "optimizer.bin": "57f9481c71af105936e4767e41c304f1f9a86bf3fdf227af390e8b44a5db6ee9",
+        "random_states_0.pkl": "c9363a2a81c4fdb311ba222a17a45501fcd4c453b365f83fd88d382986e1b928"
+      }
+    },
+    "reference": {
+      "600": 0.026331936383371612,
+      "700": 0.024467012816349627
+    },
+    "matches": 0,
+    "restart700": {
+      "exact": false,
+      "different": 2173137,
+      "total": 4194304,
+      "max_abs": 0.005126953125
+    }
+  },
+  "leather/cut": {
+    "first_error": 0.0,
+    "second_error": 4.398636519908905e-06,
+    "max_lar_error": 0.0,
+    "restore": {
+      "step": 600,
+      "files": {
+        "scheduler.bin": "d925ef3a312cf9f1dd743e06beceb9401782b525caeac7539c0f63bd21821f45",
+        "pytorch_lora_weights.safetensors": "42e81432459ed19fd2fa8ebade4dfdd9a186f050535e01221d14e21161fecea3",
+        "optimizer.bin": "f73b31373784839466d46d3b3a86e9af108e76545a0eaa4a371f0881854efd79",
+        "random_states_0.pkl": "c9363a2a81c4fdb311ba222a17a45501fcd4c453b365f83fd88d382986e1b928"
+      }
+    },
+    "reference": {
+      "600": 0.01372154614178574,
+      "700": 0.013374952622276243
+    },
+    "matches": 0,
+    "restart700": {
+      "exact": false,
+      "different": 2206724,
+      "total": 4194304,
+      "max_abs": 0.00445556640625
+    }
+  },
+  "pcb1/melt": {
+    "first_error": 0.0,
+    "second_error": -2.4596229195594788e-06,
+    "max_lar_error": 0.0,
+    "restore": {
+      "step": 600,
+      "files": {
+        "scheduler.bin": "d925ef3a312cf9f1dd743e06beceb9401782b525caeac7539c0f63bd21821f45",
+        "pytorch_lora_weights.safetensors": "d484fb9087014fe3f13616b32410886d5034e92bd972ba44752a73bfb8b77257",
+        "optimizer.bin": "4c0842b6675b40d7850c83196cbf91007b3060715fba546be21291f642aa07f6",
+        "random_states_0.pkl": "c9363a2a81c4fdb311ba222a17a45501fcd4c453b365f83fd88d382986e1b928"
+      }
+    },
+    "reference": {
+      "600": 0.013884141123109353,
+      "700": 0.011686565059899104
+    },
+    "matches": 0,
+    "restart700": {
+      "exact": false,
+      "different": 2017726,
+      "total": 4194304,
+      "max_abs": 0.00335693359375
+    }
+  }
+}

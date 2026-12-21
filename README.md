@@ -12,6 +12,8 @@ tools/experiment --run "$OUTPUT_ROOT/zju-independent-01" --gpus 0,1
 
 ZJU keeps its fixed splits and shared background pool. For MVTec or converted VisA use `--dataset mvtec --category grid` or `--dataset visa --category candle`. Each defect gets an independent model, with AnomalyDiffusion exports and native CRISP evaluation. The [stage reference](docs/QUICKSTART.md) covers small trials, mask policies and recovery.
 
+[Ten-step mask diagnostics](docs/T2I_DENSE.md) separates size from shape, follows 32 blocks and compares original LoRA projections at 600 and 700 steps across four defects.
+
 [LoRA spectra and four noise levels](docs/T2I_LAR.md) compares 280 checkpoints and 3,008 additional fixed-seed masks. It reports when a stop rule changes a decision and how sensitive its apparent gain is to one defect.
 
 [Training-only stop signals](docs/T2I_TRANSFER.md) were tested on 18 additional MVTec and VisA defects with validation withheld until the decisions were locked. Neither signal is enabled as an automatic stop.
