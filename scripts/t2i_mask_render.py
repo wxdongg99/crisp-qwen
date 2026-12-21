@@ -29,7 +29,7 @@ def valid(mask):
     )
 
 
-def condition(pipe, groups, negative):
+def encode_text(pipe, groups, negative):
     """Keep the frozen text encoder and denoiser on the GPU at different times."""
     import torch
 
@@ -46,6 +46,11 @@ def condition(pipe, groups, negative):
     pipe.text_encoder = None
     gc.collect()
     torch.cuda.empty_cache()
+    return states, empty
+
+
+def condition(pipe, groups, negative):
+    states, empty = encode_text(pipe, groups, negative)
     pipe.transformer.cuda().eval()
     pipe.vae.cuda().eval()
     return states, empty

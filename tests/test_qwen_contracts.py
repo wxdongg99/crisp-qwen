@@ -46,6 +46,42 @@ class QwenContracts(unittest.TestCase):
             prompt=torch.randn(1, GUIDE_SLOTS + 2, 32),
         )
 
+    def test_text_to_mask_velocity_and_rng_are_isolated(self):
+        from t2i_validation import validate, velocity_error
+        from qwen_compat import pack_latents
+
+        net = self.net.train()
+        pipe = object.__new__(QwenImage21Pipeline)
+        z = torch.randn(4, LATENT_CHANNELS, 1, GRID, GRID)
+        times = torch.tensor([0.875, 0.625, 0.375, 0.125])
+        tokens = pack_latents(pipe, z)
+        emb = torch.randn(1, 8, 32)
+        target = torch.randn_like(z)
+        batch = (tokens, target, times, times)
+        cache = {"grid/bent": (emb, [batch])}
+        before = torch.get_rng_state()
+        result = validate(net, cache)
+        self.assertTrue(net.training)
+        self.assertTrue(torch.equal(before, torch.get_rng_state()))
+        with torch.inference_mode():
+            net.eval()
+            err = velocity_error(net, emb, batch)
+            self.assertEqual(err.shape, (4, TARGET_TOKENS))
+            self.assertEqual(err.mean().item(), result["grid/bent"])
+            self.assertFalse(any(p.grad is not None for p in net.parameters()))
+
+        def fail(*args):
+            self.assertFalse(net.training or torch.is_grad_enabled())
+            torch.rand(1)
+            raise RuntimeError("bad prediction")
+
+        with patch("t2i_validation.velocity_error", side_effect=fail):
+            net.train()
+            with self.assertRaisesRegex(RuntimeError, "bad prediction"):
+                validate(net, cache)
+        self.assertTrue(net.training)
+        self.assertTrue(torch.equal(before, torch.get_rng_state()))
+
     def test_unpatched_latents_round_trip_and_token_only_step(self):
         from qwen_compat import pack_latents, unpack_latents
         from train_zju_tokens import token_step
