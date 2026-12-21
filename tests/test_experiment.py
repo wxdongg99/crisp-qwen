@@ -1,0 +1,309 @@
+"""Exercise the operator-facing workflow through real CLI and process boundaries."""
+
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from PIL import Image
+from zju_common import ROOT, read
+
+
+class ExperimentCLI(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.env = dict(
+            os.environ,
+            PYTHONPATH=str(ROOT / "scripts"),
+            QWEN_PYTHON=sys.executable,
+            CUDA_VISIBLE_DEVICES="",
+            CRISP_REPO=str(self.dir / "crisp"),
+        )
+        self.run_dir = self.dir / "run"
+        self.masks = self.dir / "bank"
+        self.source = self.dir / "images"
+
+    def call(self, *args, ok=True):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(ROOT / "scripts/experiment.py"),
+                "--run",
+                str(self.run_dir),
+                "--dataset",
+                "visa",
+                "--root",
+                str(self.source),
+                "--masks",
+                str(self.masks),
+                "--samples",
+                "2",
+                *map(str, args),
+            ],
+            env=self.env,
+            cwd=self.dir,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=45,
+        )
+        self.assertEqual(result.returncode == 0, ok, result.stdout)
+        return result.stdout
+
+    def make(self, category="part", label="cut", n=6):
+        d = self.source / category
+        bank = self.masks / category / label
+        for f in [
+            d / "train/good",
+            d / "test/good",
+            d / "test" / label,
+            d / "ground_truth" / label,
+            bank,
+        ]:
+            f.mkdir(exist_ok=True, parents=True)
+        for k, color in (("train", 10), ("test", 240)):
+            Image.new("RGB", (256, 256), (color, 0, 0)).save(d / k / "good" / "0.png")
+        for i in range(n):
+            Image.new("RGB", (256, 256), (50 + i, 1, 2)).save(d / "test" / label / f"{i}.png")
+            m = Image.new("L", (256, 256))
+            m.paste(255, (6, 6, 10, 10))
+            m.save(d / "ground_truth" / label / f"{i}.png")
+        for i, w in enumerate([1, 2, 3]):
+            m = Image.new("L", (256, 256))
+            m.paste(1, (0, 0, w, w))
+            m.save(bank / f"{i}.png")
+        return bank
+
+    def test_first_prepare_failure_can_change_settings_but_success_cannot(self):
+        bank = self.make()
+        Image.new("L", (256, 256)).save(bank / "0.png")
+        args = ["--category", "part", "--stages", "data"]
+        self.call(*args, ok=False)
+        self.assertFalse((self.run_dir / "units").exists())
+        self.call(*args, "--mask-policy", "valid", "--resume")
+        self.assertEqual(read(self.run_dir / "units/cut/data/manifest.json")[0]["mask"], "1.png")
+        self.call(*args, "--mask-policy", "cycle", "--resume", ok=False)
+
+    def test_default_one_pixel_and_plan_provenance(self):
+        self.make()
+        self.call("--category", "part", "--stages", "data")
+        self.assertEqual(read(self.run_dir / "units/cut/data/manifest.json")[0]["area"], 1)
+        entry = read(self.run_dir / "experiment.json").get("code", {}).get("qwen", {})
+        self.assertTrue(entry.get("commit") and "dirty" in entry and entry.get("source_sha"))
+
+    def test_prefixed_mask_bank_area_and_class_override(self):
+        self.make()
+        self.make(label="nick")
+        (self.masks / "part").rename(self.masks / "visa_part")
+        self.call(
+            "--category",
+            "part",
+            "--min-mask-area",
+            "5",
+            "--label-policy",
+            "cut=cycle",
+            "nick=cycle",
+            "--stages",
+            "data",
+        )
+        item = read(self.run_dir / "units/cohort.json")["mask_inventory"]["cut"]
+        self.assertEqual(item["invalid"], ["0.png", "1.png"])
+        self.assertEqual(item["reused"], 1)
+        self.assertEqual(item["generated_area"]["median"], 9)
+        self.assertEqual(item["real_area"]["median"], 16)
+
+    def test_skip_tiny_class_is_explicit_and_audited(self):
+        self.make()
+        self.make(label="missing", n=2)
+        self.call("--category", "part", "--skip-unsupported", "--stages", "data")
+        plan = read(self.run_dir / "experiment.json")
+        self.assertEqual(plan["labels"], ["cut"])
+        self.assertEqual(read(self.run_dir / "units/cohort.json")["skipped"], {"missing": 2})
+
+    def test_multiple_products_partition_without_repeating_work(self):
+        for c in ["aa", "bb", "cc"]:
+            self.make(c)
+        self.call("--categories", "all", "--worker", "0/2", "--stages", "data")
+        self.assertTrue((self.run_dir / "aa/units/cohort.json").is_file())
+        self.assertFalse((self.run_dir / "bb").exists())
+        self.assertTrue((self.run_dir / "cc/units/cohort.json").is_file())
+        self.call("--categories", "all", "--worker", "1/2", "--stages", "data")
+        self.assertTrue((self.run_dir / "bb/units/cohort.json").is_file())
+
+    def test_seeded_jobs_in_dry_run(self):
+        result = self.call(
+            "--category",
+            "part",
+            "--labels",
+            "alpha",
+            "beta",
+            "--dry-run",
+            "--stages",
+            "eval",
+            "--seeds",
+            "17",
+            "31",
+        )
+        for task in ["cls", "loc"]:
+            for seed in [17, 31]:
+                self.assertIn(f"fit-{task}-{seed}", result)
+        self.assertFalse(self.run_dir.exists())
+
+    def test_sigterm_and_hangup_clear_the_whole_job_group(self):
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with self.subTest(signal=sig):
+                folder = self.dir / str(int(sig))
+                folder.mkdir()
+                script = folder / "sleep.py"
+                script.write_text(
+                    "import os,time,subprocess,sys\nfrom pathlib import Path\n"
+                    "p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(45)'])\n"
+                    "Path(sys.argv[1]).write_text(str(os.getpid())+' '+str(p.pid))\ntime.sleep(45)\n"
+                )
+                controller = (
+                    "from experiment_runner import Runner,Job;from pathlib import Path;import sys;"
+                    "p=Path(sys.argv[1]);(p/'workflow').mkdir();"
+                    "Runner(p,['0'],['data'],False).group('data',[Job('slow',str(p/'sleep.py'),(p/'started',),(p/'out',))])"
+                )
+                proc = subprocess.Popen(
+                    [sys.executable, "-c", controller, str(folder)],
+                    env=self.env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                ids = []
+                try:
+                    deadline = time.monotonic() + 7
+                    while not (folder / "started").exists() and time.monotonic() < deadline:
+                        time.sleep(0.03)
+                    ids = list(map(int, (folder / "started").read_text().split()))
+                    proc.send_signal(sig)
+                    self.assertNotEqual(proc.wait(timeout=15), 0)
+
+                    def living(pid):
+                        path = Path(f"/proc/{pid}/stat")
+                        return path.exists() and path.read_text().split()[2] != "Z"
+
+                    time.sleep(0.12)
+                    self.assertFalse(any(living(i) for i in ids))
+                    self.assertFalse((folder / "workflow/slow.json").exists())
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+                    if ids:
+                        try:
+                            os.killpg(ids[0], signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+
+    def test_imported_crisp_code_drift_is_detected_after_preparation(self):
+        self.make()
+        helper = self.dir / "crisp/unet_utils/data_loader.py"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("a=1")
+        self.call("--category", "part", "--stages", "data")
+        helper.write_text("a=2")
+        self.call("--category", "part", "--stages", "data", "--resume", ok=False)
+
+    def test_generating_masks_exposes_the_same_minimum(self):
+        import numpy as np
+        from t2i_mask_render import valid
+
+        mask = np.zeros((256, 256), dtype=bool)
+        mask[50, 100] = 1
+        self.assertTrue(valid(mask))
+        self.assertFalse(valid(mask, min_mask_area=2))
+        mask[50, 101] = 1
+        self.assertTrue(valid(mask, min_mask_area=2))
+
+    def test_dispatch_manifest_can_travel_and_rejects_changed_protocol(self):
+        import json
+
+        self.make("aa")
+        self.make("bb")
+        self.call(
+            "--categories", "all", "--export-workers", "2", "--seeds", "9", "11", "--stages", "data"
+        )
+        path = self.run_dir / "dispatch.json"
+        self.assertTrue(path.is_file())
+        self.assertFalse((self.run_dir / "aa").exists())
+        self.run_dir = self.dir / "another-host"
+        self.call("--plan", path, "--worker", "1/2", "--stages", "data")
+        choice = read(self.run_dir / "bb/experiment.json")
+        self.assertEqual(choice["seeds"], [9, 11])
+        self.assertFalse((self.run_dir / "aa").exists())
+        self.call("--plan", path, "--worker", "1/2", "--seeds", "12", "--stages", "data", ok=False)
+        self.call("--plan", path, "--worker", "0/1", "--stages", "data", ok=False)
+        payload = read(path)
+        payload["payload"]["settings"]["seeds"] = [999]
+        path.write_text(json.dumps(payload))
+        self.call("--plan", path, "--worker", "0/2", "--stages", "data", ok=False)
+
+    def test_archive_mode_uses_seeded_comparison_without_learning_the_legacy_default(self):
+        result = self.call(
+            "--category",
+            "part",
+            "--labels",
+            "a",
+            "b",
+            "--conditions-from",
+            self.masks,
+            "--dry-run",
+            "--stages",
+            "eval",
+        )
+        self.assertEqual(result.count(" fit cls "), 5)
+        self.assertEqual(result.count(" fit loc "), 5)
+        self.assertNotIn("train-classification.py", result)
+
+    def test_assemble_mask_bank_keeps_visible_supplements_and_rejects_shortage(self):
+        import csv
+        import zipfile
+
+        bank = self.make()
+        self.make(label="rare", n=2)
+        Image.new("L", (256, 256)).save(bank / "0.png")
+        spare = Image.new("L", (256, 256))
+        spare.paste(255, (10, 10, 12, 13))
+        spare.save(self.dir / "spare.png")
+        archive = self.dir / "backup.zip"
+        with zipfile.ZipFile(archive, "w") as z:
+            z.write(bank / "1.png", "generated_mask/part/cut/30.png")
+            z.write(self.dir / "spare.png", "generated_mask/part/cut/31.png")
+        dest = self.dir / "assembled"
+        cmd = [
+            sys.executable,
+            "-B",
+            str(ROOT / "scripts/build_mask_bank.py"),
+            "--dataset",
+            "visa",
+            "--root",
+            str(self.source),
+            "--masks",
+            str(self.masks),
+            "--out",
+            str(dest),
+            "--samples",
+            "3",
+            "--skip-unsupported",
+        ]
+        failure = subprocess.run(cmd, env=self.env, capture_output=True)
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertFalse(dest.exists())
+        fixed = subprocess.run(
+            cmd + ["--supplement-zip", str(archive)], env=self.env, capture_output=True
+        )
+        self.assertEqual(fixed.returncode, 0, fixed.stderr)
+        with (dest / "provenance.csv").open() as f:
+            entries = list(csv.DictReader(f))
+        self.assertEqual([r["bank"] for r in entries], ["main", "main", "zip"])
+        self.assertEqual(entries[-1]["area"], "6")
+        self.assertEqual(read(dest / "inventory.json")["skipped"], {"part/rare": 2})

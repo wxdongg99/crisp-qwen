@@ -50,12 +50,12 @@ def support(meta, masks):
     return bank
 
 
-def describe(mask, key, bank):
+def describe(mask, key, bank, min_mask_area=1):
     y, x = np.nonzero(mask)
     zero = dict(
         usable=False, area_pct=100 * len(x) / mask.size, pieces=0, cell=-1, match=0.0, closest_iou=0.0
     )
-    if not valid(mask):
+    if not valid(mask, min_mask_area):
         return zero
     parts, _ = label(mask, structure=np.ones((3, 3), dtype=bool))
     scores = {}
@@ -79,7 +79,7 @@ def describe(mask, key, bank):
     )
 
 
-def inspect(source, references, bank, key, i, row, exact):
+def inspect(source, references, bank, key, i, row, exact, min_mask_area=1):
     name = f"{i:04d}.png"
     maskfile = source / "mask" / key / name
     png = source / "raw" / key / name
@@ -90,7 +90,7 @@ def inspect(source, references, bank, key, i, row, exact):
             mask.shape == references.shape[1:]
             and np.array_equal(mask, binarize(im))
             and hash_bytes(mask) == row["pixels"]
-            and valid(mask) == row["valid"],
+            and valid(mask, min_mask_area) == row["valid"],
             "Mask replay differs",
         )
     return dict(
@@ -99,7 +99,7 @@ def inspect(source, references, bank, key, i, row, exact):
         seed=row["seed"],
         pixels=row["pixels"],
         exact=row["pixels"] in exact,
-        **describe(mask, key, bank),
+        **describe(mask, key, bank, min_mask_area),
     )
 
 
@@ -184,6 +184,8 @@ def audit(panel, source, dest, arm):
             require(digest(file) == meta["targets"][arm], "Changed target records")
             exact = {r["pixels"] for r in read(file)["rows"]}
         n = launch["count"]
+        minimum = launch.get("min_mask_area", 1)
+        require(type(minimum) is int and 1 <= minimum < ref[0].size, "Invalid minimum mask area")
         groups = launch.get("groups", list(bank))
         require(
             groups and set(groups) <= set(bank) and len(set(groups)) == len(groups),
@@ -198,7 +200,7 @@ def audit(panel, source, dest, arm):
             for i in range(n):
                 rec = group_rows[key, i]
                 require(rec["seed"] == launch["seed"] + i, "Unpaired seed")
-                rows.append(inspect(source, ref, bank, key, i, rec, exact))
+                rows.append(inspect(source, ref, bank, key, i, rec, exact, minimum))
             print(key, "checked", flush=True)
         exported = export_bank(source, stage, rows)
         write_csv(stage / "per_mask.csv", rows)
@@ -210,6 +212,7 @@ def audit(panel, source, dest, arm):
                 reference=meta["reference"],
                 count=len(rows),
                 exported=exported,
+                min_mask_area=minimum,
                 valid=sum(r["usable"] for r in rows),
                 exact=sum(r["exact"] for r in rows),
             ),

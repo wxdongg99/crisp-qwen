@@ -44,17 +44,17 @@ tools/experiment --run "$RUN" --gpus 0,1 --resume
 
 ## MVTec 与 VisA
 
-一次选择一个品类。准备 `MVTEC_ROOT` 与 `MVTEC_MASKS`，或转换成同一目录格式的 `VISA_ROOT` 与 `VISA_MASKS`。也可传 `--root` 和 `--masks`。先用小预算检查流程，以下示例仅测试两种缺陷，短跑得分不适合方法比较。
+单品类用 `--category`，批量运行用 `--categories grid leather` 或 `--categories all`。准备 `MVTEC_ROOT` 与 `MVTEC_MASKS`，或转换成同一目录格式的 `VISA_ROOT` 与 `VISA_MASKS`。也可传 `--root` 和 `--masks`。先用小预算检查流程，以下示例仅测试两种缺陷，短跑得分不适合方法比较。
 
 ```bash
 tools/experiment --run "$OUTPUT_ROOT/leather-smoke" --dataset mvtec --category leather \
-  --labels color fold --gpus 0,1 --mask-policy valid --samples 4 --steps 2 --render-steps 2 --eval-epochs 1
+  --labels color fold --gpus 0,1 --mask-policy valid --samples 4 --steps 2 --render-steps 2 --eval-epochs 1 --seeds 0
 tools/experiment --run "$OUTPUT_ROOT/candle-smoke" --dataset visa --category candle \
   --labels damaged_corner_of_packaging different_colour_spot --gpus 0,1 \
-  --mask-policy valid --samples 4 --steps 2 --render-steps 2 --eval-epochs 1
+  --mask-policy valid --samples 4 --steps 2 --render-steps 2 --eval-epochs 1 --seeds 0
 ```
 
-省略 `--labels` 时，按配置列出的缺陷或实际 `test/` 子目录自动发现。省略短跑预算参数时，每种缺陷默认训练 2,000 步、生成 500 张。原生下游训练轮数沿用安装的 new_crisp 默认值。只需要生成数据时指定 `--stages prepare,train,render`。
+省略 `--labels` 时，按配置列出的缺陷或实际 `test/` 子目录自动发现。省略短跑预算参数时，每种缺陷默认训练 2,000 步、生成 500 张。下游采用 new_crisp 的分类 30 轮、定位 200 轮协议。只需要生成数据时指定 `--stages prepare,train,render`。
 
 |数据|目录或规则|
 |---|---|
@@ -68,11 +68,15 @@ tools/experiment --run "$OUTPUT_ROOT/candle-smoke" --dataset visa --category can
 
 真实标注和生成掩膜都在缩放前按 new_crisp 规则二值化。存在亮度 ≥127.5 的像素时只保留这些像素，避免把 JPEG 边缘噪声当作缺陷。否则保留所有正值，包括整数标签 1、2、4。调色板 PNG 读取类别索引。全零文件仍然没有缺陷。
 
-掩膜默认 `strict`，发现空掩膜或全图掩膜就停止。显式选择 `valid` 会按顺序跳过无效掩膜，有效文件不足会停止。只有 `cycle` 会在不足时按顺序重复有效文件。三种模式均在 `units/cohort.json` 记录跳过的文件、不同掩膜像素图数量和复用次数。有效文件不同也可能有相同像素。
+前景最小面积 `--min-mask-area` 默认为 1 个像素，按缩放至 256 × 256 后的二值掩膜计算。掩膜默认 `strict`，发现空掩膜或全图掩膜就停止。显式选择 `valid` 会按顺序跳过无效掩膜，有效文件不足会停止。只有 `cycle` 会在不足时按顺序重复有效文件。三种模式均在 `units/cohort.json` 记录跳过的文件、不同掩膜像素图数量和复用次数。有效文件不同也可能有相同像素。
 
-### 原生评测的边界
+### 配对评测与多机运行
 
-原生 CRISP 评测按缺陷类型取排序后前三分之一向下取整训练，接下来最多三张只做生成器诊断，后两部分一起交给 CRISP 评测。少于三张时明确报错，不借用测试图。单缺陷跳过分类。原生定位器使用 `train/good` 作负样本。分类和定位分别调用 new_crisp 的 `train-classification.py` 与 `train-localization.py`。报告读各自末轮日志，原生权重仍按原脚本选轮，分类超过 100 张时按每批真实张数汇总。它们没有 ZJU 的五种子与独立回放保证。CRISP 的读取上限为每类 500 张，超过时只做生成导出。
+默认用 0、1、7、19、42 五个种子，按 new_crisp 规则选轮，加载选中权重回放，并列报告选中轮和末轮。分类按最后一个批次准确率选轮，表中报告该轮所有真实缺陷的准确率。定位按 AUROC-I、AUROC-P、AP-P、PRO 之和选轮。评测数据参与了选轮。生成器使用每种缺陷的前 1/3，余下全部进入下游评测，包括生成器诊断样本。单缺陷品类仅评定位。默认每类最多评 500 张生成图。
+
+- 指定 `--conditions-from` 可从 CRISP 存档逐张恢复底图和掩膜，在同一卡上做配对比较。普通运行只评 Qwen。
+- VisA 可读取 `visa_<品类>` 格式的生成库。缺陷样本不足 3 张时默认报错，可显式传 `--skip-unsupported` 并查看排除清单。首个数据阶段失败、尚未产生数据或成功回执时，允许加 `--resume` 在原目录改设置重试。
+- 使用 `--export-workers` 拆分品类，在各机器用 `--plan` 和 `--worker` 执行。取回结果后用 `--collect` 生成多品类报告。详见[建库、严格配对与多机示例](PRODUCT_BENCHMARK.md)。
 
 ## 新增同类数据集
 

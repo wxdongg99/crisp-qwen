@@ -39,6 +39,7 @@ CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$CRISP_PYTHON" analysis/t2i_masks.py
 - 已有导出时只需[生成入口](../scripts/t2i_mask_render.py)。便携包的 `prompts.json` 可替代上面的生成清单。可用 `--labels grid/broken leather/cut` 指定子集。变更 `--seed` 可生成新候选。省略权重为底模对照。
 - 普通提示词使用 `--plain-prompts`，几何增强用 `--arm augment`。独立方案在训练时用 `--independent --steps 50`，推理时用 `--lora-root` 替代 `--lora`。首轮实验的单类预算为 50 步。上一轮对照使用 `--independent --steps 2000 --checkpoint-steps 500 --export-steps 500 1000 2000`。
 - [数据准备](../scripts/t2i_mask_data.py)要求每类条数是原图数的公倍数，训练时每类条数还须能被 4 整除。重复组按固定顺序轮转原图。增强组保留每张原图的第一次出现，对其余访问做直角旋转、镜像和整数平移，保证前景像素数不变。二者每类 60 条、总计 600 条。含真实非训练标注的 `reference.npy` 只用于检查，训练路径仅指向目标子目录。
+- 生成时可用 `--min-mask-area N` 限制二值前景至少有 N 个像素，默认 1。边界等其他检查仍生效。低于阈值的候选保留为失败记录，不补抽种子。
 - `render/raw` 保留所有原始输出，`render/mask` 保留全部二值化结果。[诊断程序](../analysis/t2i_masks.py)将通过检查、没有复制训练像素且在类内未重复的掩膜导出到 `audit/bank/<品类>/<缺陷>/`。检查实际数量后可作为 [tools/experiment](QUICKSTART.md) 的 `--masks`。该轮每类仅 16 个候选，不能当作每类已有 500 个有效样本。便携提示词只够生成，完整诊断需要原始实验输入清单。
 
 ## 训练期间的验证损失

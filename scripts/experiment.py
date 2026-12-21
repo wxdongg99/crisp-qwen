@@ -3,11 +3,13 @@
 import argparse
 import math
 import os
+import sys
 from pathlib import Path
 
-from anomaly_data import labels_for
+from anomaly_data import labels_for, images
 from dataset_spec import component, profile
-from experiment_runner import Job, Runner
+from experiment_runner import Job, Runner, revisions
+from crisp_eval.protocol import SEEDS
 from zju_common import atomic_json, locked, read, require
 from zju_protocol import CLASSES, CONFIGS, DEFAULT_BANK, bank_plan
 from zju_sets import valid_name
@@ -41,7 +43,7 @@ def path_option(value, env, dry):
     return str(Path(raw).expanduser().resolve()) if raw else "$" + env
 
 
-def options(args, saved):
+def options(args, saved, *, retry=False):
     """Resolve defaults once. A restarted run must preserve its dataset and generation plan."""
     base = bank_plan()
     defaults = dict(
@@ -58,8 +60,39 @@ def options(args, saved):
         shards=len(args.gpus),
     )
     config = dict(defaults if saved is None else saved)
+    if retry:
+        if (
+            (args.dataset and args.dataset != config["dataset"])
+            or (args.root and args.root != config.get("root"))
+            or (args.category and args.category != config.get("category"))
+        ):
+            config.pop("labels", None)
+            if args.dataset and args.dataset != config["dataset"]:
+                config = dict(defaults)
+        if args.conditions_from and not config.get("conditions_from") and not args.masks:
+            config.pop("masks", None)
+        if config.pop("skipped", None) and not args.labels:
+            config.pop("labels", None)
+    current = revisions()
+    if saved is None or retry or "code" in config:
+        config["code"] = current
     for k, v in vars(args).items():
-        if k not in ("run", "resume", "stages", "dry_run", "gpus") and v is not None:
+        if (
+            k
+            not in (
+                "run",
+                "resume",
+                "stages",
+                "dry_run",
+                "gpus",
+                "categories",
+                "worker",
+                "collect",
+                "export_workers",
+                "plan",
+            )
+            and v is not None
+        ):
             config[k] = v
     spec = profile(config["dataset"])
     zju = spec["layout"] == "zju"
@@ -75,12 +108,24 @@ def options(args, saved):
             config["augmentation"] != "legacy" and 0 <= config["probability"] <= 1,
             "Invalid augmentation probability",
         )
+    if config.get("conditions_from"):
+        config["conditions_from"] = str(Path(config["conditions_from"]).resolve())
+    mask_env = spec["masks_env"]
+    if config.get("conditions_from") and os.environ.get(mask_env + "_ARCHIVE"):
+        mask_env += "_ARCHIVE"
     config.update(
         spec=spec,
         root=path_option(config.get("root"), spec["root_env"], args.dry_run),
-        masks=path_option(config.get("masks"), spec["masks_env"], args.dry_run),
+        masks=path_option(config.get("masks"), mask_env, args.dry_run),
     )
     if zju:
+        require(
+            not any(
+                k in config
+                for k in ("conditions_from", "seeds", "min_mask_area", "skip_unsupported", "label_policy")
+            ),
+            "Product settings do not apply to frozen ZJU",
+        )
         require(
             config.get("category", spec["category"]) == spec["category"]
             and config.get("labels", CLASSES) == CLASSES,
@@ -114,6 +159,49 @@ def options(args, saved):
             config["labels"] = labels_for(spec, Path(config["root"]), config["category"], labels)
         else:
             require(len(set(map(component, labels))) == len(labels), "Duplicate defect names")
+        if saved is None or retry or "code" in config:
+            config.setdefault("min_mask_area", spec.get("min_mask_area", 1))
+            require(
+                type(config["min_mask_area"]) is int and 1 <= config["min_mask_area"] < 256**2,
+                "Invalid minimum mask area",
+            )
+            config.setdefault("seeds", SEEDS)
+            require(
+                config["seeds"]
+                and len(set(config["seeds"])) == len(config["seeds"])
+                and all(0 <= s < 2**32 for s in config["seeds"]),
+                "Invalid or duplicate seed",
+            )
+            policy = config.get("label_policy", {})
+            if isinstance(policy, list):
+                items = [kv.split("=", 1) for kv in policy]
+                require(
+                    all(len(t) == 2 for t in items) and len(dict(items)) == len(items),
+                    "Expected unique LABEL=POLICY",
+                )
+                policy = dict(items)
+            require(
+                all(
+                    k in config["labels"] and mode in ("strict", "valid", "cycle")
+                    for k, mode in policy.items()
+                ),
+                "Unsupported label policy",
+            )
+            config["label_policy"] = policy
+            if config.get("conditions_from"):
+                require(config["method"] != "crisp", "Reserve the name crisp for the reference")
+                require(
+                    not policy and config["mask_policy"] == "strict" and spec["resize"] == "stretch",
+                    "Archive replay requires strict, unpadded slots",
+                )
+            if config.get("skip_unsupported") and (saved is None or retry):
+                path = Path(config["root"]) / config["category"] / "test"
+                sizes = {k: len(images(path / k)) for k in config["labels"]}
+                config["skipped"] = {
+                    k: n for k, n in sizes.items() if n < spec["splits"]["train_divisor"]
+                }
+                config["labels"] = [k for k in config["labels"] if k not in config["skipped"]]
+                require(config["labels"], "No trainable defect in category")
         if "eval" in args.stages or "report" in args.stages:
             require(
                 spec["splits"]["train_divisor"] == 3 and config["samples"] <= 500,
@@ -127,7 +215,10 @@ def options(args, saved):
         require(
             not config.get("config") and not config.get("checkpoint"), "LFP paths need --projection lfp"
         )
-    require(saved is None or saved == config, "Experiment settings changed. Use a new run directory.")
+    require(
+        saved is None or retry or saved == config,
+        "Experiment settings or source revision changed. Use a new run directory.",
+    )
     return argparse.Namespace(**config)
 
 
@@ -157,6 +248,8 @@ class Experiment:
     def data(self):
         if not self.zju:
             targets = [self.units / "cohort.json", self.units / "mvtec-input"]
+            if getattr(self.p, "conditions_from", None):
+                targets.append(self.units / "reference")
             for job in self.jobs.values():
                 targets.extend([job / "pilot/data", job / "data"])
             yield [Job("source", "anomaly_data.py", ("prepare", self.root), tuple(targets), cpu=True)]
@@ -248,7 +341,12 @@ class Experiment:
         if not self.zju:
             from crisp_evaluation import native_jobs
 
-            yield native_jobs(self.root, self.p)
+            if hasattr(self.p, "seeds"):
+                from crisp_eval.workflow import jobs
+
+                yield from jobs(self.root, self.p)
+            else:
+                yield native_jobs(self.root, self.p)
             return
         cls, loc = self.scores / "cls", self.scores / "loc"
         pilot = self.root / "pilot"
@@ -308,17 +406,36 @@ class Experiment:
                     "report",
                     "crisp_evaluation.py",
                     (self.root,),
-                    (self.root / "REPORT.md", self.root / "native.json"),
+                    (self.root / "REPORT.md", self.root / "native.json")
+                    + ((self.root / "native-seeds.csv",) if hasattr(self.p, "seeds") else ()),
                     cpu=True,
                 )
             ]
 
 
-def run(args):
+def retryable(root):
+    """Only logs and plan metadata may be left by the failed first stage."""
+    for entry in root.iterdir():
+        if entry.name in (".experiment.lock", "experiment.json"):
+            continue
+        if entry.name != "workflow" or entry.is_symlink() or not entry.is_dir():
+            return False
+        if any(
+            not p.is_file() or (p.suffix != ".log" and p.name not in ("classifier.json", "detector.json"))
+            for p in entry.iterdir()
+        ):
+            return False
+    return True
+
+
+def run(args, expected=None):
     path = args.run / "experiment.json"
     previous = read(path) if path.is_file() else None
     require(not args.resume or previous is not None, "No experiment to resume")
-    plan = options(args, previous)
+    retry = bool(previous and args.resume and "data" in args.stages and retryable(args.run))
+    plan = options(args, previous, retry=retry)
+    if expected is not None:
+        require(plan.labels == expected, "Worker labels differ from the dispatch")
     runner = Runner(args.run, args.gpus, args.stages, args.dry_run, args.resume)
     workflow = Experiment(runner, plan)
     if not args.dry_run:
@@ -328,12 +445,13 @@ def run(args):
                 and not any(p.name != ".experiment.lock" for p in args.run.iterdir()),
                 "Start with data or prepare in a fresh run directory",
             )
+        if previous is None or retry:
             atomic_json(path, vars(plan))
         runner.state.mkdir(exist_ok=True)
         if workflow.zju:
             for key in ("classifier", "detector"):
                 template = runner.state / (key + ".json")
-                if template.exists():
+                if template.exists() and not retry:
                     require(read(template) == getattr(plan, key), f"Changed {key} protocol")
                 else:
                     atomic_json(template, getattr(plan, key))
@@ -341,9 +459,21 @@ def run(args):
         workflow.process(stage)
 
 
+def execute(args, expected=None):
+    if args.dry_run:
+        run(args, expected)
+    else:
+        with locked(args.run / ".experiment.lock"):
+            run(args, expected)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--run", type=Path, required=True)
+    p.add_argument(
+        "--export-workers", type=int, help="Write a portable dispatch.json for N machines and exit"
+    )
+    p.add_argument("--plan", type=Path, help="Use dispatch.json with --worker INDEX/COUNT")
     p.add_argument("--stages", default="prepare,train,render,eval,report", help="prepare = data,cache")
     p.add_argument("--gpus", default="0")
     p.add_argument(
@@ -354,6 +484,21 @@ def main():
     )
     p.add_argument("--dataset", help="zju (default), mvtec, visa or a JSON profile")
     p.add_argument("--category", help="One product directory, e.g. grid")
+    p.add_argument(
+        "--collect", nargs="+", type=Path, help="Merge portable worker result files from all partitions"
+    )
+    p.add_argument("--categories", nargs="+", help="Products or all. Each gets its own run directory.")
+    p.add_argument("--worker", default="0/1", help="Disjoint product assignment INDEX/COUNT")
+    p.add_argument("--seeds", nargs="+", type=int)
+    p.add_argument("--skip-unsupported", action="store_true", default=None)
+    p.add_argument(
+        "--min-mask-area",
+        "--min-mask-pixels",
+        type=int,
+        help="Minimum foreground pixels at 256px (default 1)",
+    )
+    p.add_argument("--label-policy", nargs="+", metavar="LABEL=POLICY")
+    p.add_argument("--conditions-from", help="Root of the original CRISP sample_meta archive")
     p.add_argument("--root", help="Original data directory for the dataset")
     p.add_argument("--masks", help="Generated masks grouped by category and defect")
     for name in ("method", "config", "checkpoint"):
@@ -368,18 +513,66 @@ def main():
     p.add_argument("--mask-policy", choices=["strict", "valid", "cycle"])
     a = p.parse_args()
     a.run = a.run.resolve()
+    if a.dataset and a.dataset.endswith(".json"):
+        a.dataset = str(Path(a.dataset).resolve())
     a.stages = select_stages(a.stages)
     a.gpus = a.gpus.split(",")
     require(
         all(g.isdecimal() for g in a.gpus) and len(set(map(int, a.gpus))) == len(a.gpus),
         "Invalid GPU IDs",
     )
-    if a.dry_run:
-        run(a)
+    expected = {}
+    if a.plan:
+        from experiment_batch import apply_dispatch
+
+        expected = apply_dispatch(a)
+    if a.export_workers is not None:
+        require(a.categories and not a.collect and not a.dry_run, "Export requires --categories")
+    if a.collect:
+        from experiment_batch import collect
+
+        require(
+            not a.dry_run and not a.category and not a.categories,
+            "--collect only needs --run and worker files",
+        )
+        with locked(a.run / ".batch.lock"):
+            collect(a.run, a.collect)
+        return
+    if a.categories:
+        from experiment_batch import categories, partition, package, collect
+
+        names = categories(a)
+        if a.export_workers is not None:
+            from experiment_batch import export_dispatch
+
+            plans = []
+            for name in names:
+                item = argparse.Namespace(**vars(a))
+                item.category = name
+                plans.append(options(item, None))
+            export_dispatch(a, names, plans)
+            return
+        for name in partition(a.run, names, a.worker, a.dry_run):
+            item = argparse.Namespace(**vars(a))
+            item.run = a.run / name
+            item.category = name
+            if "data" in item.stages and not (item.run / "experiment.json").exists():
+                item.resume = False
+            execute(item, expected.get(name))
+        if "report" in a.stages and not a.dry_run:
+            index, count = map(int, a.worker.split("/"))
+            path = package(a.run, index)
+            print(f"Worker bundle {path}")
+            if count == 1:
+                collect(a.run, [path])
     else:
-        with locked(a.run / ".experiment.lock"):
-            run(a)
+        require(a.worker == "0/1", "--worker needs --categories")
+        execute(a)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError) as exc:
+        print(f"experiment: {exc}", file=sys.stderr)
+        raise SystemExit(1)

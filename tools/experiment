@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -eo pipefail
+caller=$PWD
 cd "$(dirname "$0")/.."
+repo=$PWD
 if [[ -f configs/paths.env ]]; then
   source configs/paths.env
 fi
-exec "${QWEN_PYTHON:-python3}" -B scripts/experiment.py "$@"
+cd "$caller"
+exec "${QWEN_PYTHON:-python3}" -B "$repo/scripts/experiment.py" "$@"

@@ -19,10 +19,10 @@ def binarize(image):
     return pixels.mean(2) > 0.9 * 255
 
 
-def valid(mask):
+def valid(mask, min_mask_area=1):
     h, w = mask.shape
     return bool(
-        mask.any()
+        mask.sum() >= min_mask_area
         and not mask.all()
         and max(mask[0].sum(), mask[-1].sum()) <= w / 3
         and max(mask[:, 0].sum(), mask[:, -1].sum()) <= h / 3
@@ -94,7 +94,7 @@ def generate(pipe, states, empty, stage, args, groups):
                 image.save(raw / name)
                 mask = binarize(image)
                 Image.fromarray(mask.astype("uint8") * 255).save(masks / name)
-                good = valid(mask)
+                good = valid(mask, min_mask_area=getattr(args, "min_mask_area", 1))
                 passed += good
                 rows.append(
                     dict(
@@ -120,6 +120,7 @@ def run(args):
         args.size > 0
         and args.size % 32 == 0
         and min(args.steps, args.batch, args.count) > 0
+        and 1 <= args.min_mask_area < args.size**2
         and math.isfinite(args.cfg)
         and args.cfg >= 1,
         "Invalid generation settings",
@@ -175,6 +176,7 @@ def run(args):
                 steps=args.steps,
                 cfg=args.cfg,
                 count=args.count,
+                min_mask_area=args.min_mask_area,
                 seed=args.seed,
                 batch=args.batch,
                 peak_mib=torch.cuda.max_memory_allocated() / 2**20,
@@ -200,6 +202,13 @@ if __name__ == "__main__":
     p.add_argument("--labels", nargs="+")
     p.add_argument("--size", type=int, default=256)
     p.add_argument("--steps", type=int, default=40)
+    p.add_argument(
+        "--min-mask-area",
+        "--min-mask-pixels",
+        type=int,
+        default=1,
+        help="Reject masks below this number of foreground pixels without resampling",
+    )
     p.add_argument("--count", type=int, default=16)
     p.add_argument(
         "--vae-slicing", action="store_true", help="Decode each image separately to limit VAE peak memory"

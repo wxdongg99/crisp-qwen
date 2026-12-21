@@ -133,6 +133,7 @@ def save_targets(unit, pairs, policy, pilot, native):
                 gt_sha=digest(gt),
                 rgb_sha256=fingerprint(target),
                 mask_sha256=hash_bytes(mask),
+                area=int(mask.sum()),
             )
         )
     atomic_json(pilot / "manifest.json", records)
@@ -140,15 +141,40 @@ def save_targets(unit, pairs, policy, pilot, native):
     return records
 
 
-def select_masks(paths, policy, count, mode):
+def mask_folder(root, spec, category):
+    names = spec.get(
+        "mask_directories",
+        ["{category}"] if spec["name"] != "visa" else ["{category}", "visa_{category}"],
+    )
+    for name in names:
+        path = root / component(name.format(category=category))
+        if path.is_dir():
+            return path
+    raise ValueError(f"Missing mask bank for {category} under {root}")
+
+
+def area_stats(values):
+    return dict(
+        count=len(values),
+        min=int(min(values)),
+        median=float(np.median(values)),
+        max=int(max(values)),
+        p10=float(np.percentile(values, 10)),
+        p90=float(np.percentile(values, 90)),
+    )
+
+
+def select_masks(paths, policy, count, mode, min_mask_area=1):
     require(mode in ("strict", "valid", "cycle") and count > 0, "Invalid mask policy")
+    require(1 <= min_mask_area < 256**2, "Invalid minimum mask area")
     usable, skipped = [], []
     for path in paths:
         region = resize(binary(path, allow_empty=True), policy, mask=True)
-        if region.getextrema() != (0, 255):
+        area = int(np.count_nonzero(region))
+        if not min_mask_area <= area < 256**2:
             require(
                 mode != "strict",
-                f"Empty or full mask: {path}. Check the bank or choose --mask-policy valid or cycle.",
+                f"Empty, full or undersized mask: {path} ({area} pixels, minimum {min_mask_area}). Check the bank or choose --mask-policy valid or cycle.",
             )
             skipped.append(path.name)
         else:
@@ -164,13 +190,21 @@ def select_masks(paths, policy, count, mode):
     )
 
 
-def make_bank(unit, normal, masks, policy, count, data, mode):
-    chosen, inventory = select_masks(masks, policy, count, mode)
+def make_bank(unit, normal, masks, policy, count, data, mode, minimum, archive, reference):
+    if archive:
+        from crisp_conditions import replay
+
+        stream = replay(archive, reference, unit, normal, masks, count, minimum, binary)
+        inventory = dict(policy="archive", invalid=[])
+    else:
+        chosen, inventory = select_masks(masks, policy, count, mode, minimum)
+        stream = (
+            (src, path, rgb(src, policy), resize(binary(path), policy, mask=True), {})
+            for i, path in enumerate(chosen)
+            for src in [normal[i % len(normal)]]
+        )
     rows = []
-    for i, path in enumerate(chosen):
-        src = normal[i % len(normal)]
-        base = rgb(src, policy)
-        region = resize(binary(path), policy, mask=True)
+    for i, (src, path, base, region, extra) in enumerate(stream):
         mask = np.asarray(region) > 0
         guide = mark(base, mask)
         key = f"{unit['label']}_{i:04d}"
@@ -195,19 +229,49 @@ def make_bank(unit, normal, masks, policy, count, data, mode):
                 mask_sha=hash_bytes(mask),
                 guide_sha=fingerprint(guide),
                 caption=unit["caption"],
+                **extra,
             )
         )
     atomic_json(data / "unit.json", unit)
     atomic_json(data / "manifest.json", rows)
-    return dict(inventory, unique_masks=len({r["mask_sha"] for r in rows}))
+    if archive:
+        inventory.update(
+            distinct_files=len({r["mask"] for r in rows}), reused=count - len({r["mask"] for r in rows})
+        )
+    return dict(
+        inventory,
+        unique_masks=len({r["mask_sha"] for r in rows}),
+        generated_area=area_stats([r["area"] for r in rows]),
+    )
 
 
-def prepare(dest, spec, category, labels, root, masks, count, mask_policy="strict"):
+def prepare(
+    dest,
+    spec,
+    category,
+    labels,
+    root,
+    masks,
+    count,
+    mask_policy="strict",
+    *,
+    min_mask_area=1,
+    conditions_from=None,
+    label_policy=None,
+    skipped=None,
+):
     """Publish all units together, rejecting overlaps even across different defect names."""
     require(
         category != "all" and not set(labels) & {"mvtec-input", "cohort.json"}, "Reserved dataset name"
     )
+    require(1 <= min_mask_area < 256**2, "Invalid minimum mask area")
+    require(
+        not conditions_from
+        or (mask_policy == "strict" and not label_policy and spec["resize"] == "stretch"),
+        "Archive replay requires strict, unpadded slots",
+    )
     src = root / component(category)
+    bank = mask_folder(masks, spec, category)
     inventory = {}
     good = src / "train/good"
     if (good / "all").is_dir():
@@ -248,8 +312,18 @@ def prepare(dest, spec, category, labels, root, masks, count, mask_policy="stric
             for r in rows:
                 (use if r["split"] == "train" else unseen).add(r["rgb_sha256"])
             inventory[label] = make_bank(
-                unit, normal, images(masks / category / label), policy, count, job / "data", mask_policy
+                unit,
+                normal,
+                images(bank / label),
+                policy,
+                count,
+                job / "data",
+                (label_policy or {}).get(label, mask_policy),
+                min_mask_area,
+                conditions_from,
+                stage / "reference" / category / label,
             )
+            inventory[label]["real_area"] = area_stats([r["area"] for r in rows])
             print(
                 category,
                 label,
@@ -266,6 +340,10 @@ def prepare(dest, spec, category, labels, root, masks, count, mask_policy="stric
             stage / "cohort.json",
             dict(
                 mask_inventory=inventory,
+                min_mask_area=min_mask_area,
+                skipped=skipped or {},
+                mask_folder=str(bank),
+                conditions_from=str(conditions_from) if conditions_from else None,
                 spec=spec,
                 category=category,
                 labels=labels,
@@ -357,6 +435,10 @@ if __name__ == "__main__":
             Path(opts["masks"]),
             opts["samples"],
             opts["mask_policy"],
+            min_mask_area=opts.get("min_mask_area", 1),
+            conditions_from=Path(opts["conditions_from"]) if opts.get("conditions_from") else None,
+            label_policy=opts.get("label_policy"),
+            skipped=opts.get("skipped"),
         )
     else:
         export(args.run / "units", args.run / "sets" / opts["method"], f"cfg-{opts['scale']:g}")

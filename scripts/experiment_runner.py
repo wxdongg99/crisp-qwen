@@ -1,15 +1,95 @@
 """Local process runner with stage barriers, isolated interpreters and signed outputs."""
 
 import os
+import hashlib
 import shlex
 import signal
 import subprocess
 import sys
 import time
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from zju_common import ROOT, atomic_json, digest, read, require
+
+
+def revision(repo, patterns):
+    """Record commit and local edits. Also bind imported runtime modules outside Git checkouts."""
+    repo = Path(repo)
+
+    def git(*args):
+        proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+        return proc.stdout.strip() if proc.returncode == 0 else None
+
+    commit = git("rev-parse", "HEAD") if (repo / ".git").exists() else None
+    paths = sorted({p for pattern in patterns for p in repo.glob(pattern) if p.is_file()})
+    checksum = hashlib.sha256()
+    for path in paths:
+        checksum.update(str(path.relative_to(repo)).encode() + b"\0" + digest(path).encode())
+    status = git("status", "--porcelain", "--untracked-files=normal") if commit else None
+    return dict(
+        commit=commit, dirty=bool(status) if status is not None else None, source_sha=checksum.hexdigest()
+    )
+
+
+def revisions():
+    info = {"qwen": revision(ROOT, ["scripts/**/*.py", "tools/experiment", "configs/**/*.json"])}
+    if os.environ.get("CRISP_REPO"):
+        info["crisp"] = revision(
+            os.environ["CRISP_REPO"], ["train-*.py", "unet_utils/*.py", "ldm/data/dataset_paths.py"]
+        )
+    return info
+
+
+@contextmanager
+def shutdown_signals():
+    """Defer termination until a new process is registered, including the Popen race window."""
+    received = []
+
+    def request(sig, frame):
+        received.append(sig)
+
+    def checkpoint():
+        if received:
+            raise SystemExit(128 + received[0])
+
+    signals = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+    old = {}
+    if threading.current_thread() is threading.main_thread():
+        for sig in signals:
+            old[sig] = signal.signal(sig, request)
+    try:
+        yield checkpoint
+        checkpoint()
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+
+def stop_groups(processes):
+    """A dead group leader may still have DataLoader workers in its session."""
+
+    def send(proc, sig):
+        try:
+            os.killpg(proc.pid, sig)
+            return True
+        except ProcessLookupError:
+            return False
+
+    for proc in processes:
+        send(proc, signal.SIGTERM)
+    deadline = time.monotonic() + 5
+    while processes and time.monotonic() < deadline:
+        for proc in processes:
+            proc.poll()
+        if not any(send(proc, 0) for proc in processes):
+            break
+        time.sleep(0.05)
+    for proc in processes:
+        send(proc, signal.SIGKILL)
+        proc.wait()
 
 
 @dataclass(frozen=True)
@@ -101,11 +181,16 @@ class Runner:
 
     def group(self, stage, jobs):
         """Wait for all children of a group before starting dependent work."""
+        with shutdown_signals() as check:
+            self._group(stage, jobs, check)
+
+    def _group(self, stage, jobs, check):
         pending = [j for j in jobs if self.pending(stage, j)]
         running = {}
         try:
             while pending or running:
                 for gpu in self.gpus:
+                    check()
                     if not pending or gpu in running:
                         continue
                     job = pending.pop(0)
@@ -134,23 +219,16 @@ class Runner:
                     running[gpu] = (job, proc, log, cmd)
                 if running:
                     time.sleep(0.2)
+                check()
                 for gpu, (job, proc, log, cmd) in list(running.items()):
                     code = proc.poll()
                     if code is None:
                         continue
-                    del running[gpu]
                     if code:
                         raise RuntimeError(
                             f"{job.key} exited {code}. See {log}\n{log.read_text(errors='replace')[-1200:]}"
                         )
+                    del running[gpu]
                     self.complete(job, cmd)
         finally:
-            for _, proc, _, _ in running.values():
-                if proc.poll() is None:
-                    os.killpg(proc.pid, signal.SIGTERM)
-            for _, proc, _, _ in running.values():
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait()
+            stop_groups([row[1] for row in running.values()])

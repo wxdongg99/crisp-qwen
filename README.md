@@ -18,6 +18,8 @@ ZJU keeps its fixed splits and shared background pool. For MVTec or converted Vi
 
 The [Grid and Leather five-seed study](docs/MVTEC_GRID_LEATHER_2K.md) compares 5,000 Qwen outputs against the matching CRISP Stage-A archive. See [paired evaluation and replay](analysis/mvtec_transfer/README.md) for the 30/200 protocol.
 
+The [MVTec and VisA benchmark guide](docs/PRODUCT_BENCHMARK.md) covers mask preparation, exact CRISP condition replay, five-seed reporting, worker assignment and multi-category summaries.
+
 Training and inference use the full local Texture-Fix VAE by default. Pass `--vae original` for stock ablations. See the [weight and cache rules](docs/MODEL.md) and [Q95 mixed-background protocol](docs/ZJU_Q95.md).
 
 See the [independent LoRA comparison](docs/ZJU_PATTERN_LORA.md) and [original three-arm study](docs/ZJU_Q95_RESULTS.md) for the 48-image validation set and 36-image holdout.

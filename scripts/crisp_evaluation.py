@@ -3,9 +3,15 @@
 import argparse
 import math
 import re
+from types import SimpleNamespace
 from pathlib import Path
 
 from experiment_runner import Job
+from crisp_eval.protocol import (
+    classification_scores as classification_scores,
+    selection as selection,
+    check_pair as check_pair,
+)
 from zju_common import atomic_json, atomic_text, read, require
 
 
@@ -144,4 +150,21 @@ def report(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
-    report(parser.parse_args().run)
+    parser.add_argument("action", choices=["pack", "fit", "report"], nargs="?", default="report")
+    parser.add_argument("task", choices=["cls", "loc"], nargs="?")
+    parser.add_argument("seed", type=int, nargs="?")
+    parser.add_argument("--resume", action="store_true")
+    a = parser.parse_args()
+    plan = SimpleNamespace(**read(a.run / "experiment.json"))
+    if not hasattr(plan, "seeds"):
+        require(a.action == "report", "Legacy plans support the original evaluation path")
+        report(a.run)
+    else:
+        from crisp_eval import workflow
+
+        if a.action == "fit":
+            workflow.fit(a.run, plan, a.task, a.seed)
+        elif a.action == "pack":
+            workflow.pack(a.run, plan)
+        else:
+            workflow.report(a.run, plan)

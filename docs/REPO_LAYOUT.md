@@ -4,6 +4,7 @@
 
 ```text
 scripts/                 active CLI entry points and shared modules
+scripts/crisp_eval/      CRISP input panels, training, selection, replay and reporting
 scripts/legacy/          pilot implementations behind compatibility entry points
 configs/                 protocols and portable path template
 tests/                   CPU model, data, recovery, CLI and source contracts
@@ -22,6 +23,7 @@ models/                  ignored local weights and symlinks
 ## Where to make changes
 
 - [One-command runs](../tools/experiment) use [stage definitions](../scripts/experiment.py) and a [local process runner](../scripts/experiment_runner.py). Change the [profiles](../configs/datasets), [input and export adapter](../scripts/anomaly_data.py) or [native CRISP evaluation](../scripts/crisp_evaluation.py) for a new dataset. See the [directory convention](QUICKSTART.md).
+- The [batch controller](../scripts/experiment_batch.py) assigns categories to workers and merges their results. The [mask builder](../scripts/build_mask_bank.py) prepares ordinary banks. The [archive reader](../scripts/crisp_conditions.py) restores CRISP conditions for [paired evaluation](PRODUCT_BENCHMARK.md).
 
 - [Pairs](../scripts/zju_pairs.py) exports the support pairs to Parquet. [Mask banks](../scripts/zju_maskbank.py) bind base images and synthetic masks. The [Q95 protocol](ZJU_Q95.md) defines the common negatives.
 - [Training](../scripts/train_zju_lfp.py) owns the shared update and validation loop. [Adapters](../scripts/zju_adapters.py) attach, load, export and check weights. The upstream trainer wrapper and token experiment have distinct objectives and keep their own entry points.
