@@ -138,6 +138,8 @@ def run(args):
     with staged_dir(args.out) as stage, torch.inference_mode():
         pipe = pipeline(QwenImage21Pipeline, args.model, vae, torch.bfloat16)
         pipe.set_progress_bar_config(disable=True)
+        if args.vae_slicing:
+            pipe.vae.enable_slicing()
         states, empty = condition(pipe, groups, args.cfg > 1)
         weight = None
         if args.lora:
@@ -199,6 +201,9 @@ if __name__ == "__main__":
     p.add_argument("--size", type=int, default=256)
     p.add_argument("--steps", type=int, default=40)
     p.add_argument("--count", type=int, default=16)
+    p.add_argument(
+        "--vae-slicing", action="store_true", help="Decode each image separately to limit VAE peak memory"
+    )
     p.add_argument("--batch", type=int, default=4)
     p.add_argument("--seed", type=int, default=17001)
     p.add_argument("--cfg", type=float, default=1.0)

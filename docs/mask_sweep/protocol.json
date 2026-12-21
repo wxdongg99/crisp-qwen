@@ -1,0 +1,106 @@
+{
+  "panel": "9987a0ecc1a43ef56c1543e3c8acce22c1e79f99eec006b885da78c86e46dbeb",
+  "revision": "45dee6bc257d4ad97b76def3c258ee88ba5e1ba5",
+  "official": "affa894119a44b557790b1b9450af192a4a825ab33bae211273831f2615fa867",
+  "labels": [
+    "grid/bent",
+    "grid/broken",
+    "grid/glue",
+    "grid/metal_contamination",
+    "grid/thread",
+    "leather/color",
+    "leather/cut",
+    "leather/fold",
+    "leather/glue",
+    "leather/poke"
+  ],
+  "arm": "repeat",
+  "seed": 23,
+  "steps": [
+    200,
+    300,
+    400,
+    500,
+    600,
+    700,
+    800,
+    900,
+    1000
+  ],
+  "saved": [
+    100,
+    200,
+    300,
+    400,
+    500,
+    600,
+    700,
+    800,
+    900,
+    1000
+  ],
+  "validation": {
+    "grid/bent": [
+      4,
+      5,
+      6
+    ],
+    "grid/broken": [
+      16,
+      17,
+      18
+    ],
+    "grid/glue": [
+      27,
+      28,
+      29
+    ],
+    "grid/metal_contamination": [
+      38,
+      39,
+      40
+    ],
+    "grid/thread": [
+      49,
+      50,
+      51
+    ],
+    "leather/color": [
+      63,
+      64,
+      65
+    ],
+    "leather/cut": [
+      82,
+      83,
+      84
+    ],
+    "leather/fold": [
+      100,
+      101,
+      102
+    ],
+    "leather/glue": [
+      118,
+      119,
+      120
+    ],
+    "leather/poke": [
+      137,
+      138,
+      139
+    ]
+  },
+  "count": 64,
+  "seed0": 17001,
+  "confirm_count": 32,
+  "confirm_seed": 27001,
+  "cfg": 1,
+  "denoise": 40,
+  "near": 0.8,
+  "score": "0.40*matched_fresh+0.20*match+0.20*area_fit+0.15*min_val/val+0.05*valid",
+  "area_fit": "1/(1+Wasserstein1(generated including rejects, validation area)/mean(validation area))",
+  "matched_fresh": "sum(match if valid and non-exact and first identical bitmap in that label/step and best own train D4-aligned IoU<0.8 else 0)/all attempts. All shape ties fractional.",
+  "selection": "Reject <95% valid if any candidate clears 95%. Earliest step within 0.01 of maximum eligible score. If all fail take highest validity then score. Confirmation rerenders selected and 500/1000 only, no re-selection.",
+  "signals": "fixed support training masks only, 4 fixed times, full and foreground velocity proj_out LAR, centered foreground output effective rank, cosine of feature changes vs base. No validation images in feature computation. Evaluate transfer with grid and leather as whole held-out folds. Compare to constant-step policies. No enforced feature stop during sweep."
+}

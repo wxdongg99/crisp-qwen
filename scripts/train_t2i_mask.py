@@ -11,6 +11,7 @@ from statistics import mean
 from tempfile import TemporaryDirectory
 
 from dataset_spec import component
+from t2i_policy import PRESET, budgets
 from t2i_validation import TIMES, POSTERIOR_SEED, NOISE_SEED, validation_ids, summary
 from zju_common import ROOT, atomic_json, digest, locked, read, require, staged_dir, write_csv
 from zju_vae import add_vae, default_model, resolve_vae
@@ -138,50 +139,56 @@ def validation_steps(total, every, checkpoint):
 
 
 def collect_validation(root, runs, plan):
-    """Verify the log contract even for a single run. Combine independent curves by sample count."""
+    """Pool only common steps. Missing measurements must not change the mixture of labels."""
     history = {}
     for key, folder in runs.items():
         with (folder / "validation.csv").open(newline="", encoding="utf-8") as f:
             records = list(csv.DictReader(f))
-        require([int(r["step"]) for r in records] == plan["steps"], f"Incomplete validation in {folder}")
-        history[key] = records
+        expected = plan.get("by_group", {}).get(key, plan["steps"])
+        require([int(r["step"]) for r in records] == expected, f"Incomplete validation in {folder}")
+        history[key] = {int(r["step"]): r for r in records}
     if None in runs:
         return
     rows = []
-    for j, step in enumerate(plan["steps"]):
-        scores = {key: float(history[key][j]["val_loss"]) for key in runs}
-        train = mean(float(history[key][j]["train_loss"]) for key in runs) if step else None
+    for step in plan["steps"]:
+        scores = {key: float(history[key][step]["val_loss"]) for key in runs}
+        train = mean(float(history[key][step]["train_loss"]) for key in runs) if step else None
         rows.append(dict(step=step, train_loss=train, **summary(scores, plan["ids"])))
     write_csv(root / "validation.csv", rows)
+
+
+def monitoring(meta, lengths, checkpoint, every, alignment):
+    require(alignment >= 0, "Alignment interval must be nonnegative")
+    schedules = {key: validation_steps(n, every, checkpoint) for key, n in lengths.items()}
+    common = sorted(set.intersection(*(set(s) for s in schedules.values())))
+    plan = None
+    if common:
+        plan = dict(
+            steps=common,
+            every=every,
+            ids=validation_ids(meta),
+            time_indices=list(TIMES),
+            posterior_seed=POSTERIOR_SEED,
+            noise_seed=NOISE_SEED,
+        )
+        if None not in lengths:
+            plan["by_group"] = schedules
+    return plan, schedules
 
 
 def launch(args):
     require(digest(TRAINER) == SOURCE_SHA, "Check the upstream trainer revision before running")
     data = args.panel.resolve()
     meta, split = verify(data, args.arm)
+    lengths, checkpoint, preset = budgets(meta, args, read(PRESET))
+    require(meta["per_class"] % 4 == 0, "Use multiples of four targets per label")
     require(
-        args.steps > 0 and meta["per_class"] % 4 == 0,
-        "Use a positive budget and multiples of four targets per label",
-    )
-    require(
-        args.checkpoint_steps > 0
+        checkpoint > 0
         and len(set(args.export_steps)) == len(args.export_steps)
-        and all(0 < s <= args.steps and s % args.checkpoint_steps == 0 for s in args.export_steps),
-        "Exports need distinct checkpoint multiples within the training budget",
+        and all(0 < s <= min(lengths.values()) and s % checkpoint == 0 for s in args.export_steps),
+        "Exports need distinct checkpoint multiples available for every selected LoRA",
     )
-    points = validation_steps(args.steps, args.validation_steps, args.checkpoint_steps)
-    plan = (
-        dict(
-            steps=points,
-            every=args.validation_steps,
-            ids=validation_ids(meta),
-            time_indices=list(TIMES),
-            posterior_seed=POSTERIOR_SEED,
-            noise_seed=NOISE_SEED,
-        )
-        if points
-        else None
-    )
+    plan, schedules = monitoring(meta, lengths, checkpoint, args.validation_steps, args.alignment_steps)
     vae = resolve_vae(args.model, args.vae)
     tag = dict(
         manifest=digest(data / "manifest.json"),
@@ -189,11 +196,14 @@ def launch(args):
         trainer=SOURCE_SHA,
         model=str(Path(args.model).resolve()),
         vae=vae.identity,
-        steps=args.steps,
-        checkpoint_steps=args.checkpoint_steps,
+        steps=next(iter(lengths.values())) if len(set(lengths.values())) == 1 else None,
+        steps_by_group={k or "shared": n for k, n in lengths.items()},
+        preset=digest(PRESET) if preset else None,
+        checkpoint_steps=checkpoint,
+        alignment_steps=args.alignment_steps,
         export_steps=args.export_steps,
         seed=args.seed,
-        independent=args.independent,
+        independent=None not in lengths,
         validation=plan,
     )
     root = args.out.resolve()
@@ -209,10 +219,24 @@ def launch(args):
             (model / name).symlink_to((Path(args.model) / name).resolve(strict=True))
         (model / "vae").symlink_to(vae.path.resolve(strict=True))
         job = Path(cache) / "validation.json"
-        if plan:
-            atomic_json(job, dict(panel=str(data), manifest=tag["manifest"], **plan))
         runs = {}
-        for key in split if args.independent else [None]:
+        for key, n in lengths.items():
+            if plan or args.alignment_steps:
+                feature_steps = (
+                    list(range(0, n + 1, args.alignment_steps)) if args.alignment_steps else []
+                )
+                atomic_json(
+                    job,
+                    dict(
+                        panel=str(data),
+                        manifest=tag["manifest"],
+                        groups=list(split),
+                        steps=schedules[key],
+                        ids=plan["ids"] if plan else {},
+                        feature_steps=feature_steps,
+                        arm=args.arm,
+                    ),
+                )
             out = root
             folder = data / args.arm
             if key is not None:
@@ -230,10 +254,10 @@ def launch(args):
                 folder,
                 out,
                 meta["dataset"]["size"],
-                args.steps,
+                n,
                 args.seed,
-                args.checkpoint_steps,
-                job=job if plan else None,
+                checkpoint,
+                job=job if plan or args.alignment_steps else None,
                 label=key,
             )
             subprocess.run(cmd, check=True, env=env)
@@ -252,13 +276,20 @@ if __name__ == "__main__":
     p.add_argument("--panel", required=True, type=Path)
     p.add_argument("--arm", choices=["repeat", "augment"], default="repeat")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument(
-        "--independent", action="store_true", help="Run one official training process per defect"
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--independent", action="store_true", help="Run one official trainer per defect")
+    modes.add_argument(
+        "--shared", dest="independent", action="store_false", help="Train one shared adapter"
     )
-    p.add_argument("--steps", type=int, default=500, help="Optimizer steps per trained LoRA")
+    p.set_defaults(independent=None)
     p.add_argument(
-        "--checkpoint-steps", type=int, default=250, help="Save upstream state every N updates"
+        "--alignment-steps",
+        type=int,
+        default=0,
+        help="Log training-only head diagnostics every N updates. Zero disables them.",
     )
+    p.add_argument("--steps", type=int, help="Override all per-defect optimizer budgets")
+    p.add_argument("--checkpoint-steps", type=int, help="Override the interval for saving training state")
     p.add_argument(
         "--export-steps",
         type=int,

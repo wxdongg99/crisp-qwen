@@ -1,16 +1,17 @@
-"""Single-worker bridge from the pinned DreamBooth trainer to held-out T2I loss."""
+"""Attach held-out loss and training-only alignment probes to one pinned DreamBooth worker."""
 
 import argparse
 import importlib.util
 from pathlib import Path
 from statistics import mean
 
-from t2i_validation import build_cache, summary, validate
+from t2i_validation import build_banks, on_device, summary, validate
+from t2i_alignment import Trace, measure, first_signal
 from train_t2i_mask import TRAINER, SOURCE_SHA
 from zju_common import atomic_save, digest, read, require, write_csv
 
 
-def monitored_accelerator(base, schedule, inputs, ids, output):
+def monitored_accelerator(base, schedule, inputs, ids, output, *, probes=None, feature_steps=()):
     """Inject only into the isolated trainer module. Use Accelerate's public model/log methods."""
 
     class MonitoredAccelerator(base):
@@ -23,7 +24,35 @@ def monitored_accelerator(base, schedule, inputs, ids, output):
             super().init_trackers(*args, **kwargs)
             self.history = []
             self.interval = []
-            super().log(self.measure(0), step=0)
+            self.traces = {key: Trace() for key in (probes or {})}
+            self.alignment = []
+            super().log(self.observe(0), step=0)
+
+        def observe(self, step):
+            metrics = self.measure(step) if step in schedule else {}
+            if step in feature_steps:
+                values = measure(self.denoiser, probes, self.traces, step)
+                for key, row in values.items():
+                    history = [v for v in self.alignment if v["group"] == key] + [row]
+                    row["correlation_signal"] = int(first_signal(history, "corr", 0.98) == step)
+                    row["joint_signal"] = int(first_signal(history, "joint") == step)
+                    row["clean_rank_signal"] = int(first_signal(history, "clean_rank", 0.02) == step)
+                    self.alignment.append(dict(group=key, **row))
+                    metrics.update(
+                        {
+                            f"alignment/{key}/{k}": v
+                            for k, v in row.items()
+                            if k != "step" and v is not None
+                        }
+                    )
+                    alerts = [name for name, v in row.items() if name.endswith("_signal") and v]
+                    if alerts:
+                        print(
+                            f"Step {step} {key} observed {', '.join(alerts)} (diagnostic only)",
+                            flush=True,
+                        )
+                write_csv(output / "alignment.csv", self.alignment)
+            return metrics
 
         def measure(self, step):
             stats = summary(validate(self.denoiser, inputs), ids)
@@ -44,9 +73,10 @@ def monitored_accelerator(base, schedule, inputs, ids, output):
         def log(self, values, step=None, **kwargs):
             # The pinned trainer logs once per optimizer update (gradient accumulation is one).
             if "loss" in values:
-                self.interval.append(values["loss"])
-                if step in schedule:
-                    values = {**values, **self.measure(step)}
+                if schedule:
+                    self.interval.append(values["loss"])
+                if step in schedule or step in feature_steps:
+                    values = {**values, **self.observe(step)}
             return super().log(values, step=step, **kwargs)
 
     return MonitoredAccelerator
@@ -69,21 +99,32 @@ def run(plan_path, label, argv):
     )
     cache = plan_path.with_suffix(".pt")
     if not cache.exists():
-        bank = build_cache(Path(plan["panel"]), args.pretrained_model_name_or_path, plan["manifest"])
+        bank = build_banks(
+            Path(plan["panel"]),
+            args.pretrained_model_name_or_path,
+            plan["manifest"],
+            validation=bool(plan["steps"]),
+            alignment=bool(plan["feature_steps"]),
+            arm=plan["arm"],
+        )
         atomic_save(bank, cache)
         del bank
         gc.collect()
         torch.cuda.empty_cache()
-    ids = plan["ids"]
-    if label:
-        ids = {label: ids[label]}
     bank = torch.load(cache, map_location="cpu", weights_only=True)
-    require(all(len(bank[k][1]) == len(ix) for k, ix in ids.items()), "Bad validation cache")
-    inputs = {
-        k: (bank[k][0].cuda(), [tuple(t.cuda() for t in batch) for batch in bank[k][1]]) for k in ids
-    }
+    keys = [label] if label else list(plan["groups"])
+    ids = {k: plan["ids"][k] for k in keys} if plan["steps"] else {}
+    inputs = on_device(bank["validation"], keys) if ids else {}
+    require(all(len(inputs[k][1]) == len(v) for k, v in ids.items()), "Bad validation cache")
+    probes = on_device(bank["alignment"], keys) if plan["feature_steps"] else {}
     trainer.Accelerator = monitored_accelerator(
-        trainer.Accelerator, plan["steps"], inputs, ids, Path(args.output_dir)
+        trainer.Accelerator,
+        plan["steps"],
+        inputs,
+        ids,
+        Path(args.output_dir),
+        probes=probes,
+        feature_steps=plan["feature_steps"],
     )
     trainer.main(args)
 

@@ -11,6 +11,7 @@ from PIL import Image
 
 from anomaly_data import binary, labels_for, matched, resize, split_keys
 from dataset_spec import profile
+from t2i_policy import data_defaults
 from zju_common import atomic_json, digest, hash_bytes, require, staged_dir
 
 
@@ -76,10 +77,16 @@ def collect(root, spec, categories):
     return groups, rows, np.stack(masks)
 
 
-def build(root, dataset, categories, out, per_class=None, seed=23, descriptions=None):
+def build(
+    root, dataset, categories, out, per_class=None, seed=23, descriptions=None, plain_prompts=False
+):
     spec = profile(dataset)
     require(spec["layout"] == "anomalydiffusion", "Expected product/defect folders")
     groups, rows, masks = collect(root, spec, categories)
+    if descriptions is None and not plain_prompts:
+        descriptions, default_count = data_defaults(spec, groups)
+        if per_class is None:
+            per_class = default_count
     if descriptions is not None:
         texts = json.loads(descriptions.read_text())
         for key, group in groups.items():
@@ -158,7 +165,11 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--per-class", type=int)
     p.add_argument("--seed", type=int, default=23)
-    p.add_argument(
+    prompts = p.add_mutually_exclusive_group()
+    prompts.add_argument(
+        "--plain-prompts", action="store_true", help="Disable built-in shape descriptions"
+    )
+    prompts.add_argument(
         "--descriptions",
         type=Path,
         help="Optional training-only shape descriptions keyed by category/defect",

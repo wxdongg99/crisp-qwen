@@ -46,6 +46,32 @@ class QwenContracts(unittest.TestCase):
             prompt=torch.randn(1, GUIDE_SLOTS + 2, 32),
         )
 
+    def test_mask_alignment_only_observes_the_active_image_projection(self):
+        from t2i_alignment import Trace, measure, effective_rank
+
+        self.net.requires_grad_(False).train()
+        head = self.net.proj_out
+        before = len(head._forward_pre_hooks)
+        x = torch.randn(4, TARGET_TOKENS, LATENT_CHANNELS)
+        active = torch.arange(TARGET_TOKENS) < 6
+        sigma = torch.tensor([0.875, 0.625, 0.375, 0.125])
+        inputs = {"fabric/spot": (torch.randn(1, 8, 32), [(x, active, sigma, sigma)])}
+        traces = {"fabric/spot": Trace()}
+        result = measure(self.net, inputs, traces, 0)["fabric/spot"]
+        self.assertEqual(result["fg_tokens"], 6)
+        self.assertGreater(result["lar"], 0.0)
+        self.assertLessEqual(result["rank"], 5.00001)
+        self.assertTrue(self.net.training)
+        self.assertEqual(len(head._forward_pre_hooks), before)
+        self.assertAlmostEqual(
+            effective_rank(torch.tensor([[[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]]])), 2.0
+        )
+        with patch("t2i_validation.predict", side_effect=RuntimeError("interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                measure(self.net, inputs, traces, 1)
+        self.assertTrue(self.net.training)
+        self.assertEqual(len(head._forward_pre_hooks), before)
+
     def test_text_to_mask_velocity_and_rng_are_isolated(self):
         from t2i_validation import validate, velocity_error
         from qwen_compat import pack_latents

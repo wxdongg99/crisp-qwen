@@ -1,0 +1,31 @@
+{
+  "dataset": "mvtec",
+  "arm": "repeat",
+  "per_class": 60,
+  "vae": "texture-fix",
+  "checkpoint_steps": 100,
+  "steps": {
+    "grid/bent": 1000,
+    "grid/broken": 1000,
+    "grid/glue": 400,
+    "grid/metal_contamination": 900,
+    "grid/thread": 1000,
+    "leather/color": 700,
+    "leather/cut": 700,
+    "leather/fold": 700,
+    "leather/glue": 700,
+    "leather/poke": 900
+  },
+  "signatures": {
+    "grid/bent": "ae57dfd2c5655a7ccff99dfa29d1ffccc3fdad8d10348b57d13e54819fc26199",
+    "grid/broken": "50bdd59af8b9d30ec6c3c6ccb09dac6d2a4ff63fc425e556f8fa99a1b271d826",
+    "grid/glue": "969f100553c99aaf0d002c3de3d6c1295e14b4b3238934b9a03b6bf59dba6891",
+    "grid/metal_contamination": "94633ccc7a54bdb2ace373e845938f13c9451dd0d00101d251a91c495e6a369f",
+    "grid/thread": "cbd5375dc5a03d8fa78d540e885aa0573240dd89ddf83437cccf8b1d66d79683",
+    "leather/color": "c66396fea94146b874420c13d211633f866a2f080c68bd02e07548fe217c6d49",
+    "leather/cut": "bc83a8643c0ed89bc22c5ac01f3ffc6e676447ca89f13af95fba13482bf2601b",
+    "leather/fold": "86eb34162312a4bb5f2d6104cc023f4a9d435031aa9a644334605cdf86d93f97",
+    "leather/glue": "c5569537a628ba4fd4c5da1be2d1974eb3b77f153e9a1983fbe1592c3a0618aa",
+    "leather/poke": "944287b1a01f29198ddd245091890779c36349f19ece49460b6fc3e9c8d9e1c9"
+  }
+}

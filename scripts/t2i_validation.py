@@ -1,6 +1,7 @@
 """Fixed, held-out flow targets shared by online monitoring and offline mask evaluation."""
 
 from collections import defaultdict
+from contextlib import contextmanager
 from statistics import mean
 
 import numpy as np
@@ -91,16 +92,17 @@ def fixed_input(pipe, mask, index):
     return tokens, noise - z, times / 1000, sigma.flatten()
 
 
-def velocity_error(net, prompt, batch):
-    """One MSE per (noise level, spatial position). There are no condition images."""
+def predict(net, prompt, tokens, times):
+    """Predict unpatched velocity tokens, with no image condition."""
     import torch
 
-    tokens, target, times, _ = batch
-    n, _, _, h, w = target.shape
+    n, positions, _ = tokens.shape
+    h = w = int(positions**0.5)
+    require(h * w == positions, "Expected a square mask")
     slots = h * w // 4
-    pads = torch.zeros((n, prompt.shape[1] + slots), device=target.device, dtype=torch.bool)
+    pads = torch.zeros((n, prompt.shape[1] + slots), device=tokens.device, dtype=torch.bool)
     pads[:, -slots:] = True
-    with torch.autocast(device_type=target.device.type, dtype=target.dtype, enabled=target.is_cuda):
+    with torch.autocast(device_type=tokens.device.type, dtype=tokens.dtype, enabled=tokens.is_cuda):
         pred = net(
             hidden_states=tokens,
             encoder_hidden_states=prompt.repeat(n, 1, 1),
@@ -113,17 +115,27 @@ def velocity_error(net, prompt, batch):
     # Qwen 2.1 targets are unpatched, one token per latent position.
     pred = pred[:, -tokens.shape[1] :]
     require(pred.shape == tokens.shape, "Wrong velocity layout")
-    pred = pred.transpose(1, 2).reshape_as(target)
+    return pred
+
+
+def velocity_error(net, prompt, batch):
+    """One MSE per (noise level, spatial position)."""
+    tokens, target, times, _ = batch
+    pred = predict(net, prompt, tokens, times).transpose(1, 2).reshape_as(target)
     return (pred.float() - target.float()).square().mean((1, 2)).flatten(1).double()
 
 
-def build_cache(panel, model, expected_manifest):
+def build_banks(panel, model, expected_manifest, *, validation, alignment, arm):
     """Cache only frozen inputs. The temporary model view points at the training VAE."""
     import torch
     from diffusers import QwenImage21Pipeline
     from t2i_mask_render import encode_text
 
-    meta, raw, ids = references(panel)
+    if validation:
+        meta, raw, ids = references(panel)
+    else:
+        # Alignment-only runs never need reference.npy or a validation prediction.
+        meta = read(panel / "manifest.json")
     require(digest(panel / "manifest.json") == expected_manifest, "Changed validation panel")
     with torch.inference_mode():
         pipe = QwenImage21Pipeline.from_pretrained(
@@ -131,13 +143,37 @@ def build_cache(panel, model, expected_manifest):
         )
         prompts, _ = encode_text(pipe, meta["groups"], False)
         pipe.vae.requires_grad_(False).cuda().eval()
-        return {
-            k: (prompts[k].cpu(), [tuple(v.cpu() for v in fixed_input(pipe, raw[i], i)) for i in indices])
-            for k, indices in ids.items()
-        }
+        banks = {}
+        if validation:
+            banks["validation"] = {
+                k: (
+                    prompts[k].cpu(),
+                    [tuple(v.cpu() for v in fixed_input(pipe, raw[i], i)) for i in indices],
+                )
+                for k, indices in ids.items()
+            }
+        if alignment:
+            from t2i_alignment import support_inputs
+
+            banks["alignment"] = support_inputs(panel, meta, arm, pipe, prompts)
+        return banks
 
 
-def validate(net, cache):
+def build_cache(panel, model, expected_manifest):
+    return build_banks(panel, model, expected_manifest, validation=True, alignment=False, arm="repeat")[
+        "validation"
+    ]
+
+
+def on_device(cache, keys, device="cuda"):
+    return {
+        k: (cache[k][0].to(device), [tuple(t.to(device) for t in batch) for batch in cache[k][1]])
+        for k in keys
+    }
+
+
+@contextmanager
+def evaluating(net):
     """Evaluate the active adapter without advancing the training RNG or making gradients."""
     import torch
 
@@ -147,12 +183,19 @@ def validate(net, cache):
     try:
         with torch.inference_mode(), torch.random.fork_rng(devices=devices):
             net.eval()
-            values = {
-                k: torch.stack([velocity_error(net, emb, b).mean() for b in draws]).mean().item()
-                for k, (emb, draws) in cache.items()
-            }
+            yield
     finally:
         net.train(training)
+
+
+def validate(net, cache):
+    import torch
+
+    with evaluating(net):
+        values = {
+            k: torch.stack([velocity_error(net, emb, b).mean() for b in draws]).mean().item()
+            for k, (emb, draws) in cache.items()
+        }
     require(values and np.isfinite(list(values.values())).all(), "Non-finite or empty validation")
     return values
 

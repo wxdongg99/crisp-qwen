@@ -26,6 +26,8 @@
 
 [t2i_masks.py](t2i_masks.py) 在合成掩膜上检查边界、重复、面积分布和刚性对齐 IoU，并导出可用于 Img2Img 的候选掩膜。[训练和复算说明](../docs/T2I_MASKS.md)记录了对照条件。
 
+[掩膜逐类选步](../docs/MVTEC_MASK_SWEEP.md)的 [t2i_selection](t2i_selection.py) 汇总全量候选，[t2i_stopping](t2i_stopping.py) 复算训练特征触发点并按品类互换评估。
+
 [独立 LoRA 分阶段比较](../docs/MVTEC_T2I_INDEPENDENT.md)用 [t2i_history](t2i_history.py) 对照原库与历史配对，用 [t2i_compare](t2i_compare.py) 验证各模型的采样设置并汇总结果。[t2i_velocity](t2i_velocity.py) 在真实留出掩膜上按空间位置分解速度误差。
 
 ## 历史归档

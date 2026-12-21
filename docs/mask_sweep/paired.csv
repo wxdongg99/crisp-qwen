@@ -1,0 +1,17 @@
+phase,baseline,metric,delta_pp,lo_pp,hi_pp
+main,1000,shape,-2.03125,-5.46875,1.40625
+main,1000,near,-8.59375,-11.5625,-5.625
+main,1000,valid,0.0,0.0,0.0
+main,1000,non_template_matches,6.40625,2.65625,10.3125
+main,500,shape,20.625,16.71875,24.53125
+main,500,near,0.15625,-2.1875,2.5
+main,500,valid,0.0,0.0,0.0
+main,500,non_template_matches,20.46875,16.25,24.6875
+check,1000,shape,-6.25,-10.9375,-1.25
+check,1000,near,-4.0625,-7.8125,-0.3125
+check,1000,valid,0.0,0.0,0.0
+check,1000,non_template_matches,-2.1875,-7.5,3.4375
+check,500,shape,19.6875,15.0,24.375
+check,500,near,-0.3125,-4.6875,4.0625
+check,500,valid,1.25,0.3125,2.5
+check,500,non_template_matches,20.0,15.9375,24.375
