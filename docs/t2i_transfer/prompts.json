@@ -1,0 +1,20 @@
+{
+ "capsule/crack": "A single thin irregular white crack with a slight bend running across the curved middle of a capsule, longer than it is wide.",
+ "capsule/faulty_imprint": "A small uneven white patch with jagged outlines marking a faulty printed symbol on the right half of a capsule.",
+ "capsule/poke": "A tiny compact oval white indentation, sometimes slightly tilted, near the center of a capsule.",
+ "capsule/scratch": "A long narrow white streak with tapering ends and an uneven edge, diagonally scratching the side of a capsule.",
+ "capsule/squeeze": "A broader elongated curved white crescent or irregular folded band along the squeezed contour of a capsule.",
+ "screw/manipulated_front": "A small irregular white wedge with a blunt end marking a damaged tip of a screw, away from the image center.",
+ "screw/scratch_head": "One very small irregular compact white scratch with short edges on a screw head.",
+ "screw/scratch_neck": "A short narrow slanted white dash along the neck of a screw, close to the image center.",
+ "screw/thread_side": "A few tiny white slivers separated by black gaps and arranged along one narrow slanting edge of a screw thread.",
+ "screw/thread_top": "A compact rounded white patch with an uneven outline covering the damaged top of a screw thread.",
+ "chewinggum/chunk_of_gum_missing": "An irregular solid white bite-shaped patch with a jagged edge along the outer boundary of a stick of chewing gum.",
+ "chewinggum/corner_missing": "A small white triangular wedge with one uneven side at a chipped corner of chewing gum.",
+ "chewinggum/scratches": "Very thin white scratches broken into short nearly parallel wisps with black gaps, along the gum surface.",
+ "chewinggum/similar_colour_spot": "A small roundish white dot with slightly irregular edges on the surface of chewing gum.",
+ "pcb1/bent": "A very thin, short, crooked white sliver marking one bent wire of a circuit board.",
+ "pcb1/melt": "One small solid irregular white blob, slightly elongated with curved edges, over a melted solder joint.",
+ "pcb1/missing": "One or two relatively large separated white rectangular or elongated patches with crisp outlines marking missing circuit board parts.",
+ "pcb1/scratch": "One or two very fine elongated white scratches at an oblique angle with narrow gaps on the board."
+}

@@ -2,6 +2,8 @@
 
 **十类合计 8,000 次更新。** [默认配置](../configs/mvtec_mask_schedule.json)在新种子上减少了近似训练模板，代价是原始形状匹配率降低。优先追求这项匹配率时，仍可显式选择统一 1k。这里只测了掩膜，没有重新训练下游分类器或定位器。
 
+见[四个新商品品类的独立检验](T2I_TRANSFER.md)。其中的停训判断没有使用验证损失。
+
 ## 实测选择
 
 [全部 90 组](mask_sweep/sweep.csv) · [选定的十组](mask_sweep/choices.csv) · [新种子复核](mask_sweep/confirmation.csv) · [配对差值](mask_sweep/paired.csv) · [选步规则](mask_sweep/protocol.json)

@@ -1,0 +1,46 @@
+{
+  "rules": {
+    "clean_rank": [
+      "clean_rank",
+      0.02
+    ],
+    "correlation": [
+      "corr",
+      0.98
+    ],
+    "joint": [
+      "joint",
+      null
+    ],
+    "rank": [
+      "rank",
+      0.02
+    ],
+    "decline": [
+      "decline",
+      null
+    ]
+  },
+  "hashes": {
+    "capsule/crack": "88ea0a7aa0db50874746805f7ca3d0721d8d1f9d4f6d2bf042c8a2e7bc995ae3",
+    "capsule/faulty_imprint": "47dcd7e4f24d0d8a86f0499c49fdaa7a1e2f0446b264a58ca27bc5e374a939ee",
+    "capsule/poke": "dbd5595705982a1f264436d4a09b47a00af2c3bbf96a9311d3e5990f3f34a026",
+    "capsule/scratch": "9ae47e7db83e0f5e17b3ad47d6e2fef056b54d033150e4cd2930601f97de85dd",
+    "capsule/squeeze": "34a62ad7e1c9ff2beb429e05477bf29a8d3287722054dcd80c1b7babbcac8491",
+    "screw/manipulated_front": "302d4adf146f1dfb94eded8ad45df1dc6af482aa8be89f2c7aa46e90c5dbbdb1",
+    "screw/scratch_head": "31159ffbbfd83e2825b30394efc7137448f75bea019c89a48e5ff183700b292c",
+    "screw/scratch_neck": "2e095ec8e4121c1cbcd6595159c6be9761748a1d83dd36605217507914f584be",
+    "screw/thread_side": "3166fb482004768ec37bbda7ef6081191ff4a826e598a029e6787b150648330d",
+    "screw/thread_top": "f44f0dc92690856d239af258091be850150007391640724795afb2c4a4942929",
+    "chewinggum/chunk_of_gum_missing": "1455654d5c3db9a6128f97bcb04ffbb88d692e9148083427bb27b426cc3c0cba",
+    "chewinggum/corner_missing": "5c9780714aaf910c5bd78ed038fea61bf13ee7f2a24db38b54a7107aa73884e9",
+    "chewinggum/scratches": "5535d624143e06871faa9b1b4381c3441566b85d2a763d0bcb235205f4405653",
+    "chewinggum/similar_colour_spot": "032fd3b105dcf2dd609ceb96f438cba539973b8b449ae07d59b6550bb88ba119",
+    "pcb1/bent": "8cc7f6cb14adf1886ed1468d81e3399c1e8ad31ce82057c02cab506def97c071",
+    "pcb1/melt": "66ea55d789bf19d1d2013eee9583a99bb3ab8991921f5ca845fe3b0223d4e9c5",
+    "pcb1/missing": "4baa86817a995f2a98c54c211ac6f9093535df11bf6c00889f5beb9eac6aa13c",
+    "pcb1/scratch": "eb52a66a1031cf570e379e4ad53d47cf545c4003731f75319c1ef1d684b4eb2a"
+  },
+  "features": "a8c09f878c55227031c924b401dc700baac95e3a5151454532e7324c583b0155",
+  "predictions": "486005cfc399542c8666817789e67ec3bc2db295b2be9e80baab7ab7a7a613fc"
+}

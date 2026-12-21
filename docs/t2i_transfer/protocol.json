@@ -1,0 +1,98 @@
+{
+  "revision": "9e996a4940bb3a8659ce29bf14ba9ff1421ebc5b",
+  "official": "affa894119a44b557790b1b9450af192a4a825ab33bae211273831f2615fa867",
+  "panels": {
+    "capsule": {
+      "dataset": "mvtec",
+      "n": 84,
+      "manifest": "6fae4ae916be9837681a35f366f7a31dc86b1d5e7ba1e18b4c35ac31d2ab0838",
+      "support": 34,
+      "count": 109
+    },
+    "screw": {
+      "dataset": "mvtec",
+      "n": 56,
+      "manifest": "899ceb1b8552a7199fb397de1c91716363816e74cc807af73c7c8cfd3242179b",
+      "support": 38,
+      "count": 119
+    },
+    "chewinggum": {
+      "dataset": "visa",
+      "n": 60,
+      "manifest": "9e4701e92e3b7981a8e452cc70e68c873a2d984ab9b480f9d529cf3fd345e535",
+      "support": 18,
+      "count": 57
+    },
+    "pcb1": {
+      "dataset": "visa",
+      "n": 60,
+      "manifest": "136e0f66cd42e317bdfb64de0f56ef80aaa2fbb25e8abc75be8ac9af7e2b2aea",
+      "support": 28,
+      "count": 91
+    }
+  },
+  "labels": [
+    "capsule/crack",
+    "capsule/faulty_imprint",
+    "capsule/poke",
+    "capsule/scratch",
+    "capsule/squeeze",
+    "screw/manipulated_front",
+    "screw/scratch_head",
+    "screw/scratch_neck",
+    "screw/thread_side",
+    "screw/thread_top",
+    "chewinggum/chunk_of_gum_missing",
+    "chewinggum/corner_missing",
+    "chewinggum/scratches",
+    "chewinggum/similar_colour_spot",
+    "pcb1/bent",
+    "pcb1/melt",
+    "pcb1/missing",
+    "pcb1/scratch"
+  ],
+  "seed": 23,
+  "steps": [
+    200,
+    300,
+    400,
+    500,
+    600,
+    700,
+    800,
+    900,
+    1000
+  ],
+  "saved": [
+    100,
+    200,
+    300,
+    400,
+    500,
+    600,
+    700,
+    800,
+    900,
+    1000
+  ],
+  "count": 64,
+  "seed0": 17001,
+  "confirm_count": 32,
+  "confirm_seed": 27001,
+  "cfg": 1.0,
+  "denoise": 40,
+  "near": 0.8,
+  "rules": {
+    "clean_rank": 0.02,
+    "correlation": 0.98,
+    "joint": [
+      0.02,
+      0.97
+    ],
+    "patience": 2,
+    "first_transition": 200,
+    "fallback": 1000
+  },
+  "evaluation": "Freeze all 18 recommendations before computing validation loss. Use unmodified clean-rank and correlation triggers from Grid/Leather. Also report prior joint, raw-rank, LAR-decline, and fixed 300/500/700/1000 steps. No retuning or selection using generated outcomes. Validate all 100-step checkpoints and base only after lock. Main reports 200-1000. Independent confirmation uses 32 further seeds for union of both primary rules and 300/500/1000. Fixed four noise levels, evaluation slice of three per label. Validation MSE never enters a score or trigger.",
+  "image_score": "No validation term. Report component metrics and the original four generation components rescaled by 1/0.85, post hoc only. No comparison to a raw score across categories of different class count. Paired by seed within category. Report pooled, per-category, per-dataset and per-defect."
+}
