@@ -23,7 +23,7 @@ source configs/paths.env
 PYTHONPATH=src:. "$CRISP_PYTHON" - "$CLASSIFIER_RUN" <<'PY'
 import sys
 from pathlib import Path
-from zju_protocol import classifier_run
+from crisp_qwen.data.zju.protocol import classifier_run
 p = classifier_run(Path(sys.argv[1]))
 print({k: p[k] for k in ("input_rows", "epochs", "steps_per_epoch", "steps", "milestones")})
 PY
@@ -33,11 +33,11 @@ PY
 
 |维护点|位置|
 |---|---|
-|读 JSON、流式 SHA-256、原子保存、CSV、确定性设置、像素 AP|[zju_common.py](../src/crisp_qwen/core/io.py)|
-|真实样本编号、训练与验证划分、步数、学习率和定位采样|[zju_protocol.py](../src/crisp_qwen/data/zju/protocol.py)|
-|分类输入、分组、标签、测试批次与指标|[zju_cls_data.py](../src/crisp_qwen/evaluation/zju/panels.py)|
-|定位输入、网络初始化、真实测试图、定位指标|[zju_loc_data.py](../src/crisp_qwen/evaluation/zju/localization.py)|
-|批量图像编辑、文本向量、变化指标|[zju_edit.py](../src/crisp_qwen/generation/qwen/edit.py)、[zju_tokens.py](../src/crisp_qwen/generation/adapters/tokens.py)、[zju_edit_metrics.py](../src/crisp_qwen/evaluation/zju/edits.py)|
+|读 JSON、流式 SHA-256、原子保存、CSV、确定性设置、像素 AP|[io.py](../src/crisp_qwen/core/io.py)|
+|真实样本编号、训练与验证划分、步数、学习率和定位采样|[protocol.py](../src/crisp_qwen/data/zju/protocol.py)|
+|分类输入、分组、标签、测试批次与指标|[panels.py](../src/crisp_qwen/evaluation/zju/panels.py)|
+|定位输入、网络初始化、真实测试图、定位指标|[localization.py](../src/crisp_qwen/evaluation/zju/localization.py)|
+|批量图像编辑、文本向量、变化指标|[edit.py](../src/crisp_qwen/generation/qwen/edit.py)、[tokens.py](../src/crisp_qwen/generation/adapters/tokens.py)、[edits.py](../src/crisp_qwen/evaluation/zju/edits.py)|
 |各布种掩膜数、生成参数、定位训练预算|[zju_cfg345.json](../configs/zju_cfg345.json)|
 |早期定位对照的训练预算|[pilot protocol](../configs/zju_pilot/protocol.json)|
 |LoRA 与 DiT 的保存节点、验证时间索引、Muon 回放节点|[zju_lfp_8k.json](../configs/zju_lfp_8k.json) 的 `schedule`|
@@ -47,7 +47,7 @@ PY
 
 ## 适配器和校验
 
-渲染用适配器的 `checkpoint` 解析单份权重，按布种的清单由 [zju_routes.py](../src/crisp_qwen/generation/qwen/routes.py) 校验。`config["spatial"]` 只记录 tail 是否训练了 LFP 投影。`needs_coverage(config)` 表示采样是否必须提供覆盖率。`--no-spatial` 的 tail 默认可以全局引导，显式传 `--cfg` 和 `--bank` 可使用分区引导。带投影的 tail 仍需要覆盖率。v2 必须有 `run.json`、`result.json` 和图像账本才能导入，未完成时先用原命令加 `--resume` 续跑。
+渲染用适配器的 `checkpoint` 解析单份权重，按布种的清单由 [routes.py](../src/crisp_qwen/generation/qwen/routes.py) 校验。`config["spatial"]` 只记录 tail 是否训练了 LFP 投影。`needs_coverage(config)` 表示采样是否必须提供覆盖率。`--no-spatial` 的 tail 默认可以全局引导，显式传 `--cfg` 和 `--bank` 可使用分区引导。带投影的 tail 仍需要覆盖率。v2 必须有 `run.json`、`result.json` 和图像账本才能导入，未完成时先用原命令加 `--resume` 续跑。
 
 
 新增训练权重时，在 [adapters](../src/crisp_qwen/generation/adapters) 中实现独立适配器，并在 [registry.py](../src/crisp_qwen/generation/adapters/registry.py) 中登记。训练入口读取其默认学习率、快照计划、前向准备和条件处理，渲染入口读取提示词、文本钩子和载入函数。适配器负责专属权重核验，协议、样本顺序、优化器步数和随机状态由共用代码检查。已有存储模型可以复用。新的序列化格式仍需对应的读写和完整性测试。按布种的 tail 继续保留压缩增量，降低常驻磁盘空间。

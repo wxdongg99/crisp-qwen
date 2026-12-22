@@ -88,7 +88,7 @@ CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/train_t2i_mask.py --out "$RUN/lora
 已有权重可独立复算。按上文设置 `RUN`，下列命令使用独立 LoRA 的 1k 导出目录。共享权重用 `--lora "$RUN/lora"`，训练前基线用 `--base`，两者均替换 `--lora-root` 参数。输出目录需为新目录。
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" research/t2i/t2i_velocity.py \
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH=src:. "$QWEN_PYTHON" research/t2i/t2i_velocity.py \
   --panel "$RUN/inputs" --lora-root "$RUN/lora/snapshots/1000" \
   --split validation --out "$RUN/verify-1000"
 ```

@@ -237,7 +237,7 @@ CUDA_VISIBLE_DEVICES=0 CUBLAS_WORKSPACE_CONFIG=:4096:8 "$QWEN_PYTHON" analysis/t
 | 文本噪声 | 无 | 训练时只对用户正文的 6 个 token 加噪，标准差为各 token 的 RMS × 0.05 |
 | 学习率与预算 | 1e-4，每类 2,000 步 | 5e-6，四类共享 8,000 步 |
 
-短指令实验用 [cache_zju_short.py](https://github.com/wxdongg99/crisp-qwen/blob/historical-20261222/scripts/cache_zju_short.py) 重算图文特征，空间注入与文本扰动见 [zju_tail.py](../src/crisp_qwen/generation/adapters/tail.py)。它仍使用全图速度 MSE。验证时关闭文本噪声。历史的[共享 tail](../results/20261216-zju-dit/README.md)和[独立 tail](../results/20261216-zju-patterns/README.md)有单独的复现命令。
+短指令实验用 [cache_zju_short.py](https://github.com/wxdongg99/crisp-qwen/blob/historical-20261222/scripts/cache_zju_short.py) 重算图文特征，空间注入与文本扰动见 [tail.py](../src/crisp_qwen/generation/adapters/tail.py)。它仍使用全图速度 MSE。验证时关闭文本噪声。历史的[共享 tail](../results/20261216-zju-dit/README.md)和[独立 tail](../results/20261216-zju-patterns/README.md)有单独的复现命令。
 
 ## 训练、恢复与推理
 
@@ -278,7 +278,7 @@ CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" scripts/zju_cfg.py \
   --dest "$RUN/render/gpu0" --full --scales 3 --steps 40 --batch 4
 ```
 
-例如底图来自 pattern16，生成目标是 pattern18，[权重路由](../src/crisp_qwen/generation/qwen/routes.py)和[批量渲染](../src/crisp_qwen/generation/qwen/render.py)仍使用 pattern18 的 LoRA 和提示词。选择依据为 `label`，`base_pattern` 只标记底图来源。分区 CFG 是可选的另一种推理方式，见 [zju_regional.py](../src/crisp_qwen/generation/qwen/regional.py)。下游分类和定位另用[统一评测流程](ZJU_PIPELINE.md)。
+例如底图来自 pattern16，生成目标是 pattern18，[权重路由](../src/crisp_qwen/generation/qwen/routes.py)和[批量渲染](../src/crisp_qwen/generation/qwen/render.py)仍使用 pattern18 的 LoRA 和提示词。选择依据为 `label`，`base_pattern` 只标记底图来源。分区 CFG 是可选的另一种推理方式，见 [regional.py](../src/crisp_qwen/generation/qwen/regional.py)。下游分类和定位另用[统一评测流程](ZJU_PIPELINE.md)。
 
 ## 代码依据与检查方法
 

@@ -8,8 +8,8 @@
 
 |需求|改动位置|应保持的约束|
 |---|---|---|
-|新增流匹配训练方式|[zju_adapters.py](../src/crisp_qwen/generation/adapters/registry.py) 的 ADAPTERS，必要时提供新的权重读写|样本顺序、验证时间点、裁剪、恢复和回执仍由公共训练入口管理|
-|新增图像生成策略|[zju_render.py](../src/crisp_qwen/generation/qwen/render.py) 的采样函数及批次描述，旧 CLI 只负责准备参数和记录|相同种子与批次，分支数或缓存回放检查，固定目标类别|
+|新增流匹配训练方式|[registry.py](../src/crisp_qwen/generation/adapters/registry.py) 的 ADAPTERS，必要时提供新的权重读写|样本顺序、验证时间点、裁剪、恢复和回执仍由公共训练入口管理|
+|新增图像生成策略|[render.py](../src/crisp_qwen/generation/qwen/render.py) 的采样函数及批次描述，旧 CLI 只负责准备参数和记录|相同种子与批次，分支数或缓存回放检查，固定目标类别|
 |新增其他生成器|[zju_sets.py](../scripts/zju_sets.py) 中产生有序的行、图像和原底图的迭代器|完整四类编号、每个掩膜和底图对应关系、原始来源、图像哈希以及测试集排重|
 |调整分类或定位预算|[运行配置说明](ZJU_MAINTENANCE.md) 中列出的模板|在准备新目录前修改。不要对已完成的实验就地修改协议|
 
@@ -92,7 +92,7 @@ PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/verify_zju_full.py localization
 
 ## 恢复和兼容
 
-新运行使用 [zju_run.py](../src/crisp_qwen/core/records.py) 记录版本、身份和代码提交。渲染仍兼容 `launch.json` 及原来的三种记录。训练保留 `latest` 与整目录快照，分类和定位共用任务锁队列。格式不同的状态各自验证，旧文件无需批量改写。
+新运行使用 [records.py](../src/crisp_qwen/core/records.py) 记录版本、身份和代码提交。渲染仍兼容 `launch.json` 及原来的三种记录。训练保留 `latest` 与整目录快照，分类和定位共用任务锁队列。格式不同的状态各自验证，旧文件无需批量改写。
 
 - 只用相同设置加 `--resume`。已登记图像的哈希或条件不匹配会拒绝续跑。
 - PNG 已落盘但尚未入账时，旧图保留为 `.orphan-*`，按原批次重新生成。未写完的 JSONL 尾行保留为 `.partial-*`，中间坏行不会跳过。完整结果的记录哈希受保护。
