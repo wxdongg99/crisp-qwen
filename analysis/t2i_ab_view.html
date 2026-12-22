@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grid × Leather · 掩膜选步与分类</title>
+<style>
+:root{--ink:#102e3b;--sub:#516c7d;--a:#007467;--b:#b64c20;--line:#dde6e9;--bg:#f4f6f4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.58 system-ui,"Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--a);text-decoration:none}header{background:white;border-bottom:1px solid var(--line)}nav,main{margin:auto;max-width:1280px;padding:0 20px}
+nav,.flex{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap}nav{height:56px;font-size:14px}nav b{letter-spacing:2px;color:var(--a);margin-right:1em}
+h1{font-size:clamp(24px,3vw,34px);margin:24px 0 3px;line-height:1.3;letter-spacing:-.5px}p{margin:6px 0;color:var(--sub)}
+h2{font-size:20px;margin:0;line-height:1.35}h2 span{font-size:13px;color:var(--a);margin-right:12px;letter-spacing:1px}
+main{padding-bottom:40px}section{background:white;border:1px solid var(--line);border-radius:16px;margin-top:16px;padding:20px}
+.space{justify-content:space-between}button,select,input{font:inherit;color:inherit}button,select{background:white;border:1px solid #c5d5d8;border-radius:8px;cursor:pointer;padding:6px 12px;max-width:100%;font-size:14px}
+button:hover,select:hover{border-color:var(--a)}button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}button:focus-visible,select:focus-visible{outline:3px solid #04a899}
+.tabs{display:flex;gap:5px;flex-wrap:wrap}.a{color:var(--a)}.b{color:var(--b)}.sub,small{color:var(--sub);font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}.tile{padding:13px 16px;border-radius:12px;background:#f3f7f8}.tile:first-child{background:#ebf7f4}.tile:nth-child(2){background:#fff4ed}.big{font-weight:750;font-size:clamp(22px,2.35vw,32px);line-height:1.35}.big small{font-weight:500;font-size:15px}
+.plot{display:grid;gap:10px;margin:18px 0 8px}.row{display:grid;align-items:center;grid-template-columns:75px 100px 1fr 100px 108px;gap:10px;text-align:right;font-size:14px}
+.line{position:relative;height:1px;background:#d8e1e6}.join{position:absolute;height:4px;top:-1.5px;background:#90a8ad}
+.dot{position:absolute;top:50%;transform:translate(-50%,-50%);background:var(--a);border-radius:50%;height:12px;width:12px;border:1px solid white}.dot.b{background:var(--b);width:10px;height:10px;border-radius:2px;transform:translate(-50%,-50%) rotate(45deg)}.same .dot.a{height:17px;width:17px}
+.rule{border-left:3px solid var(--a);padding:7px 12px;background:#f4f9f7;margin:12px 0 0;font-size:14px}
+.samples{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:13px 0 6px}
+figure{margin:0;min-width:0}figure img{width:100%;aspect-ratio:1;display:block;border-radius:8px;border:1px solid var(--line);background:#eef3f5}figcaption{text-align:center;font-weight:620;font-size:14px;margin-bottom:6px;overflow-wrap:anywhere}
+input[type=range]{flex:1;min-width:90px;accent-color:var(--a)}input[type=number]{width:75px;padding:4px;border:1px solid #c5d5d8;border-radius:6px}input[type=checkbox]{accent-color:var(--a)}
+.table{overflow-x:auto;margin:12px 0}table{border-collapse:collapse;width:100%;font-size:14px;text-align:right;white-space:nowrap}td,th{padding:10px 12px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--sub);background:#f6f8f9}td:first-child,th:first-child{text-align:left}tr[data-label]{cursor:pointer}tr[data-label]:hover,tr.chosen{background:#eaf7f4}td button{border:0;background:none;padding:0;color:var(--ink);font-weight:650}details summary{cursor:pointer;font-weight:600}footer{padding:14px;color:var(--sub)}
+@media(max-width:720px){nav,main{padding:0 12px}nav{gap:12px}nav b{margin-right:0}section{padding:14px}h2{font-size:18px}.stats{grid-template-columns:1fr 1fr;gap:8px}.tile{padding:9px}.tile:last-child{grid-column:span 2}.big small{display:block;font-size:13px}.row{grid-template-columns:42px 56px 1fr 56px 56px;font-size:12px;gap:6px}.samples{grid-template-columns:1fr 1fr}.samples figure:first-child{grid-column:span 2;max-width:180px;justify-self:center}.tabs button,button,select{font-size:13px;padding:6px 8px}.flex{gap:8px}.sub{font-size:12px}}
+</style>
+<header><nav><b>CRISP / LAB</b><a href="#acc">分类</a><a href="#viewer">图对</a><a href="#classes">分缺陷</a><a href="#protocol">协议</a></nav></header>
+<main>
+<h1>掩膜选步会改变缺陷分类吗？</h1>
+<p>MVTec · Grid 与 Leather 分别五分类 · 每种方法 5,000 张缺陷图 · 单次生成，五个分类训练种子</p>
+<section id="acc"><div class="flex space"><h2><span>01</span>同种子分类对照</h2><div id="products" class="tabs"></div></div>
+<div class="flex space" style="margin-top:14px"><div id="rules" class="tabs"></div><div class="sub" id="count"></div></div>
+<div class="stats" id="summary"></div>
+<div id="chart" class="plot"></div>
+<div class="rule" id="limits"></div>
+<details id="trend" style="margin-top:14px">
+<summary>展开 30 轮分类准确率和训练损失曲线</summary>
+<div class="flex space" style="margin-top:10px"><div class="tabs">
+<select id="metric" aria-label="分类曲线指标"><option value="accuracy">分类准确率</option><option value="loss">训练损失</option></select>
+<select id="runSeed" aria-label="分类种子"><option value="mean">五种子平均</option><option value="0">种子 0</option><option value="1">种子 1</option><option value="7">种子 7</option><option value="19">种子 19</option><option value="42">种子 42</option></select>
+</div><span id="readouts"></span></div><p id="description" class="sub"></p>
+<svg id="lines" style="width:100%;display:block;cursor:crosshair" viewBox="0 0 980 240" fill="#546b78" role="img" aria-label="逐轮分类曲线"></svg>
+<div class="flex"><small>轮次 1</small><input id="epoch" min="1" max="30" value="30" aria-label="查看轮次" type="range"><small>30</small></div>
+</details>
+</section>
+<section id="viewer">
+<div class="flex space"><h2><span>02</span>同一张底图、同一对种子</h2><div class="flex"><select id="group" aria-label="缺陷类型"></select><label><input type="checkbox" id="guide"> 显示引导图</label></div></div>
+<div class="flex" style="margin-top:14px"><button id="prev" aria-label="前一张">←</button><input type="range" id="pos" min="0" max="499" step="1" value="0" aria-label="槽位"><button id="next" aria-label="后一张">→</button><input type="number" id="slot" min="0" max="499" value="0" aria-label="零起始编号"></div>
+<div id="examples" class="samples"></div><div class="flex space"><div id="seeds" class="sub"></div><span class="sub">点击图片查看原始 PNG</span></div>
+</section>
+<section id="classes"><h2><span>03</span>从掩膜形状到分类召回率</h2><p id="detail"></p>
+<div class="table"><table><thead><tr><th>缺陷</th><th>步数</th><th>有效数 / 首 500</th><th>面积中位数</th><th>匹配率</th><th>形状多样性</th><th>真实图</th><th>召回率</th><th>A − B</th></tr></thead><tbody id="byClass"></tbody></table></div>
+<p class="sub">每格依次显示 <b class="a">A</b> / <b class="b">B</b>。先按缺陷取五个种子的平均召回率，再做差。分类器同时学习五类，同权重对照类的召回率也会受其他类影响。点击一行切换上方图对。</p>
+</section>
+<section id="protocol"><details open><summary>配对规则与统计范围</summary>
+<p>方案 A 沿用逐类综合分，考虑新颖度、形状、面积、验证损失和有效率。方案 B 在相同的 200–1,000 步存档中取逐类验证损失最低点。两组都用相同的形状提示词，自 710001 起取最先同时通过有效性检查的 500 对掩膜，依次绑定原底图和编辑种子。</p>
+<p>固定独立 2k 缺陷图 LoRA、Texture-Fix VAE、40 步、CFG 3。原始 PNG 用于查看。分类用与旧实验相同的 JPEG 副本，ResNet34 训练 30 轮。均值 ± 样本标准差只反映下游种子的波动。产品等权先在同一种子内平均两个产品。</p>
+<p>匹配率按 256 像素长边尺度归一化后，与同产品的训练掩膜找对齐 IoU 最高的缺陷类，并列平分。多样性为 1 减同类全部 124,750 对掩膜的平均最大对齐 IoU。匹配率和多样性均未用于重选存档或筛选成图。</p></details></section>
+<footer><a href="report/scores/paired.csv">逐种子 CSV</a>　<a href="report/scores/defects.csv">分类明细</a>　<a href="report/scores/masks.csv">形状统计</a>　<a href="report/scores/predictions.csv">逐图预测</a></footer>
+</main>
+<script>
+const d=__DATA__, $=id=>document.getElementById(id), f=(n,k=2)=>Number(n).toFixed(k), sig=n=>(n>1e-8?'+':'')+f(Math.abs(n)<1e-8?0:n), pct=x=>f(x,1)+'%',mean=xs=>xs.reduce((a,b)=>a+b,0)/xs.length
+const products={macro:'两品类等权',grid:'Grid',leather:'Leather'},rules={selected:'最高轮',final:'第 30 轮',final_excluding_generator_validation:'第 30 轮 · 剔除生成器验证图'}
+let product='macro',rule='selected',group='grid/metal_contamination',i=0
+function tabs(id,choices,current,action){
+ $(id).replaceChildren(...Object.entries(choices).map(([v,t])=>{const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed',v===current);b.onclick=()=>action(v);return b}))
+}
+function scores(){
+ curves()
+ tabs('products',products,product,v=>{product=v;if(product!=='macro'&&!group.startsWith(v+'/'))group=v+'/'+d.labels[v][0];draw()})
+ tabs('rules',rules,rule,v=>{rule=v;scores();classes()})
+ const x=d.summary.find(r=>r.rule===rule&&r.category===product),strict=rule.includes('excluding')
+ $('count').textContent=product==='macro'?(strict?'Grid 25 张 · Leather 48 张':'Grid 40 张 · Leather 63 张'):(product==='grid'?(strict?25:40):(strict?48:63))+' 张真实缺陷图'
+ const card=(cls,title,v,sd)=>'<div class="tile '+cls+'"><b>'+title+'</b><div class="big">'+v+' <small>± '+f(sd)+'</small></div></div>'
+ $('summary').innerHTML=card('a','A · 综合选步',f(x.A)+'%',x.sd_A)+card('b','B · 最低 loss',f(x.B)+'%',x.sd_B)+card('','A − B · 百分点',sig(x.difference),x.sd_difference)
+ const points=[0,1,7,19,42].map(s=>{let q=d.paired.filter(v=>v.rule===rule&&v.seed===s&&(product==='macro'||v.category===product));return [s,mean(q.map(v=>v.A)),mean(q.map(v=>v.B)),q]})
+ const min=Math.max(0,Math.floor((Math.min(...points.flatMap(v=>v.slice(1,3)))-2)/5)*5),pos=n=>100*(n-min)/(100-min)
+ function row(s,a,line,b,v){return '<div class="row"><span>'+s+'</span><b class="a">'+a+'</b><div>'+line+'</div><b class="b">'+b+'</b><b>'+v+'</b></div>'}
+ $('chart').innerHTML=row('种子','● A',min+'% — 100%','◆ B','差值')+points.map(([s,a,b,q])=>{const l=pos(a),r=pos(b);return row(s,pct(a),'<div class="line '+(l===r?'same':'')+'" title="'+q.map(o=>o.category+' · A '+o.correct_A+'/'+o.n+' 第'+o.epoch_A+'轮 · B '+o.correct_B+'/'+o.n+' 第'+o.epoch_B+'轮').join(' / ')+'"><i class="join" style="left:'+Math.min(l,r)+'%;width:'+Math.abs(l-r)+'%"></i><i class="dot a" style="left:'+l+'%"></i><i class="dot b" style="left:'+r+'%"></i></div>',pct(b),sig(a-b))}).join('')
+ $('limits').textContent='五个配对中 A 胜 '+x.wins+' 次，B 胜 '+x.losses+' 次，平 '+x.ties+' 次。'+(rule==='selected'?'每个种子取同一批真实图上准确率最高的最早一轮。这是选轮集成绩。':strict?'两组均固定末轮，并移除每类参与过生成器验证的 3 张真实图。':'两组均固定末轮，包含参与过生成器验证的样本。')
+}
+function examples(){
+ $('group').value=group;$('slot').value=i;$('pos').value=i
+ const [base,s,e,a,b,same]=d.slots[group][i],[ta,tb]=d.weights[group],n=String(i).padStart(4,'0'),guide=$('guide').checked
+ const fig=(title,path,cls='')=>'<figure><figcaption class="'+cls+'">'+title+'</figcaption><a href="'+path+'" target="_blank" rel="noopener"><img alt="'+title+'" src="'+path+'"></a></figure>'
+ const file=(arm,kind)=>'images/'+arm+'/'+group+'/'+kind+'/'+n+'.png'
+ function pair(arm,w,area){let g='conditions/'+group+'/'+arm+'/pairs/'+group.split('/')[1]+'_'+n+'/guide.png',cls=arm.toLowerCase();return fig(arm+(guide?' 引导 · ':' 掩膜 · ')+f(100*area/65536)+'%',guide?g:file(arm,'mask'),cls)+fig(arm+' 成图 · '+w+' 步',file(arm,'png'),cls)}
+ $('examples').innerHTML=fig('底图 · '+base,file('A','ori'))+pair('A',ta,a)+pair('B',tb,b)
+ $('seeds').textContent='编号 '+n+'　掩膜种子 '+s+'　编辑种子 '+e+(same?'　两组掩膜像素相同':'')
+}
+function classes(){
+ const c=group.split('/')[0]
+ $('detail').textContent=products[c]+' · '+rules[rule]+' · 下方的匹配率与多样性基于实际用于编辑的 500 张掩膜。'
+ const fmt=(a,b)=>'<span class="a">'+a+'</span> / <span class="b">'+b+'</span>'
+ $('byClass').replaceChildren(...d.labels[c].map(k=>{
+  const g=c+'/'+k,[a,b]=d.masks.filter(x=>x.group===g),q=d.defects.filter(v=>v.category===c&&v.defect===k&&v.rule===rule)
+  const tr=document.createElement('tr');tr.dataset.label=g;tr.className=g===group?'chosen':''
+  const two=(k,fn=v=>v)=>fmt(fn(a[k]),fn(b[k])),u=mean(q.map(x=>x.A)),v=mean(q.map(x=>x.B))
+  tr.innerHTML=['<button>'+k+'</button>',two('step'),two('first_valid'),two('area_pct',x=>f(x)+'%'),two('match',x=>pct(x*100)),two('diversity',x=>f(x,3)),q[0].n,fmt(pct(u),pct(v)),sig(u-v)].map(z=>'<td>'+z+'</td>').join('')
+  tr.onclick=()=>{group=g;examples();classes();$('viewer').scrollIntoView({block:'start'})};return tr
+ }))
+}
+function setSlot(v){i=Math.min(499,Math.max(0,Math.trunc(Number(v))||0));examples()}
+$('group').replaceChildren(...Object.keys(d.weights).map(k=>new Option(k,k)))
+$('group').onchange=e=>{group=e.target.value;product=group.split('/')[0];draw()}
+$('pos').oninput=e=>setSlot(e.target.value);$('slot').onchange=e=>setSlot(e.target.value)
+$('prev').onclick=()=>setSlot((i+499)%500);$('next').onclick=()=>setSlot((i+1)%500);$('guide').onchange=examples
+function curves(){
+ const subset=rule.includes('excluding'),metric=$('metric').value==='loss'?'loss':subset?'subset':'full',seed=$('runSeed').value
+ const row=arm=>d.lines.filter(r=>r.arm===arm&&(product==='macro'||r.category===product)&&(seed==='mean'||Number(seed)===r.seed))
+ const series=arm=>Array.from({length:30},(_,i)=>mean(row(arm).map(r=>r[metric][i])))
+ const a=series('A'),b=series('B'),loss=metric==='loss',n=Number($('epoch').value)-1
+ const top=loss?Math.ceil(100*Math.max(...a,...b))/100:100,bottom=loss?0:Math.max(0,10*Math.floor((Math.min(...a,...b)-3)/10))
+ const x=i=>65+880*i/29,y=t=>205-183*(t-bottom)/(top-bottom)
+ const label=t=>loss?f(t,4):pct(t)
+ const path=(v,col)=>'<polyline points="'+v.map((r,i)=>x(i)+','+y(r)).join(' ')+'" fill="none" stroke-width="3" stroke="'+col+'"/><circle cx="'+x(n)+'" cy="'+y(v[n])+'" r="5.5" fill="'+col+'" stroke="white"/>'
+ let marks=''
+ for(let j=0;j<=4;j++){const t=bottom+(top-bottom)*j/4;marks+='<path d="M65 '+y(t)+' H945" stroke="#dfe8e8"/><text x="55" y="'+(y(t)+5)+'" text-anchor="end">'+(loss?f(t,3):f(t,1)+'%')+'</text>'}
+ for(const j of [1,5,10,15,20,25,30]) marks+='<text x="'+x(j-1)+'" y="229" text-anchor="middle">'+j+'</text>'
+ $('lines').innerHTML=marks+'<path d="M'+x(n)+' 17 V209" stroke="#748890" stroke-dasharray="5,4"/>'+path(a,'#007467')+path(b,'#b64c20')
+ $('readouts').innerHTML='第 '+(n+1)+' 轮　<b class="a">A '+label(a[n])+'</b>　<b class="b">B '+label(b[n])+'</b>'
+ $('description').textContent=products[product]+' · '+(loss?'训练交叉熵':subset?'移除生成器验证图后的 Top-1':'全部真实缺陷的 Top-1')+'。逐轮曲线按同一轮次汇总，最高轮成绩按每个种子各自选轮。'
+}
+for(const id of ['metric','runSeed','epoch'])$(id).oninput=curves
+$('lines').onpointermove=e=>{const b=e.currentTarget.getBoundingClientRect();$('epoch').value=1+Math.round((((e.clientX-b.left)/b.width)*980-65)*29/880);curves()}
+function draw(){scores();examples();classes()}draw()
+</script></html>

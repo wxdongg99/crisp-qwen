@@ -1,0 +1,183 @@
+{
+  "revision": "d194acad14a715e4e4c21b01febd94799d2ed690",
+  "panel": "9987a0ecc1a43ef56c1543e3c8acce22c1e79f99eec006b885da78c86e46dbeb",
+  "options": "d3d2da55b6f6bfabb0675e70a5303cb85c8eb865b7902390f09e35b163be9bc6",
+  "groups": {
+    "grid/thread": {
+      "img_sha": "498592ac2f6f2b3514e29a91219b5f8531bd035c6ec1ef7acb5b4222128d1a03",
+      "pairs_sha": "fd86fa713ca5617ed4ced3d59bc86c5ba9b45abef2df78080c7ab7f98dc66d65",
+      "unit_sha": "174b529b6f60e2146f313001988dee2799a8cc67b980d5341582bbd3c49ba5cf",
+      "weights": {
+        "A": {
+          "step": 1000,
+          "sha": "da87c1d20b9965047598cd4679c58f3d42a11240b9b804b736fc9094890846a3"
+        },
+        "B": {
+          "step": 200,
+          "sha": "a4b12ffb9787def69c99bce68daa2355459ba24b57c2ace453e94828d6404e51"
+        }
+      }
+    },
+    "grid/metal_contamination": {
+      "img_sha": "921250c0af7cd89ad73cef812b01df2db1b83385940793b5540bef6feeb33f5a",
+      "pairs_sha": "aaec514e0a7432eaeb01d782ff6128cddce4316b619fc197f7d4b9c50867b484",
+      "unit_sha": "c7124c6f63f58e9a08382672c8944642ab02ea9e862b9803aca09c97aab6456a",
+      "weights": {
+        "A": {
+          "step": 900,
+          "sha": "2ba5b01fa3c3f6dbb0c545bddc4dfd7458d04eb559031a8f5ecc8f649865c149"
+        },
+        "B": {
+          "step": 500,
+          "sha": "5301ccd5a1dc28ebcacad966e7529c159ef8eef28373003fe6d88d161c74d5eb"
+        }
+      }
+    },
+    "grid/glue": {
+      "img_sha": "318367a6f47d5bd9a562caa72ef6e1e2b2047fcdcbab0e423223a54d86540edc",
+      "pairs_sha": "ee9c958be259ded94298b9c384ad21866fb492a24408ec4cdffc448eaab55f49",
+      "unit_sha": "7c68345c6aa865971dc75fa689a987b07b9b947ff3af0740e079b1d8f5a8214d",
+      "weights": {
+        "A": {
+          "step": 400,
+          "sha": "9ed6ab67b3caeb7700528391396031a7de50a8bbc44c8d4e2a71a8489c6c1882"
+        },
+        "B": {
+          "step": 400,
+          "sha": "9ed6ab67b3caeb7700528391396031a7de50a8bbc44c8d4e2a71a8489c6c1882"
+        }
+      }
+    },
+    "grid/bent": {
+      "img_sha": "939ae64b52017065568aa7ba4a80f558149f845f7a6706ad207dfff91abe223c",
+      "pairs_sha": "79107552649f783ef2ebf361dca345c9b20cf5de925ac5ea445d06f4d218521c",
+      "unit_sha": "f499337be6db1d61b499136dfe3bf6841563e4dc6d4cfb38e1573fdc4a46aa30",
+      "weights": {
+        "A": {
+          "step": 1000,
+          "sha": "66f32c7045b15bb20c41edecbc9b799630192b434da9f5cb322d7a80dbf41683"
+        },
+        "B": {
+          "step": 300,
+          "sha": "29f0ab456c740a0bc9887c823e8d05bcdadf27e6f12ea4fc5efeeabd10d8a415"
+        }
+      }
+    },
+    "grid/broken": {
+      "img_sha": "6748a893a949efe818700269373e766dfb4427d1c6e18594de636cbf2408524e",
+      "pairs_sha": "01d93923952520feaf0d1400af8e6d902fb183f45c99e00784ff41990c01d99d",
+      "unit_sha": "d06b678642c0ed4ebda089c4436f1d9e823ce52e79672c03d2c1cb35c21a1f2b",
+      "weights": {
+        "A": {
+          "step": 1000,
+          "sha": "3098897fb3afc8ca05bd728307d9648cd0b73cdf0590c58e7c066b5d8a0b4403"
+        },
+        "B": {
+          "step": 200,
+          "sha": "04d8749aec28a7b0bfd99d24e9d0a068407c86a927878fa2ee53fb7dfcf08f67"
+        }
+      }
+    },
+    "leather/fold": {
+      "img_sha": "d677ad6980f472fb8ed1a14f34697f4eadc751bf7a3b7ea65bbbef4efaf444ad",
+      "pairs_sha": "05da14abce00cb5ff98aa825ae523621825e66b27bd3dbb8f6a2003a8c0be749",
+      "unit_sha": "f968d3887fca56c52dc62f62a80094c3ae41c3f1251e4175719c10aec82b5c06",
+      "weights": {
+        "A": {
+          "step": 700,
+          "sha": "19911a538364bce81cd87cec6a715091d80019a9029b47dad40cb4e6179ddcef"
+        },
+        "B": {
+          "step": 400,
+          "sha": "9da33440a4418e2d2d3d17cbe843c5a4d165937db20b8170bd458f57a4f7616c"
+        }
+      }
+    },
+    "leather/glue": {
+      "img_sha": "152a2ac04eeb1fa2946900dc82f7064f4670052d0b453f6ab2f44599f11759aa",
+      "pairs_sha": "0ca5915152338c6ab896f52bc870cd82c411f0ff5ae17bb720a9c9ecf181d45b",
+      "unit_sha": "44e0621827b52ab01b593a401db04e17a39355172555636c80c3a8c64af4c346",
+      "weights": {
+        "A": {
+          "step": 700,
+          "sha": "b6ef270cdc49d34bbadf46eec842449e940899c7dc0c77a12433838d11b4e290"
+        },
+        "B": {
+          "step": 200,
+          "sha": "28cb9fc3aa2732b78ee550308be5526ba8ba15122f1650d916482c8245b1e00e"
+        }
+      }
+    },
+    "leather/poke": {
+      "img_sha": "d5cb6cc713b28809d578cf88c6ebb98ad082441fefdd1e90bdec6b17dfe7b687",
+      "pairs_sha": "f6b22b72e760e71f69b182bed7a69c4b05217ad6ebb943128e689ee62a6a759f",
+      "unit_sha": "62a42c0662b3da94f8f6a4b86b5c34a92f78b4fd0664a36cf4995f801aad23e7",
+      "weights": {
+        "A": {
+          "step": 900,
+          "sha": "496ed62a498865d82f554e54175b32c91e863486b057cbe70f5387342ba95b9e"
+        },
+        "B": {
+          "step": 500,
+          "sha": "9582a1d8efdd25c6f85c7e9291a9aaa64cea6a040cb9d054dc2c72b1a831d57f"
+        }
+      }
+    },
+    "leather/color": {
+      "img_sha": "7642110035cf1aef0a96a310871bcbb489b89226a3d52ca3a538a4c3c9e55b3d",
+      "pairs_sha": "1d68fe5bf2170b22fc9de1ce3e1db875abffbf5dba5f9b49369e9ce866efbd0b",
+      "unit_sha": "9a5acb77ed444334633c2c16f5de4e8aa91bee3d36b6d876cf3b94d0214727ef",
+      "weights": {
+        "A": {
+          "step": 700,
+          "sha": "f8edac42d76065e8e5c6cf76d14b736f5564b72b1abb05dece717a7be62d16ca"
+        },
+        "B": {
+          "step": 300,
+          "sha": "fc1ff7b71681508a0779ea67fd81175aaec3fff8aa97441683b8238544a7ad26"
+        }
+      }
+    },
+    "leather/cut": {
+      "img_sha": "82e041d7ca3e73695adbed9487d45e1a5b2b57e9e4865e807a34d324a0bcb077",
+      "pairs_sha": "bc9809e5b7e83ac615fb55a13c739454416acb4d2a5b9c94797d2cb7335e2b72",
+      "unit_sha": "d6a6bb3810b494bfe51a3e7f14f4d84c5d077420adcf224152e2e459d829da2b",
+      "weights": {
+        "A": {
+          "step": 700,
+          "sha": "152d3ebb312ddea54711d1f737b0bbd61e24b355944a56df9fe250164856b332"
+        },
+        "B": {
+          "step": 700,
+          "sha": "152d3ebb312ddea54711d1f737b0bbd61e24b355944a56df9fe250164856b332"
+        }
+      }
+    }
+  },
+  "mask": {
+    "seed": 710001,
+    "steps": 40,
+    "cfg": 1.0,
+    "batch": 16,
+    "count": 500,
+    "reserve": 32,
+    "selection": "Pair by common seed. Use first 500 jointly valid candidates in ascending seed order, archive all attempts. CRISP binarization, min 1 px, no manual filtering."
+  },
+  "edit": {
+    "steps": 40,
+    "cfg": 3.0,
+    "batch": 4,
+    "weights": 2000
+  },
+  "classification": {
+    "seeds": [
+      0,
+      1,
+      7,
+      19,
+      42
+    ],
+    "epochs": 30,
+    "selection": "earliest max top1, also report fixed epoch 30"
+  }
+}

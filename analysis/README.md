@@ -1,5 +1,7 @@
 # ZJU 分析代码
 
+[Grid 与 Leather 的掩膜选步实验](../docs/MVTEC_T2I_CLASSIFICATION.md)包含[掩膜配对](t2i_matched.py)、[缺陷图核验与五种子分类](t2i_classify.py)、[独立复算](t2i_ab_report.py)和[离线图对页面](t2i_ab_view.py)。
+
 [vae](vae) 是持续维护的重建与纹理诊断代码，包含重建、指标、绘图、报告和同潜变量解码回放。它参加正常的代码审查、CPU 契约测试和格式检查。SHA256SUMS 只冻结 archive 中的历史脚本。
 
 [mixed.py](mixed.py) 用三份全量清单和逐图编辑指标构建[同条件对照页](../docs/ZJU_Q95.md)。图片保留原文件，页面按相对路径读取。它和 vae 目录一样属于现行分析代码。
