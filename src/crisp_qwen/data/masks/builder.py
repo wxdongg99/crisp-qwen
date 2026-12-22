@@ -12,6 +12,7 @@ import numpy as np
 
 from crisp_qwen.data.adapters.anomalydiffusion import (
     binary,
+    folders,
     images,
     labels_for,
     matched,
@@ -55,7 +56,7 @@ def decoded(source, archive, key, policy):
 
 
 def training_areas(directory, label, spec):
-    pairs = matched(directory, label, spec["mask_suffix"])
+    pairs = matched(directory, label, spec["mask_suffix"], folders(spec))
     for _, path in pairs[: len(pairs) // spec["splits"]["train_divisor"]]:
         yield int(np.count_nonzero(resize(binary(path), spec["resize"], mask=True)))
 
@@ -74,7 +75,7 @@ def build(args):
                 ["dataset", "category", "label", "slot", "origin", "bank", "sha", "pixels", "area"]
             )
             for directory in sorted(args.root.iterdir()):
-                if not (directory / "test").is_dir():
+                if not (directory / folders(spec)["defects"]).is_dir():
                     continue
                 c = directory.name
                 bank = args.masks
@@ -82,7 +83,7 @@ def build(args):
                     bank = args.preferred
                 for label in labels_for(spec, args.root, c, None):
                     key = f"{c}/{label}"
-                    n = len(images(directory / "test" / label))
+                    n = len(images(directory / folders(spec)["defects"] / label))
                     if n < spec["splits"]["train_divisor"] and args.skip_unsupported:
                         skipped[key] = n
                         continue

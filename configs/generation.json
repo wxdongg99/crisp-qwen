@@ -1,0 +1,11 @@
+{
+  "method": "qwen_lora",
+  "steps": 2000,
+  "samples": 500,
+  "render_steps": 40,
+  "batch": 4,
+  "scale": 3,
+  "augmentation": "crisp-v2",
+  "projection": "area",
+  "mask_policy": "strict"
+}

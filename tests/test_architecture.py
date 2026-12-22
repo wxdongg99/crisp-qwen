@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -89,6 +90,40 @@ for component in LAYOUTS.values():
             env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
         )
 
+    def test_new_options_and_missing_generator_scripts_fail_closed(self):
+        from argparse import Namespace
+        from unittest.mock import patch
+        from crisp_qwen.workflow.settings import identity
+        from crisp_qwen.workflow.stages import Experiment
+        from crisp_qwen.workflow.plan import Plan
+
+        with self.assertRaisesRegex(ValueError, "rank"):
+            identity(Namespace(rank=32))
+        parts = LAYOUTS["anomalydiffusion"]
+        plan = Plan(
+            dict(
+                spec={"layout": "anomalydiffusion"},
+                labels=["a"],
+                method="copy",
+                steps=1,
+                category="widget",
+                samples=1,
+                seeds=[7],
+                batch=1,
+                scale=3,
+                render_steps=2,
+                augmentation="legacy",
+                projection="area",
+            )
+        )
+        with patch.object(
+            parts.generator,
+            "scripts",
+            tuple(s for s in parts.generator.scripts if s != "verify_lfp_training"),
+        ):
+            with self.assertRaisesRegex(ValueError, "verify_lfp_training"):
+                Experiment(Namespace(root=ROOT, state=ROOT), plan)
+
     def test_registry_and_source_boundaries(self):
         for name, item in LAYOUTS.items():
             for module, methods in (
@@ -99,7 +134,7 @@ for component in LAYOUTS.values():
             ):
                 for method in methods:
                     self.assertTrue(callable(getattr(module, method)))
-            paths = sources(ROOT, name, "area", None)
+            paths = sources(ROOT, item, "area", None)
             self.assertTrue(all(f"scripts/{f}.py" in paths for f in item.scripts))
             self.assertFalse(any(s.startswith("research/") or s.startswith("analysis/") for s in paths))
             if name == "anomalydiffusion":
@@ -158,6 +193,9 @@ for component in LAYOUTS.values():
                 )
                 data = result.stdout.replace(str(ROOT), "<repo>")
                 self.assertEqual(len(data.splitlines()), item["jobs"])
+                layout = "anomalydiffusion" if "--dataset" in item["args"] else "zju"
+                used = set(re.findall(r"/scripts/(\w+)\.py", data))
+                self.assertLessEqual(used, set(LAYOUTS[layout].scripts))
                 self.assertEqual(hashlib.sha256(data.encode()).hexdigest(), item["sha256"], data)
 
     def test_legacy_plans_keep_their_original_selection_semantics(self):

@@ -1,5 +1,6 @@
 """Stage barriers delegate job definitions to the selected components."""
 
+from crisp_qwen.core.io import require
 from crisp_qwen.workflow.registry import resolve
 
 
@@ -23,6 +24,15 @@ class Experiment:
             "eval": lambda: self.evaluator.evaluate(self),
             "report": lambda: self.evaluator.report(self),
         }
+
+        declared = {name + ".py" for name in parts.scripts}
+        for groups in self.stages.values():
+            for group in groups():
+                for job in group:
+                    require(
+                        job.runtime == "native" or job.script in declared,
+                        f"Undeclared task script: {job.script}",
+                    )
 
     def process(self, stage):
         for group in self.stages[stage]():

@@ -2,6 +2,9 @@
 
 from crisp_qwen.core.job import Job
 
+dataset_module = "adapters.product"
+SCRIPTS = ("crisp_evaluation",)
+
 
 def methods(p):
     return [p.method, "crisp"] if getattr(p, "conditions_from", None) else [p.method]

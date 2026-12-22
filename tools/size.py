@@ -7,6 +7,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src"))
+from crisp_qwen.workflow.registry import LAYOUTS  # noqa: E402
 from crisp_qwen.workflow.snapshot import sources  # noqa: E402
 
 
@@ -28,7 +29,7 @@ def totals():
         if f.endswith(".py") and not f.startswith("third_party/") and (root / f).is_file()
     }
     library = {p for p in own if "src" == p.relative_to(root).parts[0] and p.parent.name != "cli"}
-    product = set(sources(root, "anomalydiffusion", "area", None).values())
+    product = set(sources(root, LAYOUTS["anomalydiffusion"], "area", None).values())
     product.add(root / "src/crisp_qwen/data/masks/builder.py")
     return dict(
         library=lines(library),

@@ -4,6 +4,17 @@ from crisp_qwen.core.io import require, read, atomic_json
 from crisp_qwen.data.adapters.fabric import cohort
 from crisp_qwen.core.job import Job, flags
 
+dataset_module = "adapters.fabric"
+SCRIPTS = (
+    "check_zju_cohort",
+    "zju_classification",
+    "train_zju_classifier",
+    "zju_full_detector",
+    "verify_zju_classifier",
+    "verify_zju_full",
+    "summarize_zju_mixed",
+)
+
 
 def configure(config, args, *, current):
     pass

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-from crisp_qwen.data.spec import component
+from crisp_qwen.data.spec import FOLDERS, component
 from crisp_qwen.data.masks.policy import RULE, minimum as check_minimum, select, threshold
 from crisp_qwen.core.io import atomic_json, read, require, staged_dir
 from crisp_qwen.core.hashing import digest, hash_bytes
@@ -16,6 +16,11 @@ from crisp_qwen.core.geometry import IMAGE_SIZE
 
 EXTENSIONS = {".jpg", ".jpeg", ".bmp", ".png", ".webp"}
 RESAMPLE = getattr(Image, "Resampling", Image)
+
+
+def folders(spec):
+    """Profiles only list the names that differ from the MVTec layout."""
+    return {**FOLDERS, **spec.get("folders", {})}
 
 
 def images(directory, recursive=False):
@@ -29,10 +34,10 @@ def images(directory, recursive=False):
     return result
 
 
-def matched(root, label, suffix):
+def matched(root, label, suffix, at=FOLDERS):
     """Never pair independently sorted image and mask lists."""
-    xs = images(root / "test" / label)
-    masks = images(root / "ground_truth" / label)
+    xs = images(root / at["defects"] / label)
+    masks = images(root / at["truth"] / label)
     by_stem = {p.stem: p for p in masks}
     expected = [p.stem + suffix for p in xs]
     require(
@@ -43,9 +48,12 @@ def matched(root, label, suffix):
 
 
 def labels_for(spec, root, category, selected):
-    test = root / component(category) / "test"
+    at = folders(spec)
+    src = root / component(category)
     available = sorted(
-        p.name for p in test.iterdir() if p.is_dir() and p.name != "good" and not p.name.startswith(".")
+        p.name
+        for p in (src / at["defects"]).iterdir()
+        if p.is_dir() and p != src / at["test_normal"] and not p.name.startswith(".")
     )
     chosen = available if spec["labels"] == "discover" else spec["labels"]
     labels = selected or chosen
@@ -60,6 +68,7 @@ def labels_for(spec, root, category, selected):
 
 def resize(im, policy, *, mask=False):
     kernel = RESAMPLE.NEAREST if mask else RESAMPLE.LANCZOS
+    require(policy in ("pad", "stretch"), "Unknown resize policy")
     if policy == "pad":
         return ImageOps.pad(im, IMAGE_SIZE, method=kernel, color=0)
     return im.resize(IMAGE_SIZE, kernel)
@@ -195,8 +204,18 @@ def replay_slots(unit, normal, masks, policy, count, mode, minimum, archive, ref
 MASK_SOURCES = {"archive": replay_slots, "bank": bank_slots}
 
 
-def make_bank(unit, normal, masks, policy, count, data, mode, minimum, archive, reference):
-    provider = MASK_SOURCES["archive" if archive else "bank"]
+def mask_provider(spec, archive):
+    source = spec.get("mask_source", "archive" if archive else "bank")
+    require(source in MASK_SOURCES, f"Unknown mask source: {source}")
+    require(
+        (source == "archive") == bool(archive),
+        "Archive source and --conditions-from must be used together",
+    )
+    return MASK_SOURCES[source]
+
+
+def make_bank(unit, normal, masks, policy, count, data, mode, minimum, archive, reference, provider=None):
+    provider = provider or mask_provider({}, archive)
     stream, inventory = provider(unit, normal, masks, policy, count, mode, minimum, archive, reference)
     rows = []
     for i, (src, path, base, region, extra) in enumerate(stream):
@@ -227,6 +246,7 @@ def make_bank(unit, normal, masks, policy, count, data, mode, minimum, archive, 
                 **extra,
             )
         )
+    require(len(rows) == count, "Incomplete mask source")
     atomic_json(data / "unit.json", unit)
     atomic_json(data / "manifest.json", rows)
     if archive:
@@ -268,11 +288,12 @@ def prepare(
     src = root / component(category)
     bank = mask_folder(masks, spec, category)
     inventory = {}
-    good = src / "train/good"
+    at = folders(spec)
+    good = src / at["normal"]
     if (good / "all").is_dir():
         good = good / "all"
     normal = images(good, recursive=True)
-    test_normal = images(src / "test/good")
+    test_normal = images(src / at["test_normal"])
     policy = spec["resize"]
     use = {fingerprint(rgb(p, policy)) for p in normal}
     unseen = {fingerprint(rgb(p, policy)) for p in test_normal}
@@ -285,14 +306,15 @@ def prepare(
             for i, path in enumerate(paths):
                 (d / f"{i:06d}{path.suffix}").symlink_to(path.absolute())
         for label in labels:
-            pairs = matched(src, label, spec["mask_suffix"])
+            pairs = matched(src, label, spec["mask_suffix"], at)
             unit = dict(
                 dataset=spec["name"],
                 category=category,
                 label=label,
                 resize=policy,
                 caption=spec["prompt"].format(
-                    category=category.replace("_", " "), label=label.replace("_", " ")
+                    category=category.replace("_", " "),
+                    label=spec.get("label_names", {}).get(label, label.replace("_", " ")),
                 ),
                 seed=int.from_bytes(
                     (hashlib.sha256(f"{spec['name']}/{category}/{label}".encode()).digest())[:4], "big"
@@ -318,6 +340,7 @@ def prepare(
                 threshold(min_mask_area, areas),
                 conditions_from,
                 stage / "reference" / category / label,
+                mask_provider(spec, conditions_from),
             )
             inventory[label]["real_area"] = area_stats(areas)
             print(
@@ -352,7 +375,25 @@ def prepare(
         )
 
 
-def export(units, dest, setting):
+def verify_lora(job):
+    """Qwen-specific weight provenance. Condition checks remain mandatory in export."""
+    data = job / "data"
+    train = job / "train"
+    receipt = read(train / "audit-runs.json")
+    snapshot = train / "adapter" / f"step-{receipt['steps_per_arm']['adapter']:05d}"
+    source = job / "render"
+    launch = read(source / "launch.json")
+    require(
+        read(train / "adapter/config.json")["unit"] == read(data / "unit.json")
+        and launch["unit_sha"] == digest(data / "unit.json") == digest(job / "pilot/data/unit.json")
+        and launch["weight_sha"]
+        == read(snapshot / "validation.json")["adapter_sha"]
+        == digest(snapshot / "pytorch_lora_weights.safetensors"),
+        "Wrong adapter unit",
+    )
+
+
+def export(units, dest, setting, *, verify=verify_lora):
     """Re-use the verified Qwen render ledger. Only image/mask/ori go to the evaluator."""
     from crisp_qwen.data.export import publish_image, render_records
 
@@ -371,21 +412,8 @@ def export(units, dest, setting):
                 ),
                 "Incomplete or reordered condition bank",
             )
-            train = job / "train"
-            receipt = read(train / "audit-runs.json")
-            snapshot = train / "adapter" / f"step-{receipt['steps_per_arm']['adapter']:05d}"
             source = job / "render"
-            launch = read(source / "launch.json")
-            require(
-                read(train / "adapter/config.json")["unit"] == read(data / "unit.json")
-                and launch["unit_sha"]
-                == digest(data / "unit.json")
-                == digest(job / "pilot/data/unit.json")
-                and launch["weight_sha"]
-                == read(snapshot / "validation.json")["adapter_sha"]
-                == digest(snapshot / "pytorch_lora_weights.safetensors"),
-                "Wrong adapter unit",
-            )
+            verify(job)
             out = stage / category / label
             for row, path, base in render_records([source], rows, data, setting):
                 folder = base.parent

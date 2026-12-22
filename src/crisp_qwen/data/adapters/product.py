@@ -5,11 +5,14 @@ from crisp_qwen.core.io import require
 from crisp_qwen.data.masks.policy import minimum, MODES
 from crisp_qwen.core.job import Job
 from crisp_qwen.data.spec import component
-from crisp_qwen.data.adapters.anomalydiffusion import labels_for, images
+from crisp_qwen.data.adapters.anomalydiffusion import folders, labels_for, images, mask_provider
+
+SCRIPTS = ("anomaly_data",)
 
 
 def configure(config, args, *, initial, current):
     spec = config["spec"]
+    mask_provider(spec, config.get("conditions_from"))
     config.setdefault("category", spec.get("category"))
     require(
         config.get("category") and config["category"] != "all",
@@ -44,7 +47,7 @@ def configure(config, args, *, initial, current):
                 "Archive replay requires strict, unpadded slots",
             )
         if config.get("skip_unsupported") and initial:
-            path = Path(config["root"]) / config["category"] / "test"
+            path = Path(config["root"]) / config["category"] / folders(spec)["defects"]
             sizes = {k: len(images(path / k)) for k in config["labels"]}
             config["skipped"] = {k: n for k, n in sizes.items() if n < spec["splits"]["train_divisor"]}
             config["labels"] = [k for k in config["labels"] if k not in config["skipped"]]
@@ -64,7 +67,10 @@ def jobs(self):
     yield [Job("source", "anomaly_data.py", ("prepare", self.root), tuple(targets), cpu=True)]
 
 
-def discover(base):
+def discover(base, spec):
+    at = folders(spec)
     return sorted(
-        p.name for p in Path(base).iterdir() if (p / "test").is_dir() and (p / "ground_truth").is_dir()
+        p.name
+        for p in Path(base).iterdir()
+        if (p / at["defects"]).is_dir() and (p / at["truth"]).is_dir()
     )

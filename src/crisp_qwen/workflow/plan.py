@@ -11,6 +11,7 @@ from crisp_qwen.core.job import path_option
 from crisp_qwen.core.naming import valid_name
 from crisp_qwen.data.spec import profile
 from crisp_qwen.workflow.registry import resolve
+from crisp_qwen.workflow.settings import identity
 from crisp_qwen.workflow.provenance import revisions
 from crisp_qwen.workflow.migrations import migrate, authenticate
 
@@ -38,20 +39,7 @@ class Plan:
 def options(args, saved, *, retry=False):
     """Resolve defaults once. A restarted run must preserve its dataset and generation plan."""
     saved = migrate(saved)
-    base = read(CONFIGS / "zju_cfg345.json")
-    defaults = dict(
-        dataset="zju",
-        method="qwen_lora",
-        steps=base["generator_step"],
-        samples=base["ids_per_pattern"],
-        render_steps=base["render_steps"],
-        batch=base["render_batch"],
-        scale=base["scales"][0],
-        augmentation="crisp-v2",
-        projection="area",
-        mask_policy="strict",
-        shards=len(args.gpus),
-    )
+    defaults = dict(read(CONFIGS / "generation.json"), dataset="zju", shards=len(args.gpus))
     config = dict(defaults if saved is None else saved)
     if retry:
         if (
@@ -67,29 +55,7 @@ def options(args, saved, *, retry=False):
         if config.pop("skipped", None) and not args.labels:
             config.pop("labels", None)
     metadata = revisions()
-    for k, v in vars(args).items():
-        if (
-            k
-            not in (
-                "run",
-                "resume",
-                "stages",
-                "dry_run",
-                "gpus",
-                "categories",
-                "worker",
-                "wait_for_gpu",
-                "keep_going",
-                "retry_oom",
-                "allow_partial",
-                "refresh_code",
-                "collect",
-                "export_workers",
-                "plan",
-            )
-            and v is not None
-        ):
-            config[k] = v
+    config.update(identity(args))
     spec = profile(config["dataset"])
     require(valid_name(config["method"]) and config["method"] != "bank", "Use a non-reserved method name")
     require(

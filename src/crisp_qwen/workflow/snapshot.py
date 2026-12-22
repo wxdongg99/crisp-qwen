@@ -60,10 +60,7 @@ def closure(repo, scripts, modules=()):
     return seen
 
 
-def sources(root, layout, projection, crisp):
-    from crisp_qwen.workflow.registry import LAYOUTS
-
-    parts = LAYOUTS[layout]
+def sources(root, parts, projection, crisp):
     entries = closure(root, ["experiment", *parts.scripts], parts.modules())
     entries.update([Path("tools/experiment"), Path("scripts/_entry.py")])
     entries.update(
@@ -90,11 +87,13 @@ def sources(root, layout, projection, crisp):
     return result
 
 
-def build(root, layout, projection, profile_path=None):
+def build(root, spec, projection, profile_path=None):
+    from crisp_qwen.workflow.registry import resolve
     from crisp_qwen.workflow.provenance import revisions
 
+    layout = spec["layout"]
     crisp = Path(os.environ["CRISP_REPO"]) if os.environ.get("CRISP_REPO") else None
-    paths = sources(ROOT, layout, projection, crisp)
+    paths = sources(ROOT, resolve(spec), projection, crisp)
     if profile_path:
         paths["profile.json"] = Path(profile_path)
     hashes = {k: digest(v) for k, v in sorted(paths.items())}
@@ -120,6 +119,14 @@ def pin(root, dest):
     link = root / (".code-" + uuid4().hex)
     link.symlink_to(dest.relative_to(root), target_is_directory=True)
     link.replace(root / "code")
+
+
+def share(batch, run):
+    """Each category links to the batch snapshot, so it can also be resumed or refreshed alone."""
+    if not (run / "code").exists():
+        run.mkdir(parents=True, exist_ok=True)
+        tree = Path("..") / VERSIONS / (batch / "code").resolve().name
+        (run / "code").symlink_to(tree, target_is_directory=True)
 
 
 def export(root):
@@ -225,7 +232,7 @@ def bootstrap(args):
             projection = args.projection or (previous or {}).get("projection", "area")
             dest = build(
                 root,
-                profile(dataset)["layout"],
+                profile(dataset),
                 projection,
                 dataset if dataset.endswith(".json") else None,
             )

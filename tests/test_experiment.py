@@ -116,6 +116,54 @@ class ExperimentCLI(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(read(worker / "part/experiment.json")["spec"], spec)
 
+    def test_aliased_folders_and_prompt_are_used_by_discovery_and_preparation(self):
+        self.make()
+        base = self.source / "part"
+        for src, dest in [
+            ("test/good", "test/ok"),
+            ("train/good", "train/ok"),
+            ("test", "inspect"),
+            ("ground_truth", "truth"),
+        ]:
+            (base / src).rename(base / dest)
+        spec = dict(
+            read(ROOT / "configs/datasets/visa.json"),
+            name="custom",
+            folders=dict(normal="train/ok", test_normal="inspect/ok", defects="inspect", truth="truth"),
+            label_names={"cut": "surface scratch"},
+            generator="independent",
+            evaluator="native",
+            executor="local",
+            mask_source="bank",
+        )
+        path = self.dir / "case.json"
+        path.write_text(json.dumps(spec))
+        self.call("--dataset", path, "--categories", "all", "--stages", "data")
+        unit = read(self.run_dir / "part/units/cut/data/unit.json")
+        self.assertIn("surface scratch", unit["caption"])
+        self.assertEqual(read(self.run_dir / "part/experiment.json")["labels"], ["cut"])
+
+    def test_incompatible_profile_fails_before_any_job(self):
+        from crisp_qwen.data.spec import profile
+        from crisp_qwen.workflow.registry import resolve
+
+        spec = read(ROOT / "configs/datasets/mvtec.json")
+        path = self.dir / "bad.json"
+        for change in (
+            dict(folders={"normal": "../other"}),
+            dict(folders={"defect": "defects"}),
+            dict(label_names={"a": ""}),
+            dict(prompt="{lable}"),
+            dict(mask_directories=["../../{category}"]),
+            dict(layout="new_layout", resize="paad"),
+            dict(generator="routed"),
+            dict(evaluator="zju"),
+            dict(executor="missing"),
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                path.write_text(json.dumps(dict(spec, **change)))
+                resolve(profile(str(path)))
+
     def test_mistyped_options_rejected(self):
         import json
 

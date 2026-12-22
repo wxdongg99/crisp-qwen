@@ -5,6 +5,7 @@ from crisp_qwen.core.hashing import checksum as checksum
 from crisp_qwen.core.io import ROOT, atomic_json, locked, read, require
 from crisp_qwen.core.reports import aggregate as aggregate, markdown as markdown, flat, runtime_id
 from crisp_qwen.data.spec import component, profile
+from crisp_qwen.workflow.settings import PORTABLE
 
 
 def categories(args):
@@ -21,7 +22,7 @@ def categories(args):
 
         base = args.root or os.environ.get(spec["root_env"])
         require(base, "Set the dataset root for category discovery")
-        names = dataset.discover(Path(base))
+        names = dataset.discover(Path(base), spec)
     require(
         names and "all" not in names and len(set(map(component, names))) == len(names),
         "Invalid category list",
@@ -156,26 +157,6 @@ def collect(root, files, *, allow_partial=False):
         + "\n\n原生选轮使用测评数据，结果属于选轮集成绩。逐品类与逐种子结果见对应的逐种子 CSV。\n",
     )
     atomic_json(prior, dict(protocol=protocol, runs=runs, metrics=metrics, missing=missing))
-
-
-PORTABLE = (
-    "method",
-    "steps",
-    "samples",
-    "render_steps",
-    "batch",
-    "scale",
-    "augmentation",
-    "projection",
-    "probability",
-    "mask_policy",
-    "min_mask_area",
-    "skip_unsupported",
-    "label_policy",
-    "seeds",
-    "eval_epochs",
-    "labels",
-)
 
 
 def export_dispatch(args, names, plans):

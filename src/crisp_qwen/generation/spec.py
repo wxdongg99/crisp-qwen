@@ -3,7 +3,13 @@
 from crisp_qwen.core.job import Job, flags
 
 
+EDITOR = ("zju_lfp", "cache_zju_lfp", "train_zju_lfp", "verify_lfp_training", "zju_cfg")
+
+
 class Independent:
+    dataset_module = "adapters.product"
+    scripts = (*EDITOR, "anomaly_data")
+
     def __init__(self, ctx):
         self.root, self.p, self.jobs, self.dest = ctx.root, ctx.p, ctx.jobs, ctx.dest
 
@@ -74,6 +80,9 @@ class Independent:
 
 
 class Routed(Independent):
+    dataset_module = "adapters.fabric"
+    scripts = (*EDITOR, "zju_sets")
+
     def targets(self):
         for label in self.p.labels:
             yield label, self.root / "train", label, flags(pattern=label)
