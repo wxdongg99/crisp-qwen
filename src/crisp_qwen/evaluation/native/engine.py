@@ -185,31 +185,18 @@ def train(t, c, name, seed, *, root, src, repo, epochs, samples, legacy=False):
     history = []
     best = Winner()
     checkpoints = Checkpoints(root / "last.pt", 10 if t == "cls" else 50)
-    if (root / "last.pt").is_file():
-        saved = torch.load(root / "last.pt", map_location="cpu", weights_only=False)
-        if "best_net" not in saved:
-            # Old cursors cannot certify an external best after an interruption.
-            # Recompute from the sealed initialization, preserving the old cursor.
-            require(dict(saved["run"], engine=control["engine"]) == control, "Resume changed")
-            backup = root / "last.legacy.pt"
-            require(not backup.exists(), "Previous migration already exists")
-            checkpoints.path.rename(backup)
-            print(
-                "Legacy checkpoint lacks winning weights. Restarting this seed from epoch 1.", flush=True
-            )
-            del saved
-        else:
-            require(saved["run"] == control, "Resume changed")
-            m.load_state_dict(saved["net"])
-            opt.load_state_dict(saved["opt"])
-            sch.load_state_dict(saved["sch"])
-            history = saved["history"]
-            best.restore(saved)
-            start = len(history)
-            torch.set_rng_state(saved["cpu_rng"])
-            torch.cuda.set_rng_state(saved["gpu_rng"])
-            del saved
-            print("restore", start)
+    saved = checkpoints.load_selected(control)
+    if saved is not None:
+        m.load_state_dict(saved["net"])
+        opt.load_state_dict(saved["opt"])
+        sch.load_state_dict(saved["sch"])
+        history = saved["history"]
+        best.restore(saved)
+        start = len(history)
+        torch.set_rng_state(saved["cpu_rng"])
+        torch.cuda.set_rng_state(saved["gpu_rng"])
+        del saved
+        print("restore", start)
     for ep in range(start, epochs):
         begin = time.monotonic()
         m.train()

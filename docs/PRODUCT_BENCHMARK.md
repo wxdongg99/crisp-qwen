@@ -16,14 +16,18 @@ tools/experiment --run "$RUN" --stages eval,report --gpus 0,1
 - 每种缺陷按文件编号排序，前 1/3 向下取整用于生成器训练。原生下游测评使用剩余缺陷图，包含生成器诊断样本。定位还使用全部正常测试图。测试用正常图不会进入负样本训练池。
 - 生成掩膜默认从 `<库>/<品类>/<缺陷>` 读取。VisA 也识别 `<库>/visa_<品类>/<缺陷>`。两种目录同时存在时优先使用前者。自定义配置可指定 `"mask_directories": ["{category}", "visa_{category}"]`。
 - 先二值化再按最近邻缩放。在 256 × 256 画布上，`--min-mask-area N` 设置最小白色像素数，含等号。默认 1，仍拒绝全黑和全白。自定义数据集可写入 `min_mask_area`。T2I 候选生成时也可给 [渲染入口](../scripts/t2i_mask_render.py) 传该参数，仍会记录失败尝试且不补抽。
-- 默认 `--mask-policy strict` 遇到无效项即报错。选择 `valid` 时跳过无效文件，选择 `cycle` 时允许按顺序循环使用不足的有效文件。仅针对少数缺陷时可写 `--label-policy broken=cycle glue=cycle thread=valid`。跳过、不同文件、不同二值图、复用次数和生成/真实缺陷面积分布见 `units/cohort.json`。面积只作诊断。
+- 默认 `--mask-policy strict` 遇到无效项即报错。选择 `valid` 时跳过无效文件，选择 `cycle` 时允许按顺序循环使用不足的有效文件。仅针对少数缺陷时可写 `--label-policy broken=cycle glue=cycle thread=valid`。跳过、不同文件、不同二值图、复用次数、实际阈值和生成掩膜与训练掩膜面积分布见 `units/cohort.json`。固定阈值时面积只作诊断。
 - `--skip-unsupported` 排除不足 3 张、无法获得训练图的缺陷并记录名称及数量。默认严格报错。转换后的 VisA single 中受影响的是 macaroni2 的 breakage_down_the_middle 和 pcb4 的 burnt、scratch、wrong_place。单缺陷品类只做定位。
 - 数据准备失败且只留下计划和工作流日志时，可在同目录加 `--resume` 改设置重试。例如旧 Grid 库可用 `--resume --label-policy broken=cycle glue=cycle thread=valid`。已有成功回执或数据目录时会保护原计划。未知文件也会阻止重新规划。
 - 正常中止优先使用 Ctrl-C。调度器收到 SIGINT、SIGTERM、SIGHUP 时清理当前子进程组，必要时强制回收。SIGKILL 无法捕获。重启用 `--resume`。实验计划包含 Qwen 和配置的 CRISP 仓库的 Git 提交、工作区状态与关键源码哈希。没有 Git 元数据的快照保留源码摘要，提交号为空。
 
+### 自适应面积下限
+
+`tools/experiment` 和 `scripts/build_mask_bank.py` 接受 `--min-mask-area auto`。规则 `train-median-tenth-v1` 对每个缺陷单独计算，取 256 像素画布上训练掩膜面积中位数的十分之一，向上取整，最低为 1。验证图和留出图不会进入计算。默认仍是 1 像素。使用 auto 时应先查看库存，`cycle` 可能增加大量重复。[VisA 库存检查](../results/20261222-architecture/README.md)
+
 ## 用已有生成掩膜建库
 
-[建库程序](../scripts/build_mask_bank.py)只读取生成掩膜，真实图目录只用来发现缺陷类型与检查数量。它不会运行训练。使用新目录写出结果，数量不足时整库不发布。保留每张掩膜的来源、文件哈希、二值像素哈希和面积。补充 ZIP 只按文件读取，不解压其路径。补入的掩膜要与本类已选像素不同。原库已有的重复仍如实计入清单。
+[建库程序](../scripts/build_mask_bank.py)从生成掩膜库取样。默认只从真实数据目录读取类别与数量，选择 auto 时额外读取训练段标注。建库命令保留原有默认 valid，实验入口沿用 strict，比较时请显式使用相同策略。它不会运行训练。使用新目录写出结果，数量不足时整库不发布。保留每张掩膜的来源、文件哈希、二值像素哈希和面积。补充 ZIP 只按文件读取，不解压其路径。补入的掩膜要与本类已选像素不同。原库已有的重复仍如实计入清单。
 
 ```bash
 "$QWEN_PYTHON" scripts/build_mask_bank.py --dataset visa --root "$VISA_ROOT" \
@@ -63,7 +67,7 @@ tools/experiment --run "$OUTPUT_ROOT/paired-grid" --dataset mvtec --category gri
 tools/experiment --run "$OUTPUT_ROOT/visa-all" --dataset visa --categories all \
   --skip-unsupported --gpus 0,1
 
-# 调度端生成分片任务。将 dispatch.json 复制到各工作机
+# 调度端生成分片任务。将 dispatch.json 和 dispatch-code.zip 一起复制到各工作机
 tools/experiment --run "$OUTPUT_ROOT/dispatch" --dataset mvtec \
   --categories grid leather capsule screw --export-workers 2
 
@@ -75,6 +79,13 @@ tools/experiment --run "$OUTPUT_ROOT/node1" --plan "$PLAN" --worker 1/2 --gpus 0
 tools/experiment --run "$OUTPUT_ROOT/comparison" --collect "$NODE0_RESULT" "$NODE1_RESULT"
 ```
 
-分片按品类轮转，不要求共享存储。调度端、工作机必须使用同一份代码和数据集描述。任务清单保留种子、预算和标签，主机路径、卡号和运行阶段由各机设置。配对计划的工作机也需传 `--conditions-from` 指定本地存档。可共享磁盘时也可各自指定相同的 `--categories` 和不同的 `--worker`，不需要先导出。无调度后台服务，入口不会主动登录或上传数据。只执行部分阶段时，完成 report 才会生成结果包。
+分片按品类轮转，不要求共享存储。工作机从可信的 `dispatch-code.zip` 导入代码，并核对分片计划声明的快照 ID。无需检出相同提交。两个文件必须放在一起，工作机仍须配好对应版本的依赖与数据。任务清单保留种子、预算和标签，主机路径、卡号和运行阶段由各机设置。配对计划的工作机也需传 `--conditions-from` 指定本地存档。可共享磁盘时也可各自指定相同的 `--categories` 和不同的 `--worker`，不需要先导出。无调度后台服务，入口不会主动登录或上传数据。只执行部分阶段时，完成 report 才会生成结果包。
 
 汇总核对每个分片的清单校验和、分配范围、协议、种子和覆盖率，拒绝重复、缺失和混用。结果保存为 `SUMMARY.md`、`summary.json` 和 `summary-seeds.csv`。先按种子计算各品类的等权均值，再报告跨种子均值和样本标准差。单缺陷品类只从分类分母中剔除。结果包用于检测意外改动，不能替代生产端保存的完整权重和预测。
+
+
+### 失败和部分汇总
+
+`--keep-going` 在某品类失败后继续其他品类。命令最终仍返回失败。单机失败清单位于 `batch-failures.json`，分片各自写 `batch-failures-编号.json`。修复后按原分片加 `--resume`。
+
+`--collect` 拒绝遗漏。显式增加 `--allow-partial` 才可汇总已有完整品类，结果为 `partial-SUMMARY.md`、`partial-summary.json` 和 `partial-summary-seeds.csv`，缺失品类列入清单。重复分片、校验失败、混合协议或品类内缺种子仍会报错。建议不同进度的部分结果使用不同的新目录。

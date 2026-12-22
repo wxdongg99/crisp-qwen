@@ -81,7 +81,8 @@ def files(paths):
 
 
 class Runner:
-    def __init__(self, root, gpus, stages, dry, resume=False, *, wait=0):
+    def __init__(self, root, gpus, stages, dry, resume=False, *, wait=0, retry_oom=False):
+        self.retry_oom = retry_oom
         self.wait = wait * 60
         self.admission = Admission(root / "workflow")
         self.resume = resume
@@ -134,6 +135,7 @@ class Runner:
         running = {}
         leases = {}
         waiting = None
+        retried = set()
         try:
             while pending or running:
                 for gpu in self.gpus:
@@ -150,7 +152,10 @@ class Runner:
                     pending.pop(0)
                     cmd, cwd, env = job.command(gpu)
                     if job.resume and job.resume.exists():
-                        require(self.resume or self.dry, f"Found partial {job.key}. Add --resume.")
+                        require(
+                            self.resume or self.dry or job.key in retried,
+                            f"Found partial {job.key}. Add --resume.",
+                        )
                         cmd.append("--resume")
                     print(
                         f"[{stage}] {job.key} CUDA_VISIBLE_DEVICES={env['CUDA_VISIBLE_DEVICES']} {shlex.join(cmd)}",
@@ -163,6 +168,9 @@ class Runner:
                     log = self.state / (job.key + ".log")
                     if log.exists():
                         log.rename(log.with_suffix(f".{time.time_ns()}.log"))
+                    if gpu in leases:
+                        env["CRISP_PEAK_FILE"] = str(log.with_suffix(".peak"))
+                        log.with_suffix(".peak").unlink(missing_ok=True)
                     with log.open("x") as handle:
                         proc = subprocess.Popen(
                             cmd,
@@ -196,13 +204,33 @@ class Runner:
                             if "out of memory" in error.lower() or "OutOfMemoryError" in error
                             else ""
                         )
+                        if (
+                            reason
+                            and self.retry_oom
+                            and job.resume
+                            and job.key not in retried
+                            and gpu in leases
+                        ):
+                            stop_groups([proc])
+                            del running[gpu]
+                            self.admission.release(leases.pop(gpu)[0])
+                            pending.append(job)
+                            retried.add(job.key)
+                            print(f"{job.key}: OOM, rechecking GPU before one retry", flush=True)
+                            continue
                         raise RuntimeError(f"{reason}{job.key} exited {code}. See {log}\n{error[-1200:]}")
                     del running[gpu]
                     lease = leases.pop(gpu, None)
                     if lease:
-                        lease[0].unlink(missing_ok=True)
+                        self.admission.release(lease[0])
+                        peak = log.with_suffix(".peak")
+                        if peak.is_file():
+                            lease[1].update(
+                                peak_mib=float(peak.read_text()), retries=int(job.key in retried)
+                            )
+                            peak.unlink()
                     self.complete(job, cmd, lease[1] if lease else None, stage)
         finally:
             stop_groups([row[1] for row in running.values()])
             for path, _ in leases.values():
-                path.unlink(missing_ok=True)
+                self.admission.release(path)

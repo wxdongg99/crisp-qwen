@@ -1,4 +1,5 @@
 # 实验记录
+- [代码分层与真实运行核验](20261222-architecture/README.md)
 
 历史结果保留当时的指标和参考命令。旧入口见[复现版本](../historical/README.md)。
 

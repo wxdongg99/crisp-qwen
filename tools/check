@@ -10,7 +10,7 @@ case "$mode" in
   all|--core) ;;
   *) echo "Usage: tools/check [--core]" >&2; exit 2 ;;
 esac
-paths=(src research scripts tests analysis/vae analysis/mvtec_transfer analysis/*.py)
+paths=(tools/size.py src research scripts tests analysis/vae analysis/mvtec_transfer analysis/*.py)
 if command -v "${RUFF:-ruff}" >/dev/null; then
   "${RUFF:-ruff}" check "${paths[@]}"
   "${RUFF:-ruff}" format --check "${paths[@]}"
@@ -26,7 +26,7 @@ PYTHONPYCACHEPREFIX="$cache" "$python_bin" -m compileall -q "${paths[@]}"
 if [[ $mode == --core ]]; then
   "$python_bin" -m unittest tests.test_model_download tests.test_zju_normals tests.test_zju_rotation \
     tests.test_zju_pairs tests.test_zju_maskbank tests.test_zju_run tests.test_dataset_workflow tests.test_mvtec_transfer tests.test_t2i_masks tests.test_t2i_validation tests.test_t2i_policy tests.test_t2i_transfer \
-    tests.test_experiment tests.test_conditions tests.test_crisp_evaluation tests.test_t2i_spectra tests.test_t2i_dense tests.test_t2i_resume tests.test_t2i_warning tests.test_t2i_trends tests.test_t2i_matched tests.test_reliability
+    tests.test_experiment tests.test_conditions tests.test_crisp_evaluation tests.test_t2i_spectra tests.test_t2i_dense tests.test_t2i_resume tests.test_t2i_warning tests.test_t2i_trends tests.test_t2i_matched tests.test_reliability tests.test_architecture tests.test_product_pipeline
   exit
 fi
 "$python_bin" -c 'import sys; print("Qwen", sys.version); import diffusers, peft, torch'

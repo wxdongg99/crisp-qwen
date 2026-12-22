@@ -350,3 +350,51 @@ class ExperimentCLI(unittest.TestCase):
         self.assertEqual([r["bank"] for r in entries], ["main", "main", "zip"])
         self.assertEqual(entries[-1]["area"], "6")
         self.assertEqual(read(dest / "inventory.json")["skipped"], {"part/rare": 2})
+
+    def test_auto_area_uses_training_only_and_builder_agrees(self):
+        self.make()
+        for i in range(2, 6):
+            m = Image.new("L", (256, 256), 255)
+            m.putpixel((0, 0), 0)
+            m.save(self.source / f"part/ground_truth/cut/{i}.png")
+        self.call(
+            "--category", "part", "--stages", "data", "--min-mask-area", "auto", "--mask-policy", "valid"
+        )
+        item = read(self.run_dir / "units/cohort.json")["mask_inventory"]["cut"]
+        self.assertEqual(
+            (item["minimum"], item["real_area"]["count"], item["real_area"]["median"]), (2, 2, 16)
+        )
+        out = self.dir / "selected"
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts/build_mask_bank.py"),
+                "--dataset",
+                "visa",
+                "--root",
+                str(self.source),
+                "--masks",
+                str(self.masks),
+                "--out",
+                str(out),
+                "--samples",
+                "2",
+                "--min-mask-area",
+                "auto",
+            ],
+            env=self.env,
+            check=True,
+        )
+        rows = read(self.run_dir / "units/cut/data/manifest.json")
+        self.assertEqual(
+            [f.read_bytes() for f in sorted((out / "part/cut").glob("*"))],
+            [(self.masks / "part/cut" / r["mask"]).read_bytes() for r in rows],
+        )
+
+    def test_failed_category_does_not_hide_later_success(self):
+        self.make("aa")
+        self.make("bb")
+        Image.new("L", (256, 256)).save(self.masks / "aa/cut/0.png")
+        self.call("--categories", "aa", "bb", "--keep-going", "--stages", "data", ok=False)
+        self.assertEqual(list(read(self.run_dir / "batch-failures.json")), ["aa"])
+        self.assertTrue((self.run_dir / "bb/units/cohort.json").exists())

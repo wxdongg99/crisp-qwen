@@ -49,7 +49,13 @@ def run(args, expected=None):
     if expected is not None:
         require(plan.labels == expected, "Worker labels differ from the dispatch")
     runner = resolve(plan.spec).executor(
-        args.run, args.gpus, args.stages, args.dry_run, args.resume, wait=args.wait_for_gpu
+        args.run,
+        args.gpus,
+        args.stages,
+        args.dry_run,
+        args.resume,
+        wait=args.wait_for_gpu,
+        retry_oom=args.retry_oom,
     )
     workflow = Experiment(runner, plan)
     if not args.dry_run:
@@ -96,6 +102,9 @@ def main():
     )
     p.add_argument("--gpus", default="0")
     p.add_argument("--wait-for-gpu", type=float, default=0, metavar="MINUTES")
+    p.add_argument(
+        "--retry-oom", action="store_true", help="Recheck memory and retry a resumable GPU job once"
+    )
     p.add_argument("--keep-going", action="store_true")
     p.add_argument("--allow-partial", action="store_true")
     p.add_argument(
@@ -180,6 +189,11 @@ def main():
             export_dispatch(a, names, plans)
             return
         failures = {}
+        failure_file = a.run / (
+            "batch-failures-" + a.worker.split("/")[0] + ".json"
+            if a.worker != "0/1"
+            else "batch-failures.json"
+        )
         for name in partition(a.run, names, a.worker, a.dry_run):
             item = argparse.Namespace(**vars(a))
             item.run = a.run / name
@@ -192,15 +206,9 @@ def main():
                 if not a.keep_going or a.dry_run:
                     raise
                 failures[name] = str(exc)
-                atomic_json(
-                    a.run
-                    / (
-                        "batch-failures-" + a.worker.split("/")[0] + ".json"
-                        if a.worker != "0/1"
-                        else "batch-failures.json"
-                    ),
-                    failures,
-                )
+                atomic_json(failure_file, failures)
+        if not failures and failure_file.exists() and not a.dry_run:
+            atomic_json(failure_file, {})
         if "report" in a.stages and not a.dry_run:
             index, count = map(int, a.worker.split("/"))
             path = package(a.run, index, failures=failures)

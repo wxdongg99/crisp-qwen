@@ -1,6 +1,7 @@
 """CUDA-free admission and launch reservations, including simultaneous controllers."""
 
 import os
+import fcntl
 import subprocess
 import tempfile
 from pathlib import Path
@@ -11,6 +12,8 @@ BASE = {"train": 20480, "render": 20480, "cache": 20480, "loc": 8192, "cls": 409
 
 
 def kind(stage, key):
+    if stage != "eval":
+        return stage
     for task in ("cls", "loc"):
         if task in key.split("-"):
             return task
@@ -38,6 +41,7 @@ class Admission:
     def __init__(self, state):
         self.dir = Path(tempfile.gettempdir()) / f"crisp-qwen-{os.getuid()}"
         self.peaks = {}
+        self.handles = {}
         for path in state.glob("*.json"):
             if path.name not in ("classifier.json", "detector.json"):
                 allocation = read(path).get("gpu", {})
@@ -61,22 +65,35 @@ class Admission:
             # Include outstanding reservations even before a child has initialized CUDA.
             reserved = 0
             for p in self.dir.glob(f"{gpu}.*.mib"):
-                if not Path("/proc", p.name.split(".")[1]).exists():
-                    p.unlink(missing_ok=True)
-                else:
-                    reserved += int(p.read_text())
+                try:
+                    with p.open() as claim:
+                        try:
+                            fcntl.flock(claim, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        except BlockingIOError:
+                            reserved += int(claim.read())
+                        else:
+                            p.unlink(missing_ok=True)
+                except FileNotFoundError:
+                    continue
             self.status = (
                 f"GPU {gpu} needs {need} MiB for {task}. Free MiB {free}, reserved {reserved} MiB"
             )
             if free[gpu] - reserved < need:
                 return None
             path = self.dir / f"{gpu}.{os.getpid()}.mib"
-            with path.open("x") as f:
-                f.write(str(need))
+            f = path.open("x")
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.write(str(need))
+            f.flush()
+            self.handles[path] = f
             return path, dict(device=gpu, kind=task, requested_mib=need, free_mib=free[gpu])
 
+    def release(self, path):
+        path.unlink(missing_ok=True)
+        self.handles.pop(path).close()
+
     def complete(self, info, outputs):
-        peaks = []
+        peaks = [info.get("peak_mib", 0)]
         for path in outputs:
             if path.is_dir():
                 for name in ("result.json", "validation.json"):

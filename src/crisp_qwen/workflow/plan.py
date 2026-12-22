@@ -80,6 +80,7 @@ def options(args, saved, *, retry=False):
                 "worker",
                 "wait_for_gpu",
                 "keep_going",
+                "retry_oom",
                 "allow_partial",
                 "refresh_code",
                 "collect",

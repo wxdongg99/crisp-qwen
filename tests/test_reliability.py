@@ -30,7 +30,7 @@ class ReliableRuns(unittest.TestCase):
         with patch("crisp_qwen.workflow.gpu.available", return_value={"0": 24000}):
             first = q.reserve("0", "train")
             self.assertIsNone(q.reserve("0", "loc"))
-            first[0].unlink()
+            q.release(first[0])
             q.learn(dict(kind="render", peak_mib=23500))
             with patch(
                 "crisp_qwen.workflow.executors.local.subprocess.Popen"
@@ -119,3 +119,47 @@ class ReliableRuns(unittest.TestCase):
             self.assertEqual(
                 torch.load(self.root / "best.pt", weights_only=True)["weight"].item(), expected
             )
+
+    def test_oom_retries_only_one_resumable_job_and_keeps_logs(self):
+        import sys
+
+        job_dir = self.root / "attempt"
+        src = self.root / "worker.py"
+        src.write_text("""import sys
+from pathlib import Path
+output=Path(sys.argv[1])
+if not output.exists():
+    output.mkdir()
+    sys.exit('CUDA out of memory')
+if sys.argv[2:]!=['--resume']:sys.exit('missing cursor')
+(output/'finished').write_text('ok')
+""")
+        job = Job("fit-cls-0", str(src), (job_dir,), (job_dir,), resume=job_dir)
+        r = Runner(self.root, ["0"], ["eval"], False, retry_oom=True)
+        r.admission.dir = self.root / "gpu"
+        with patch.dict("os.environ", QWEN_PYTHON=sys.executable), patch(
+            "crisp_qwen.workflow.gpu.available", return_value={"0": 9000}
+        ) as query:
+            r.group("eval", [job])
+        self.assertEqual(query.call_count, 2)
+        self.assertEqual(len(list(r.state.glob("*.log"))), 2)
+        self.assertEqual(read(r.record(job))["command"][-1], "--resume")
+        self.assertFalse(r.admission.handles)
+
+    def test_legacy_cursor_rejects_foreign_run_and_quarantines_stale_winner(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("Torch environment only")
+        ck = Checkpoints(self.root / "last.pt", 10)
+        with patch("time.monotonic", return_value=ck.timestamp + 301):
+            self.assertTrue(ck.due(2, 30))
+        old = dict(run={"seed": 1, "engine": "old"}, history=[dict(selection=0.5)])
+        torch.save(old, ck.path)
+        (self.root / "best.pt").write_bytes(b"stale export from another epoch")
+        with self.assertRaises(ValueError):
+            ck.load_selected(dict(seed=7, engine="current"))
+        self.assertTrue(ck.path.exists())
+        self.assertIsNone(ck.load_selected(dict(seed=1, engine="current")))
+        self.assertFalse(ck.path.exists())
+        self.assertEqual(torch.load(self.root / "last.legacy.pt", weights_only=True), old)

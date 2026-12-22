@@ -1,0 +1,60 @@
+{
+  "zju": {
+    "args": [],
+    "jobs": 29,
+    "sha256": "f0a0813ad0506cf227ba97c6af0cc89f456dba8395d5d26ffa6e97b664fe7bb4"
+  },
+  "mvtec-grid": {
+    "args": [
+      "--dataset",
+      "mvtec",
+      "--category",
+      "grid",
+      "--root",
+      "/planned/data",
+      "--masks",
+      "/planned/masks",
+      "--labels",
+      "bent",
+      "glue"
+    ],
+    "jobs": 24,
+    "sha256": "cbaafb1021560a6baea2458d7bfed02660447a6076c97a9fa2dea2b78ceb3dac"
+  },
+  "visa-candle": {
+    "args": [
+      "--dataset",
+      "visa",
+      "--category",
+      "candle",
+      "--root",
+      "/planned/data",
+      "--masks",
+      "/planned/masks",
+      "--labels",
+      "chunk_of_wax_missing",
+      "damaged_corner_of_packaging"
+    ],
+    "jobs": 24,
+    "sha256": "564fe4b5ee3823d5beb6c48ea6df754808bd0a04a7cb3a0c59c9b2bf7c2bf15f"
+  },
+  "grid-paired": {
+    "args": [
+      "--dataset",
+      "mvtec",
+      "--category",
+      "grid",
+      "--root",
+      "/planned/data",
+      "--masks",
+      "/planned/masks",
+      "--labels",
+      "bent",
+      "glue",
+      "--conditions-from",
+      "/planned/archive"
+    ],
+    "jobs": 24,
+    "sha256": "cbaafb1021560a6baea2458d7bfed02660447a6076c97a9fa2dea2b78ceb3dac"
+  }
+}

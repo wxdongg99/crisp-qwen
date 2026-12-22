@@ -38,7 +38,9 @@ tools/experiment --run "$RUN" --gpus 0,1 --resume
 ```
 
 - `experiment.json` 保存实验设置。日志和已完成任务的文件哈希位于 `workflow/`。可在续跑时更换可用卡号。发生错误会停止本组剩余子进程，已核验的输出继续保留。改变设置、缺少前置结果或已登记文件改变时会报错。
-- 恢复范围由各训练器决定。ZJU 的优化器快照、渲染记录和下游独立任务可恢复。外部 CRISP 评测的未完成任务会从头运行。原生脚本没有逐批恢复能力。未知的残留目录会受到原脚本的防覆盖检查。请保留失败证据，查阅对应日志。
+- 新实验自动创建 `code` 快照。恢复时先核对快照和已完成任务的回执，运行时的代码变化需要显式使用 `--resume --refresh-code`。旧计划按创建时的规则处理。详见[快照、评测恢复与显存管理](REPO_LAYOUT.md)。
+- 显存不足时默认停止。用 `--wait-for-gpu 15` 最多等待 15 分钟。外部程序仍可能在准入后占用显存，`--retry-oom` 仅给支持恢复的任务增加一次经过准入检查的重试。
+- 新版 CRISP 原生评测按轮保存模型、优化器、学习率、随机状态和当前赢家。完整任务以 `result.json` 为准。没有种子信息的早期计划仍使用旧入口。
 - 总入口默认 `--projection area`，直接统计每个 16 × 16 像素块的前景比例。仅用于全图 LoRA 的诊断，省去 CRISP 投影模型。前景和背景损失仅在同种投影下比较。用原始 LFP 诊断时首次运行加 `--projection lfp`，配置配套的 `LFP_CONFIG` 和 `LFP_CHECKPOINT`。直接调用 `zju_lfp.py` 仍默认 LFP。需要 LFP 区域加权目标或空间注入时，按[底层训练指南](ZJU_IMG2IMG_FLOW.md)操作。
 - 独立汇总已核验的旧 ZJU 实验时可运行 `"$QWEN_PYTHON" scripts/summarize_zju_mixed.py --root "$RUN" --out "$RUN/review"`。默认发现 `eval/` 下所有非隐藏方法，任一不完整都会报错。也可指定 `--methods name1 name2`。总入口只汇总当前方法。
 
@@ -82,4 +84,4 @@ tools/experiment --run "$OUTPUT_ROOT/candle-smoke" --dataset visa --category can
 
 复制 [mvtec.json](../configs/datasets/mvtec.json) 或 [visa.json](../configs/datasets/visa.json)，通过 `--dataset /path/to/custom.json` 指定。可设置根目录环境变量、`labels` 名单、掩膜后缀、划分、提示词模板、背景来源和缩放。模板变量为 `{category}` 与 `{label}`。矩形源图可以 `stretch` 拉伸或 `pad` 等比缩放补边，图像用 Lanczos，掩膜用最近邻。Qwen 当前只支持 256 × 256 训练画布。该尺寸由模型和缓存布局约束，其他尺寸会提前报错。非三分之一划分可训练、导出，需配套其他评测器。
 
-[ZJU 配置](../configs/datasets/zju.json)保留固定编号和混合布种协议。不同存储格式应在[数据适配层](../scripts/anomaly_data.py)提供读写转换，模型与训练调度只依赖显式的[训练和验证编号](../src/crisp_qwen/data/spec.py)。
+[ZJU 配置](../configs/datasets/zju.json)保留固定编号和混合布种协议。不同存储格式应在[数据适配层](../src/crisp_qwen/data/adapters)提供读写转换，并在[组件注册表](../src/crisp_qwen/workflow/registry.py)登记，模型与训练调度只依赖显式的[训练和验证编号](../src/crisp_qwen/data/spec.py)。

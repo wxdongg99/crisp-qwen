@@ -1,6 +1,7 @@
 """Bootstrap a CLI without installing either conda environment."""
 
 from pathlib import Path
+import os
 import runpy
 import sys
 
@@ -33,3 +34,7 @@ def launch(module):
             except (OSError, ValueError) as exc:
                 raise SystemExit(f"experiment: {exc}") from exc
     runpy.run_module(module, run_name="__main__", alter_sys=True)
+    torch = sys.modules.get("torch")
+    peak = os.environ.get("CRISP_PEAK_FILE")
+    if peak and torch is not None and torch.cuda.is_initialized():
+        Path(peak).write_text(str(torch.cuda.max_memory_allocated() / 2**20))

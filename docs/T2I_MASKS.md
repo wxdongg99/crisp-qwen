@@ -4,7 +4,7 @@
 
 以下为首轮先导实验。这里的共享 LoRA 使用形状描述和重复原始标注。 在 Grid 和 Leather 的十种缺陷上，每类固定 16 个种子。该模型的 160 张输出都通过了非空和边界检查，160 份二值像素图互不相同。它仍有类别混淆与面积偏小的问题。原 CRISP 掩膜库和 Img2Img 默认训练流程保持不变。
 
-[逐方案统计](../results/tables/MVTEC_T2I_MASK_SCORES.csv) · [各缺陷诊断](../results/tables/MVTEC_T2I_MASK_CLASSES.csv) · [训练回执摘要](../results/tables/MVTEC_T2I_MASK_TRAINING.csv) · [提示词](../configs/mvtec_mask_prompts.json)
+[逐方案统计](../results/20261221-mvtec-t2i-independent/MVTEC_T2I_MASK_SCORES.csv) · [各缺陷诊断](../results/20261221-mvtec-t2i-independent/MVTEC_T2I_MASK_CLASSES.csv) · [训练回执摘要](../results/20261221-mvtec-t2i-independent/MVTEC_T2I_MASK_TRAINING.csv) · [提示词](../configs/mvtec_mask_prompts.json)
 
 ## 1. 数据流和复现
 

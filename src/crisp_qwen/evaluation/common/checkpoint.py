@@ -1,6 +1,7 @@
 """One atomic checkpoint per training cursor. Unsealed exports never supply a winner."""
 
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 
 from crisp_qwen.core.tensors import atomic_save
@@ -13,7 +14,7 @@ def cpu_state(net):
 
 @dataclass
 class Checkpoints:
-    path: object
+    path: Path
     every: int
     seconds: int = 300
     timestamp: float = field(default_factory=time.monotonic)
@@ -22,6 +23,23 @@ class Checkpoints:
         return (
             epoch == total or epoch % self.every == 0 or time.monotonic() - self.timestamp >= self.seconds
         )
+
+    def load_selected(self, control):
+        """An old loose best.pt can represent an epoch beyond the saved optimizer."""
+        import torch
+
+        if not self.path.exists():
+            return None
+        saved = torch.load(self.path, map_location="cpu", weights_only=False)
+        if "best_net" in saved:
+            require(saved["run"] == control and "best_outputs" in saved, "Resume changed")
+            return saved
+        require(dict(saved["run"], engine=control["engine"]) == control, "Resume changed")
+        backup = self.path.with_suffix(".legacy.pt")
+        require(not backup.exists(), "Previous migration already exists")
+        self.path.rename(backup)
+        print("Legacy checkpoint lacks winning weights. Restarting this seed from epoch 1.", flush=True)
+        return None
 
     def save(self, state):
         atomic_save(state, self.path)

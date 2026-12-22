@@ -1,0 +1,78 @@
+{
+  "old": {
+    "inputs": {
+      "units/bent/data/manifest.json": "ee98b76116854c17a84af793730eae8654d7d3e4132315a58e4454b4483e3e44",
+      "units/broken/data/manifest.json": "6ed64aae0529ae856431670319479525e3f66785c615954471368618597586f1"
+    },
+    "adapters": {
+      "units/bent/train/adapter/step-00002/pytorch_lora_weights.safetensors": "664ac2199aba23bad6f781ed23d0b68a383712f21b53eb0ef480e17a836172e8",
+      "units/broken/train/adapter/step-00002/pytorch_lora_weights.safetensors": "9168d7a487fd0604eecb325d1683dc6339bd607b9f94ccbfa889e690610de526"
+    },
+    "images": {
+      "sets/qwen_lora/grid/bent/image/0000.png": "c89c89b996b4c43ab65c34864b203bc45f64a9eba1030ebba79612b5988d4b3f",
+      "sets/qwen_lora/grid/bent/image/0001.png": "bb76a652e62759541bebba0d19769c19a4cb002df9dd8da8c8a82947fe68403d",
+      "sets/qwen_lora/grid/broken/image/0000.png": "b37538a89f39ebeb112afc160b7ec4ce46cdca91274a33764e2bd7fc1dcddea7",
+      "sets/qwen_lora/grid/broken/image/0001.png": "6302b3d995c508c3d37968144284b3ba58b605dc5255a59aade6e9845736b476"
+    },
+    "evaluation_inputs": {
+      "gt.npy": "8bbb2095f9e7938a02c4d2eceb2bbdae90a679c4390e8f735e9bc751880a12ec",
+      "masks.npy": "f1c71cf415df7c348c7a61ac4402129d15678a7a65dc23783658f6fbd7ca538f",
+      "normal.npy": "a945985401d42c8ae1b0eee76d3946daf6d2ac9c901247595e78d1820674ac84",
+      "positives.npy": "4060eb138e38ab60afa694bbb9492c2e4c7cd5e4985935fe1782b4c3cee5fadc",
+      "real_cls.npy": "6d1b990f99c7a64d2a68f21afcf5df84d9e440b610b2e2816b56eec3d88c6a25",
+      "real_loc.npy": "2100c999501f0d435f5c5b7967c1ea7a1eaae0d7943c9bb57eb9ba1841e5f1ea",
+      "truth_cls.npy": "e8410dc6b9813684c3b6bf5293deeea194012de089868fd180065eecaa9eb240",
+      "truth_loc.npy": "6454abd34d7a4fde3c807abffad51fc5f5cefb02698067fa6f451534804e37a7"
+    },
+    "predictions": {
+      "eval/qwen_lora/cls/0/qwen_lora/selected.npy": "482897650fbfcef878cee0fa837064cc054be399bcc9947cacb6be406884dff8",
+      "eval/qwen_lora/loc/0/qwen_lora/selected.npy": "2d361c9f12876fb7dd6cac424c5c4be99aeceb2183fe6e7e0803fc26b5c6f236"
+    },
+    "metrics": {
+      "accuracy": 0.5,
+      "auroc_i": 0.8035714285714286,
+      "ap_i": 0.7205110759338701,
+      "auroc_p": 0.44123224044351,
+      "ap_p": 0.0034319106182802827,
+      "pro": 0.1703648610992085
+    }
+  },
+  "new": {
+    "inputs": {
+      "units/bent/data/manifest.json": "ee98b76116854c17a84af793730eae8654d7d3e4132315a58e4454b4483e3e44",
+      "units/broken/data/manifest.json": "6ed64aae0529ae856431670319479525e3f66785c615954471368618597586f1"
+    },
+    "adapters": {
+      "units/bent/train/adapter/step-00002/pytorch_lora_weights.safetensors": "664ac2199aba23bad6f781ed23d0b68a383712f21b53eb0ef480e17a836172e8",
+      "units/broken/train/adapter/step-00002/pytorch_lora_weights.safetensors": "9168d7a487fd0604eecb325d1683dc6339bd607b9f94ccbfa889e690610de526"
+    },
+    "images": {
+      "sets/qwen_lora/grid/bent/image/0000.png": "c89c89b996b4c43ab65c34864b203bc45f64a9eba1030ebba79612b5988d4b3f",
+      "sets/qwen_lora/grid/bent/image/0001.png": "bb76a652e62759541bebba0d19769c19a4cb002df9dd8da8c8a82947fe68403d",
+      "sets/qwen_lora/grid/broken/image/0000.png": "b37538a89f39ebeb112afc160b7ec4ce46cdca91274a33764e2bd7fc1dcddea7",
+      "sets/qwen_lora/grid/broken/image/0001.png": "6302b3d995c508c3d37968144284b3ba58b605dc5255a59aade6e9845736b476"
+    },
+    "evaluation_inputs": {
+      "gt.npy": "8bbb2095f9e7938a02c4d2eceb2bbdae90a679c4390e8f735e9bc751880a12ec",
+      "masks.npy": "f1c71cf415df7c348c7a61ac4402129d15678a7a65dc23783658f6fbd7ca538f",
+      "normal.npy": "a945985401d42c8ae1b0eee76d3946daf6d2ac9c901247595e78d1820674ac84",
+      "positives.npy": "4060eb138e38ab60afa694bbb9492c2e4c7cd5e4985935fe1782b4c3cee5fadc",
+      "real_cls.npy": "6d1b990f99c7a64d2a68f21afcf5df84d9e440b610b2e2816b56eec3d88c6a25",
+      "real_loc.npy": "2100c999501f0d435f5c5b7967c1ea7a1eaae0d7943c9bb57eb9ba1841e5f1ea",
+      "truth_cls.npy": "e8410dc6b9813684c3b6bf5293deeea194012de089868fd180065eecaa9eb240",
+      "truth_loc.npy": "6454abd34d7a4fde3c807abffad51fc5f5cefb02698067fa6f451534804e37a7"
+    },
+    "predictions": {
+      "eval/qwen_lora/cls/0/qwen_lora/selected.npy": "504aba8e6829f51604acad875a8cce16dfe23e6185a704c2d78962559c051963",
+      "eval/qwen_lora/loc/0/qwen_lora/selected.npy": "e34d255ab66743b4c5f90e82cd47f89f8b788d4cfc6cb36ff75690b3af61631d"
+    },
+    "metrics": {
+      "accuracy": 0.5,
+      "auroc_i": 0.6726190476190476,
+      "ap_i": 0.7101984577460855,
+      "auroc_p": 0.4609808342337233,
+      "ap_p": 0.0037089522185600548,
+      "pro": 0.18929642349062328
+    }
+  }
+}

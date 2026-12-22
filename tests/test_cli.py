@@ -34,6 +34,11 @@ DOWNSTREAM = {
 
 
 class EntryPoints(unittest.TestCase):
+    def setUp(self):
+        bootstrap = patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path])
+        bootstrap.start()
+        self.addCleanup(bootstrap.stop)
+
     def help(self, path):
         output = io.StringIO()
         with patch.object(sys, "argv", [str(path), "--help"]), redirect_stdout(output):

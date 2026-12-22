@@ -11,7 +11,7 @@ dependencies = ["numpy", "pillow>=9.1"]
 
 [project.optional-dependencies]
 evaluation = ["scipy>=1.9", "scikit-learn>=1.3", "lpips>=0.1.4", "matplotlib>=3.7"]
-dev = ["ruff==0.14.1"]
+dev = ["ruff==0.14.1", "jsonschema>=4.18"]
 
 # This project runs from a checkout. Install dependency groups without packaging local data.
 [tool.setuptools]

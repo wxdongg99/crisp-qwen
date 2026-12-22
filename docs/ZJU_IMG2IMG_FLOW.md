@@ -21,7 +21,7 @@
                                                    └─ 与 ε − x 比较，更新本类 LoRA
 ```
 
-[数据划分](../src/crisp_qwen/data/zju/protocol.py)对每个布种单独按编号执行。[配对脚本](../scripts/zju_pairs.py)中的 `prompt_for` 构造含目标布种名的长编辑指令，`mark` 把掩膜内 RGB 写为 `(255, 0, 255)`。默认长指令要求按给定形状填入织造缺陷、去掉洋红并保持周边布纹、光照与构图。
+[数据划分](../src/crisp_qwen/data/zju/protocol.py)对每个布种单独按编号执行。[布种配置](../src/crisp_qwen/data/zju/cohort_ids.py)中的 `prompt_for` 构造含目标布种名的长编辑指令，`mark` 把掩膜内 RGB 写为 `(255, 0, 255)`。默认长指令要求按给定形状填入织造缺陷、去掉洋红并保持周边布纹、光照与构图。
 
 | 编号 | 每类 | 四类合计 | 用途 |
 |---|---:|---:|---|

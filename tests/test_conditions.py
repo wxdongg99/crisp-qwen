@@ -119,3 +119,25 @@ class ArchiveReplay(unittest.TestCase):
         shutil.copyfile(out / "ori/0001.png", out / "ori/0000.png")
         with self.assertRaises(ValueError):
             conditions(self.root, p)
+
+
+class MaskPolicy(unittest.TestCase):
+    def test_automatic_floor_and_replay_codec(self):
+        from crisp_qwen.data.masks.policy import threshold
+        from crisp_qwen.data.masks.archive import same_jpeg, codec
+
+        self.assertEqual(threshold(1, []), 1)
+        self.assertEqual(threshold("auto", [2, 5, 5000]), 1)
+        self.assertEqual(threshold("auto", [10, 11]), 2)
+        with self.assertRaises(ValueError):
+            threshold("auto", [])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "0.jpg"
+            base = Image.new("RGB", (256, 256), (48, 48, 48))
+            base.save(path, "JPEG", comment=b"other writer")
+            with Image.open(path) as ori:
+                self.assertFalse(same_jpeg(ori, base, "wrong", path, {}))
+                self.assertFalse(same_jpeg(ori, base, "wrong", path, codec()))
+                other = dict(codec(), pillow="other")
+                self.assertTrue(same_jpeg(ori, base, "wrong", path, other))
+                self.assertFalse(same_jpeg(ori, Image.new("RGB", base.size, "red"), "wrong", path, other))

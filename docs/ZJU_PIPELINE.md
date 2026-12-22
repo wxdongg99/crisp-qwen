@@ -49,8 +49,8 @@ LDM 输入目录需含 `fabric/<布种>/{image,mask,ori}/<编号>.jpg` 或 PNG�
 
 ```bash
 source configs/paths.env
-"$CRISP_PYTHON" scripts/audit_zju_backgrounds.py --small "$CRISP_RUN/data" --raw "$ZJU_RAW" \
-  --generated "$LDM_DATASET" --output "$OUTPUT_ROOT/ldm-ori.csv"
+# 如需创建旧版证明，先按历史说明在旧目录运行 audit_zju_backgrounds.py
+# 回到当前仓库后，使用已经核验的 ldm-ori.csv
 "$CRISP_PYTHON" scripts/zju_sets.py --data "$RUN/data" --ldm "$LDM_DATASET" \
   --ori-index "$OUTPUT_ROOT/ldm-ori.csv" --dest "$RUN/sets/ldm-normal"
 ```
@@ -96,7 +96,7 @@ PYTHONPATH="$CRISP_REPO" "$CRISP_PYTHON" scripts/verify_zju_full.py localization
 
 - 只用相同设置加 `--resume`。已登记图像的哈希或条件不匹配会拒绝续跑。
 - PNG 已落盘但尚未入账时，旧图保留为 `.orphan-*`，按原批次重新生成。未写完的 JSONL 尾行保留为 `.partial-*`，中间坏行不会跳过。完整结果的记录哈希受保护。
-- 先导定位、尺寸分析和原始评分逻辑放在 [legacy](../scripts/legacy)，旧入口与历史脚本的导入名保留。先导定位器和全量定位器的上采样反向有差异，保持分开。两个画廊共用记录核验及原子写入。版本对照面板与类别路由面板保留不同模板，后者可用 `--reference` 选择对照，也可以省略。
+- 先导定位、尺寸分析与历史评分入口已[按标签归档](../historical/README.md)。请使用对应版本复算旧表格。
 
 历史回放和这轮的验证范围集中记录在[维护说明](ZJU_MAINTENANCE.md)。三组正式评测按 [Q95 协议](../results/20261216-zju-q95/README.md) 单独记录。
 
