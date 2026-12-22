@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>噪声分段实验 · CRISP Qwen</title>
+<style>
+:root{--paper:#f4f5f0;--ink:#162d37;--mid:#4d6369;--teal:#006c5b;--rule:#d5ddd9;--orange:#b34b1a;--gray:#eef2ee}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);font:15px/1.65 system-ui,"Noto Sans CJK SC",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+main,.center{width:min(1140px,94%);margin:auto}header{background:#102d35;color:#fff;padding:28px 0 24px}header p{color:#c4d9dc;max-width:900px}.brand{font:600 12px/1.4 monospace;letter-spacing:.12em;color:#81d6c7}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,3.2vw,39px);line-height:1.35;margin:8px 0}h2{font-size:23px}h3{font-size:16px;margin:12px 0 4px}p,small,.note{color:var(--mid)}small,.note{font-size:13px}
+button,select,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--teal);max-width:100%}button,select{background:#fff;border:1px solid #beccca;padding:6px 11px;font-size:14px;border-radius:7px}
+button:hover,select:hover{border-color:var(--teal)}button[aria-pressed=true]{background:var(--teal);color:white;border-color:var(--teal)}button:disabled{opacity:.45}
+.bar{background:white;border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:4;box-shadow:0 3px 11px #122a320d}.toolbar,.between,.controls,.legend{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}
+.toolbar{padding:11px 0}.toolbar input{flex:1;min-width:90px}.legend{gap:16px;font-size:13px}#seed{font-weight:600;min-width:88px}
+section{background:#fff;margin:18px 0;border:1px solid var(--rule);border-radius:13px;padding:22px 25px}.ix{color:var(--teal);font:600 14px monospace;margin-right:10px}
+.trace{display:grid;grid-template-columns:25fr 15fr;gap:4px;margin:15px 0 12px}.trace div{padding:9px 12px;border-radius:6px;text-align:center;background:#e4edf9;color:#244875}.trace div+div{background:#fbebdf;color:#953e15}
+.matrix{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:15px 0}.cell{border-radius:8px;background:var(--gray);padding:11px 14px}.cell b{font-weight:600}.cell strong{font-size:22px}.cell[data-arm=C]{outline:2px solid var(--teal);background:#e4f6f0}
+canvas{width:100%;aspect-ratio:1;display:block;border-radius:6px;margin:6px auto;image-rendering:pixelated;background:#0a1820}
+.twins{display:grid;grid-template-columns:1fr 1fr;gap:24px}.twins>div{min-width:0}.swatch{width:11px;height:11px;display:inline-block;border-radius:2px;margin-right:6px;vertical-align:middle}
+.callout{border-left:3px solid var(--teal);padding:9px 12px;background:#eff7f4;color:#1c4946;margin:12px 0 4px}
+.wrap{overflow-x:auto;margin:10px 0}table{font-size:14px;width:100%;border-collapse:collapse}td,th{padding:8px 9px;white-space:nowrap;text-align:right;border-bottom:1px solid var(--rule)}
+th{font-weight:500;background:var(--gray);color:var(--mid)}tr.active{background:#e5f5ef}th:first-child,td:first-child{text-align:left}td.win{font-weight:700;color:var(--teal)}
+#comparison{margin-top:10px}#delta{margin:12px auto 3px;max-width:354px}#group{max-width:300px}
+.bars{display:grid;grid-template-columns:minmax(100px,1fr) 2.2fr 75px;gap:7px;align-items:center;font-size:14px;margin-bottom:12px}
+.track{height:10px;background:#e9eeeb;border-radius:2px;overflow:hidden}.track div{height:100%}.end{text-align:right}
+footer{color:var(--mid);padding:0 0 30px;font-size:13px}a{color:var(--teal)}.compact{padding:3px 7px}summary{cursor:pointer;color:var(--teal)}.dim{font-size:12px;color:var(--mid)}
+@media(max-width:820px){.twins{grid-template-columns:1fr;gap:5px}.cell{padding:7px}.matrix{gap:6px}section{padding:14px}.bar{position:static}h2{font-size:20px}.trace{font-size:13px}}
+@media(max-width:560px){.cell{font-size:11px}.cell b{display:block}.cell strong{font-size:14px}.matrix{gap:4px}.cell{padding:4px}.cell small{font-size:10px}section{padding:10px}.toolbar{gap:5px}.toolbar select{max-width:100%}button,select{font-size:13px;padding:5px 7px}.trace div{padding:5px}.trace{font-size:12px}.bars{grid-template-columns:95px 1fr 56px;font-size:12px}}
+</style>
+<header><div class="center"><div class="brand">CRISP  /  QWEN IMAGE 2.1　 ·　T2I　 ·　2026.12.22</div>
+<h1>轮廓和细节，分别在哪一段改变？</h1>
+<p>同一份初始噪声，四条去噪路径。沿行看低噪声权重，沿列看高噪声权重。每次只替换一段，查看变化发生在整块布置、形状还是边缘。</p>
+</div></header>
+<div class="bar"><div class="center toolbar">
+<select id="panel" aria-label="种子组"><option value="main">主组 · 64 种子</option><option value="check">复核 · 32 种子</option></select>
+<select id="group" aria-label="缺陷类别"></select>
+<button id="prev" aria-label="前一个种子">‹</button><input id="range" type="range" aria-label="种子序号" min="0"><button id="next" aria-label="后一个种子">›</button>
+<output id="seed"></output><button id="median">代表种子</button></div></div>
+<main>
+<section>
+<div class="between"><h2><span class="ix">01</span>固定噪声，交叉换权重</h2><label><input type="checkbox" id="zoom" checked> 六格共同放大</label></div>
+<div class="trace"><div>高噪声 · 25 次前向<br>t 从 1,000 到 513.4</div><div>低噪声 · 15 次前向<br>t 从 486.5 到 20</div></div>
+<p id="source"></p>
+<div class="matrix" id="matrix"></div>
+<div class="note" id="crop"></div>
+<div class="note">左列为最后一次高噪声前向的单步还原，阈值化后可能为空。分叉传递的是带噪潜变量。其余四张是完成 40 步后的实际掩膜，面积按原始 256 × 256 画布计算。代表种子按四组配对变化接近各自中位数选择。</div>
+</section>
+<section>
+<div class="twins"><div>
+<h2><span class="ix">02</span>看替换前后的差异</h2>
+<select id="comparison" aria-label="对照路径">
+<option value="AC">A → C · 只换低噪声段，前段 300</option>
+<option value="DB">D → B · 只换低噪声段，前段 800</option>
+<option value="AD">A → D · 只换高噪声段，后段 300</option>
+<option value="CB">C → B · 只换高噪声段，后段 800</option>
+</select>
+<canvas id="delta" width="256" height="256" aria-label="配对差异叠图"></canvas>
+<div class="legend" id="counts"></div>
+</div><div>
+<h3>只替换一段，改变了多少？</h3>
+<div class="controls"><button id="all">28 类平均</button><button id="one">当前缺陷</button></div>
+<div id="bars"></div>
+<p class="note" id="pairs"></p>
+</div></div>
+<div class="callout">质心跟踪位置，形状距离去除平移、尺度、直角旋转和镜像。低频与高频能量取两张二值图的差。改变幅度大本身不能说明质量更好。</div>
+</section>
+<section>
+<div class="between"><h2><span class="ix">03</span>验证损失和生成质量</h2><select id="scope" aria-label="汇总范围"><option value="all">28 类平均</option><option value="group">当前缺陷</option></select></div>
+<div id="quality" class="wrap"></div>
+<p class="note">形状多样性按有效样本配对，长边统一为 256。近模板率按所有尝试，使用同类训练模板，原尺度最优对齐 IoU ≥ 0.8。尺度归一化后再算一次，列在“去尺度近似”。</p>
+<h3>与未参与训练的真实掩膜对照</h3>
+<div id="real" class="wrap"></div>
+<p class="note">面积分位数以画布占比表示，28 类视图取各类分位数的平均。面积距离为 W₁，单位是百分点。留图 IoU 计算统一尺度后到本类三张真实验证图的最大对齐 IoU，失败计零。细节距离是归一化形状的高频占比分布到验证图的 W₁。</p>
+<div class="callout" id="candidate"></div>
+<h3>面积分布 · 累计比例</h3>
+<div id="curves"></div><div id="areaKeys" class="legend"></div>
+<p class="note">横轴按对数显示面积占画布的百分比。每个点表示面积不超过该值的样本占比，包含全部失败尝试。真实参考每类 3 张。切换“当前缺陷”可单看一类。</p>
+<details><summary>查看四档速度 MSE 与条件切换</summary>
+<div id="loss" class="wrap"></div>
+<p class="note">四档分别打分，等权取平均。真实掩膜加固定噪声作为输入，不经过前一段采样轨迹。每类 3 图 × 4 个时刻 × 4 组噪声。两组生成共用同一验证结果。</p></details>
+</section>
+<section>
+<h2><span class="ix">04</span>C 相对 A 和 B，哪些缺陷受益？</h2>
+<div class="controls"><select id="base" aria-label="比较基线"><option value="A">C − A</option><option value="B">C − B</option></select><span class="note">点击缺陷名联动上方实图。Δ 表示直接相减。</span></div>
+<div class="wrap" id="defects"></div>
+<p class="note">留图 IoU 上升且细节距离下降标为“两项改善”。以每类 3 张真实掩膜估计，属于探索性判断。所有比例差都是百分点。</p>
+</section>
+<footer>28 种缺陷 · 6 个产品 · 10,752 次完整采样 · 无补抽。 <a href="report/stages.csv">全量指标</a>　<a href="report/contrasts.csv">按产品重采样</a>　<a href="report/intervention.csv">阶段干预</a>　<a href="report/validation.csv">验证损失</a>　<a href="report/archive.csv">历史重放</a></footer>
+</main>
+<script id="data" type="application/json">__SPLIT__</script>
+<script>
+"use strict";
+const $=s=>document.getElementById(s), data=JSON.parse($("data").textContent);
+const names=Object.keys(data.gallery.main),order=["H300","A","C","H800","D","B"];
+const labels=["高 300","300 → 300","300 → 800","高 800","800 → 300","800 → 800"];
+const f=(v,n=3)=>Number.isFinite(v)?v.toFixed(n):"—",pc=(v,n=1)=>f(v*100,n)+"%",signed=(v,n=2)=>(v>0?"+":"")+f(v,n);
+let all=true,active=[],bounds,serial=0,sample;
+const panel=()=>$("panel").value,group=()=>$("group").value;
+function table(cols,lines){
+ return '<table><thead><tr>'+cols.map(h=>'<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+lines.map(line=>'<tr class="'+(line[0]==="C"?"active":"")+'">'+line.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")+'</tbody></table>'
+}
+function paint(canvas,pix){
+ const ctx=canvas.getContext('2d'),dst=ctx.createImageData(256,256),[ox,oy,w]=bounds;
+ const palette=[[10,24,32],[249,252,251],[255,155,75],[82,218,178]];
+ for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+  const idx=(oy+Math.floor(y*w/256))*256+ox+Math.floor(x*w/256),p=(y*256+x)*4;
+  const c=palette[pix[idx]];dst.data[p]=c[0];dst.data[p+1]=c[1];dst.data[p+2]=c[2];dst.data[p+3]=255
+ }
+ ctx.putImageData(dst,0,0)
+}
+function difference(){
+ if(!active.length)return;
+ const [a,b]=Array.from($("comparison").value).map(key=>active[order.indexOf(key)]);
+ const totals=[0,0,0,0];
+ const delta=a.map((v,j)=>{let k=v===b[j]?v:v?2:3;totals[k]++;return k});
+ paint($("delta"),delta);
+ $("counts").innerHTML=["共同","减少","新增"].map((label,j)=>'<span><i class="swatch" style="background:'+["#87959c","#ff9b4b","#52dab2"][j]+'"></i>'+label+" "+totals[j+1]+' px</span>').join("")+'<b>IoU '+f(totals[1]/Math.max(1,65536-totals[0]))+'</b>'
+}
+function gallery(){
+ if(!active.length)return;
+ let left=256,right=-1,top=256,bottom=-1;
+ active.forEach(p=>p.forEach((v,i)=>{if(v){const x=i%256,y=i>>8;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y)}}));
+ const side=$("zoom").checked&&right>=0?Math.min(256,Math.max(16,Math.ceil(1.16*Math.max(right-left+1,bottom-top+1)))):256;
+ const start=(l,r)=>Math.max(0,Math.min(256-side,Math.floor((l+r+1-side)/2)));
+ bounds=[start(left,right),start(top,bottom),side];
+ $("crop").textContent="六格与叠图共用 "+side+" × "+side+" 像素视野，显示比例相同。";
+ active.forEach((pix,j)=>{
+  paint($("pic"+j),pix);const n=pix.reduce((sum,v)=>sum+v,0);
+  $("count"+j).textContent=n+" px · "+pc(n/65536,2)
+ });
+ difference()
+}
+function chooseSeed(n){
+ const id=++serial;
+ n=Math.max(0,Math.min(n,sample.images.length-1));
+ $("range").value=n;$("seed").textContent="种子 "+(sample.seed+n);
+ $("prev").disabled=!n;$("next").disabled=n===sample.images.length-1;
+ $("source").textContent=group()+"　·　"+(n===sample.default?"变化接近中位数的种子":"第 "+(n+1)+" 个种子")+"　·　高噪声 300 步对应 A、C，高噪声 800 步对应 D、B。";
+ const im=new Image();
+ im.onload=()=>{
+  if(id!==serial)return;
+  const source=document.createElement("canvas");source.width=1536;source.height=256;
+  const ctx=source.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0);
+  active=order.map((_,j)=>{const rgba=ctx.getImageData(j*256,0,256,256).data;const m=new Uint8Array(65536);for(let k=0;k<m.length;k++)m[k]=+(rgba[k*4]>127);return m});
+  gallery()
+ };
+ im.src="data:image/png;base64,"+sample.images[n]
+}
+function bars(){
+ const subset=(all?data.changes:data.intervention).filter(r=>r.panel===panel()&&(all||r.group===group()));
+ const rows=["high","low"].map(name=>subset.find(r=>r.comparison===name));
+ $("all").setAttribute("aria-pressed",String(all));$("one").setAttribute("aria-pressed",String(!all));
+ $("bars").innerHTML=[["centroid","质心位移 · 像素"],["area_change","面积绝对变化 · 百分点"],["aligned_change","对齐后形状距离"],["share16","差异中低频能量占比"]].map(([key,name])=>{
+ const max=key==="share16"?1:Math.max(...rows.map(r=>r[key]),1e-8);
+ return '<h3>'+name+'</h3>'+rows.map((r,j)=>'<div class="bars"><span>'+["换高噪声段","换低噪声段"][j]+'</span><div class="track"><div style="background:'+["#315c90","#c96625"][j]+';width:'+100*r[key]/max+'%"></div></div><b class="end">'+(key==="share16"?pc(r[key]):f(r[key]))+'</b></div>').join("")
+ }).join("");
+ $("pairs").textContent=(all?"28 类等权":group())+"，四张均有效的种子 "+(all?rows[0].attempts:rows[0].n)+" 个。分别固定另一段为 300 和 800 步，再平均两次干预。";
+}
+function areaChart(){
+ const el=$("curves"),w=el.clientWidth,h=210,l=45,rr=w-21,b=179;
+ const colors=["#2467ae","#ba5929","#007965","#874d96","#26323d"],keys=["A","B","C","D","real"];
+ const groups=$("scope").value==="group"?[group()]:names;
+ const x=v=>l+(rr-l)*Math.max(0,Math.min(1,(3+Math.log10(Math.max(.001,v)))/5)),y=v=>b-163*v;
+ let svg='<svg width="'+w+'" height="'+h+'" role="img" aria-label="面积累计分布">';
+ for(let i=0;i<=4;i++){const z=y(i/4);svg+='<path stroke="#d5dddf" d="M'+l+' '+z+'H'+rr+'"/><text x="0" y="'+(z+4)+'" fill="#52656d" font-size="11">'+25*i+'%</text>'}
+ for(const v of [.001,.01,.1,1,10,100]){
+   if(w<420&&[.01,1].includes(v))continue;
+   svg+='<text x="'+x(v)+'" y="199" text-anchor="middle" fill="#52656d" font-size="11">'+v+'%</text>'
+ }
+ keys.forEach((key,j)=>{
+  const vals=groups.flatMap(g=>data.areas[panel()][g][key]).sort((a,b)=>a-b);
+  let d="M"+l+" "+b;
+  vals.forEach((v,i)=>d+=" H"+x(v).toFixed(2)+" V"+y((i+1)/vals.length).toFixed(2));
+  svg+='<path fill="none" stroke="'+colors[j]+'" stroke-width="'+(j===2?2.8:1.7)+'" stroke-dasharray="'+["none","none","6 3","3 3","9 5"][j]+'" d="'+d+' H'+rr+'"/>';
+ });
+ el.innerHTML=svg+'</svg>';
+ $("areaKeys").innerHTML=keys.map((key,j)=>'<span><i class="swatch" style="background:'+colors[j]+'"></i>'+(key==="real"?"真实验证图":key)+'</span>').join("");
+}
+function tables(){
+ areaChart();
+ const per=$("scope").value==="group";
+ const rows=(per?data.stages:data.arms).filter(r=>r.panel===panel()&&(!per||r.group===group()));
+ $("quality").innerHTML=table(["路径","验证 MSE ↓","有效率","多样性","原尺度近模板 ↓","去尺度近似 ↓","形状匹配","去近似匹配"],rows.map(r=>[r.arm,f(r.loss,6),pc(r.valid_rate,2),f(r.diversity,4),pc(r.near_rate),pc(r.scaled_rate),pc(r.normalized),pc(r.fresh)]));
+ $("real").innerHTML=table(["路径","面积 P10","中位数","P90","真实中位数","面积距离 ↓","留图 IoU ↑","留图匹配 ↑","细节距离 ↓"],rows.map(r=>[r.arm,...[r.area_p10,r.area_p50,r.area_p90,r.ref_p50].map(x=>f(x,3)+"%"),f(r.w1_pp,4),pc(r.held_iou,2),pc(r.held,2),f(r.gap_fine,4)]));
+ const cand=rows.find(r=>r.arm==="C"),base=rows.find(r=>r.arm==="A");
+ $("candidate").textContent="C 相对 A　·　留图 IoU "+signed(100*(cand.held_iou-base.held_iou))+" 个百分点，细节距离 "+signed(cand.gap_fine-base.gap_fine,4)+"，多样性 "+signed(cand.diversity-base.diversity,4)+"。形状匹配用统一尺度，去近似匹配沿用原始尺度。";
+ const losses=per?data.validation.filter(r=>r.group===group()):data["validation-means"];
+ $("loss").innerHTML=table(["路径","t=125","t=375","t=625","t=875","四档等权"],losses.map(r=>[r.arm,...[r.t125,r.t375,r.t625,r.t875,r.loss].map(x=>f(x,6))]));
+}
+function details(){
+ const rows=data.candidate.filter(v=>v.panel===panel()&&v.base===$("base").value);
+ $("defects").innerHTML=table(["缺陷","Δ 验证 MSE","Δ 形状多样性","Δ 留图 IoU","Δ 细节距离","Δ 近模板","两项改善 "+rows.filter(r=>r.both).length+"/28"],rows.map(r=>['<button class="compact" data-g="'+r.group+'">'+r.group+'</button>',signed(r.loss,6),signed(r.diversity,4),signed(100*r.held_iou),signed(r.gap_fine,4),signed(100*r.near_rate),r.both?"✓":"—"]));
+}
+function select(){
+ sample=data.gallery[panel()][group()];$("range").max=sample.images.length-1;
+ chooseSeed(sample.default);bars();tables();details()
+}
+$("matrix").innerHTML=order.map((key,j)=>'<div class="cell" data-arm="'+key+'"><div class="between"><strong>'+(j%3?key:"分叉前")+'</strong><b>'+labels[j]+'</b></div><canvas width="256" height="256" id="pic'+j+'" aria-label="'+labels[j]+' 的掩膜"></canvas><small id="count'+j+'"></small></div>').join("");
+$("group").innerHTML=names.map(v=>'<option>'+v+'</option>').join("");$("group").value="leather/cut";
+$("panel").onchange=$("group").onchange=select;$("scope").onchange=tables;$("base").onchange=details;
+$("range").oninput=e=>chooseSeed(+e.target.value);
+$("prev").onclick=()=>chooseSeed(+$("range").value-1);$("next").onclick=()=>chooseSeed(+$("range").value+1);
+$("median").onclick=()=>chooseSeed(sample.default);$("comparison").onchange=difference;
+$("all").onclick=()=>{all=true;bars()};$("one").onclick=()=>{all=false;bars()};$("zoom").onchange=gallery;
+$("defects").onclick=e=>{if(e.target.dataset.g){$("group").value=e.target.dataset.g;all=false;$("scope").value="group";select();window.scrollTo(0,0)}};
+select();window.addEventListener("resize",areaChart)
+</script></html>
