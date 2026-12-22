@@ -6,8 +6,10 @@ from importlib.util import find_spec
 import numpy as np
 import torch
 
-from zju_cls_engine import predict
-from zju_protocol import HOLDOUT, SIZE, VALIDATION, REAL_IDS, TRAIN
+from crisp_qwen.evaluation.zju.engine import predict
+from crisp_qwen.data.zju.cohort_ids import HOLDOUT, VALIDATION, TRAIN
+from crisp_qwen.core.geometry import SIZE
+from crisp_qwen.data.spec import REAL_IDS
 
 
 class ClassifierContract(unittest.TestCase):
@@ -21,8 +23,8 @@ class ClassifierContract(unittest.TestCase):
 @unittest.skipUnless(find_spec("sklearn") and find_spec("scipy"), "Use the CRISP evaluation environment")
 class EvaluationContract(unittest.TestCase):
     def test_last_two_thirds_preserve_negative_pool(self):
-        from zju_loc_data import check_test
-        from zju_cls_data import test_groups
+        from crisp_qwen.evaluation.zju.localization import check_test
+        from crisp_qwen.evaluation.zju.panels import test_groups
 
         rows = [{"key": k, "split": s} for k, s in REAL_IDS.items() if s != "train"]
         split = test_groups(rows)
@@ -40,7 +42,7 @@ class EvaluationContract(unittest.TestCase):
             check_test(range(len(gt)), gt, include_validation=True)
 
     def test_duplicate_and_swapped_cohort(self):
-        from zju_loc_data import check_test
+        from crisp_qwen.evaluation.zju.localization import check_test
 
         gt = np.zeros((2 * HOLDOUT, SIZE, SIZE), bool)
         gt[:HOLDOUT, 0, 0] = True
@@ -51,7 +53,7 @@ class EvaluationContract(unittest.TestCase):
             check_test(range(len(gt)), gt[::-1])
 
     def test_edit_ap_on_an_exact_mask(self):
-        from zju_edit_metrics import diagnostics
+        from crisp_qwen.evaluation.zju.edits import diagnostics
 
         mask = np.zeros((SIZE, SIZE), bool)
         mask[10:20, 10:20] = True

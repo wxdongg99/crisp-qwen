@@ -9,8 +9,10 @@ import numpy as np
 import torch
 from PIL import Image
 
-from zju_common import atomic_json, digest, hash_bytes, read, require
-from zju_protocol import CLASSES, REAL_IDS
+from crisp_qwen.core.io import atomic_json, read, require
+from crisp_qwen.core.hashing import digest, hash_bytes
+from crisp_qwen.data.zju.cohort_ids import CLASSES
+from crisp_qwen.data.spec import REAL_IDS
 
 MODELS = {
     "fix": "texture-fix-vae-for-qwen-image-2.1",

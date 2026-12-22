@@ -4,8 +4,8 @@ import argparse
 from pathlib import Path
 from types import SimpleNamespace
 
-from crisp_eval.panel import pack as pack_panel
-from zju_common import locked, read
+from crisp_qwen.evaluation.native.panel import pack as pack_panel
+from crisp_qwen.core.io import locked, read
 from compare import CATEGORIES, METHODS
 
 

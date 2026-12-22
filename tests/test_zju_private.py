@@ -16,11 +16,13 @@ from diffusers import QwenImage21Pipeline
 from safetensors.torch import load_file
 
 from tests.test_zju_adapters import tiny
-from zju_adapters import LoRA, SharedPrivateLoRA, restore_weights
-from zju_common import atomic_json, digest
-from zju_flow import configure_lora
-from zju_private import PrivateAdapters, check_steps, group
-from zju_protocol import CLASSES
+from crisp_qwen.generation.adapters.registry import LoRA, restore_weights
+from crisp_qwen.generation.adapters.routed import SharedPrivateLoRA
+from crisp_qwen.core.io import atomic_json
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.qwen.flow import configure_lora
+from crisp_qwen.generation.adapters.private import PrivateAdapters, check_steps, group
+from crisp_qwen.data.zju.cohort_ids import CLASSES
 
 
 class SharedPrivateTests(unittest.TestCase):
@@ -30,7 +32,7 @@ class SharedPrivateTests(unittest.TestCase):
         self.params = {**self.shared, **self.branches.parameters()}
 
     def test_rank_override_and_resume(self):
-        from train_zju_lfp import parse_args, training_jobs
+        from crisp_qwen.generation.qwen.train import parse_args, training_jobs
 
         with tempfile.TemporaryDirectory() as d:
 

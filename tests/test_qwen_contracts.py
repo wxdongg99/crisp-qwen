@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import torch
 from diffusers import QwenImage21Pipeline, QwenImage21Transformer2DModel
-from qwen_compat import (
+from crisp_qwen.generation.qwen.compat import (
     QwenImage21KVCache,
     calculate_shift,
     collate_lora_metadata,
@@ -20,11 +20,12 @@ from qwen_compat import (
 )
 from PIL import Image
 
-from zju_edit import BatchEdit, stack
-from zju_flow import FlowStep, configure_lora
-from zju_protocol import CLASSES, GRID, GUIDE_SLOTS, IMAGE_SIZE, LATENT_CHANNELS, TARGET_TOKENS
-from zju_tail import configure_tail, spatial_condition
-from zju_tokens import FabricTokens
+from crisp_qwen.generation.qwen.edit import BatchEdit, stack
+from crisp_qwen.generation.qwen.flow import FlowStep, configure_lora
+from crisp_qwen.data.zju.cohort_ids import CLASSES
+from crisp_qwen.core.geometry import GRID, GUIDE_SLOTS, IMAGE_SIZE, LATENT_CHANNELS, TARGET_TOKENS
+from crisp_qwen.generation.adapters.tail import configure_tail, spatial_condition
+from crisp_qwen.generation.adapters.tokens import FabricTokens
 
 
 class QwenContracts(unittest.TestCase):
@@ -47,7 +48,7 @@ class QwenContracts(unittest.TestCase):
         )
 
     def test_mask_alignment_only_observes_the_active_image_projection(self):
-        from t2i_alignment import Trace, measure, effective_rank
+        from research.t2i.t2i_alignment import Trace, measure, effective_rank
 
         self.net.requires_grad_(False).train()
         head = self.net.proj_out
@@ -66,15 +67,15 @@ class QwenContracts(unittest.TestCase):
         self.assertAlmostEqual(
             effective_rank(torch.tensor([[[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]]])), 2.0
         )
-        with patch("t2i_validation.predict", side_effect=RuntimeError("interrupted")):
+        with patch("research.t2i.t2i_validation.predict", side_effect=RuntimeError("interrupted")):
             with self.assertRaisesRegex(RuntimeError, "interrupted"):
                 measure(self.net, inputs, traces, 1)
         self.assertTrue(self.net.training)
         self.assertEqual(len(head._forward_pre_hooks), before)
 
     def test_text_to_mask_velocity_and_rng_are_isolated(self):
-        from t2i_validation import validate, velocity_error
-        from qwen_compat import pack_latents
+        from research.t2i.t2i_validation import validate, velocity_error
+        from crisp_qwen.generation.qwen.compat import pack_latents
 
         net = self.net.train()
         pipe = object.__new__(QwenImage21Pipeline)
@@ -101,16 +102,15 @@ class QwenContracts(unittest.TestCase):
             torch.rand(1)
             raise RuntimeError("bad prediction")
 
-        with patch("t2i_validation.velocity_error", side_effect=fail):
+        with patch("research.t2i.t2i_validation.velocity_error", side_effect=fail):
             net.train()
             with self.assertRaisesRegex(RuntimeError, "bad prediction"):
                 validate(net, cache)
         self.assertTrue(net.training)
         self.assertTrue(torch.equal(before, torch.get_rng_state()))
 
-    def test_unpatched_latents_round_trip_and_token_only_step(self):
-        from qwen_compat import pack_latents, unpack_latents
-        from train_zju_tokens import token_step
+    def test_unpatched_latents_round_trip(self):
+        from crisp_qwen.generation.qwen.compat import pack_latents, unpack_latents
 
         pipe = object.__new__(QwenImage21Pipeline)
         pipe.vae_scale_factor = 16
@@ -118,22 +118,6 @@ class QwenContracts(unittest.TestCase):
         z = pack_latents(pipe, batch)
         self.assertEqual(z.shape, (2, TARGET_TOKENS, LATENT_CHANNELS))
         self.assertTrue(torch.equal(unpack_latents(pipe, z), batch))
-        bank = torch.nn.ParameterDict({"pattern16": torch.nn.Parameter(torch.ones(1))})
-        tokens = SimpleNamespace(bank=bank)
-        before = bank["pattern16"].detach().clone()
-        pipe.encode_prompt = lambda *a, **kw: (bank[tokens.label], None, torch.ones((1, GUIDE_SLOTS)))
-        pipe.scheduler = SimpleNamespace(
-            config=SimpleNamespace(num_train_timesteps=1),
-            timesteps=torch.ones(1),
-            sigmas=torch.tensor([0.25]),
-        )
-        pipe.transformer = lambda **kw: (kw["hidden_states"] * kw["encoder_hidden_states"],)
-        opt = torch.optim.Adam(bank.parameters(), lr=0.001)
-        sigma, loss, grad = token_step(
-            pipe, tokens, opt, dict(caption="pattern16", label="pattern16"), (None, batch[:1], batch[1:])
-        )
-        self.assertTrue(sigma == 0.25 and grad > 0 and loss.isfinite())
-        self.assertFalse(torch.equal(before, bank["pattern16"]))
 
     def test_prefix_segments_do_not_consume_target_tokens(self):
         ids = torch.tensor([-1, -1, 0, 0, -1, 1, 1, 1])

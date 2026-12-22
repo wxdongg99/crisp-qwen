@@ -8,10 +8,11 @@ from unittest.mock import patch
 import numpy as np
 
 
-from experiment_runner import Runner, Job
-from eval_checkpoint import Checkpoints, Winner
-from zju_common import read
-import experiment_batch
+from crisp_qwen.workflow.executors.local import Runner
+from crisp_qwen.core.job import Job
+from crisp_qwen.evaluation.common.checkpoint import Checkpoints, Winner
+from crisp_qwen.core.io import read
+import crisp_qwen.workflow.batch as experiment_batch
 
 
 class ReliableRuns(unittest.TestCase):
@@ -26,14 +27,14 @@ class ReliableRuns(unittest.TestCase):
         q = runner.admission
         q.dir = self.root / "locks"
         job = Job("render", "x", (), ())
-        with patch("experiment_gpu.available", return_value={"0": 24000}):
+        with patch("crisp_qwen.workflow.gpu.available", return_value={"0": 24000}):
             first = q.reserve("0", "train")
             self.assertIsNone(q.reserve("0", "loc"))
             first[0].unlink()
             q.learn(dict(kind="render", peak_mib=23500))
-            with patch("experiment_runner.subprocess.Popen") as launch, self.assertRaisesRegex(
-                RuntimeError, "Free MiB"
-            ):
+            with patch(
+                "crisp_qwen.workflow.executors.local.subprocess.Popen"
+            ) as launch, self.assertRaisesRegex(RuntimeError, "Free MiB"):
                 runner.group("render", [job])
             launch.assert_not_called()
 
@@ -48,7 +49,7 @@ class ReliableRuns(unittest.TestCase):
         runner = Runner(self.root, ["0"], ["train"], False, wait=0.1)
         runner.admission.dir = self.root / "locks"
         with patch.dict("os.environ", QWEN_PYTHON=sys.executable), patch(
-            "experiment_gpu.available", side_effect=[{"0": 4}, {"0": 25000}]
+            "crisp_qwen.workflow.gpu.available", side_effect=[{"0": 4}, {"0": 25000}]
         ):
             runner.group("train", [Job("train", str(src), (dest,), (dest,))])
         self.assertEqual(dest.read_text(), "PCI_BUS_ID")

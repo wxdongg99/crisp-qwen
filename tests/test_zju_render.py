@@ -14,13 +14,13 @@ from unittest.mock import MagicMock, patch
 import torch
 from PIL import Image
 
-from zju_adapters import INFERENCE, Inference
-from zju_cfg import bank_batches
-from zju_common import atomic_json, read
-from zju_protocol import GUIDE_SLOTS, IMAGE_SIZE
-from zju_render import RenderSpec, render
-from zju_run import verified_records
-from zju_vae import VAE
+from crisp_qwen.generation.adapters.registry import INFERENCE, Inference
+from crisp_qwen.generation.qwen.cfg import bank_batches
+from crisp_qwen.core.io import atomic_json, read
+from crisp_qwen.core.geometry import GUIDE_SLOTS, IMAGE_SIZE
+from crisp_qwen.generation.qwen.render import RenderSpec, render
+from crisp_qwen.core.records import verified_records
+from crisp_qwen.generation.qwen.vae import VAE
 
 
 class RenderTests(unittest.TestCase):
@@ -64,8 +64,8 @@ class RenderTests(unittest.TestCase):
 
         for ctx in [
             patch.dict(INFERENCE, mock=Inference),
-            patch("zju_render.pipeline", side_effect=self.new_pipe),
-            patch("zju_render.global_sample", side_effect=sample),
+            patch("crisp_qwen.generation.qwen.render.pipeline", side_effect=self.new_pipe),
+            patch("crisp_qwen.generation.qwen.render.global_sample", side_effect=sample),
         ]:
             ctx.start()
             self.addCleanup(ctx.stop)

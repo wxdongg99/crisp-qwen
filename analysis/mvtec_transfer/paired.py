@@ -3,9 +3,9 @@
 import argparse
 from pathlib import Path
 import torch
-from zju_common import locked
+from crisp_qwen.core.io import locked
 from compare import BUDGET, CATEGORIES, METHODS, SEEDS
-from crisp_eval.engine import train as fit, native_module as native_module
+from crisp_qwen.evaluation.native.engine import train as fit, native_module as native_module
 
 
 def train(t, c, name, seed):

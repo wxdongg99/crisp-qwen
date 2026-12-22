@@ -9,7 +9,8 @@ import torch
 from analysis.vae.reconstruct import SIZES, load_inputs
 from PIL import Image
 
-from zju_common import digest, read, require, write_csv
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.core.io import read, require, write_csv
 
 
 def spectrum(delta):

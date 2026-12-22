@@ -10,16 +10,16 @@ import numpy as np
 import torch
 from PIL import Image
 
-from zju_augment import CRISP, CRISP_V2, LEGACY, fresh_views
-from zju_lfp import augmentation_device
-from zju_protocol import GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
+from crisp_qwen.generation.qwen.augment import CRISP, CRISP_V2, LEGACY, fresh_views
+from crisp_qwen.generation.qwen.views import augmentation_device
+from crisp_qwen.core.geometry import GUIDE_SLOTS, LATENT_CHANNELS, SIZE, TARGET_TOKENS
 from tests import require_qwen
 
 
 class WarpTests(unittest.TestCase):
     def test_device_policy_preserves_legacy_and_cpu_fallback(self):
         with patch("torch.cuda.is_available", return_value=True), patch(
-            "zju_lfp.find_spec", return_value=True
+            "crisp_qwen.generation.qwen.views.find_spec", return_value=True
         ):
             self.assertEqual(augmentation_device(CRISP_V2, "auto"), "cuda")
             self.assertEqual(augmentation_device(CRISP_V2, "cpu"), "cpu")
@@ -31,7 +31,7 @@ class WarpTests(unittest.TestCase):
             self.assertEqual(augmentation_device(CRISP_V2, "auto"), "cpu")
             with self.assertRaises(ValueError):
                 augmentation_device(CRISP_V2, "cuda")
-        with patch("zju_lfp.find_spec", return_value=None):
+        with patch("crisp_qwen.generation.qwen.views.find_spec", return_value=None):
             self.assertEqual(augmentation_device(CRISP_V2, "auto"), "cpu")
 
     @unittest.skipUnless(torch.cuda.is_available() and find_spec("triton"), "Requires CUDA and Triton")
@@ -69,7 +69,7 @@ class WarpTests(unittest.TestCase):
 class CacheTests(unittest.TestCase):
     def setUp(self):
         require_qwen()
-        from zju_prompt_graph import GuideEncoder
+        from crisp_qwen.generation.qwen.prompt_graph import GuideEncoder
 
         self.guide = Image.new("RGB", (SIZE, SIZE))
         self.pipe = Mock()
@@ -80,8 +80,11 @@ class CacheTests(unittest.TestCase):
 
     def test_eager_and_unsupported_stack(self):
         with patch("torch.cuda.device", return_value=nullcontext()), patch(
-            "zju_prompt_graph._tokens"
-        ), patch("zju_prompt_graph._Graph", side_effect=ImportError("missing vision helpers")):
+            "crisp_qwen.generation.qwen.prompt_graph._tokens"
+        ), patch(
+            "crisp_qwen.generation.qwen.prompt_graph._Graph",
+            side_effect=ImportError("missing vision helpers"),
+        ):
             actual, _ = self.encoder("a", self.guide)
             self.assertTrue(torch.equal(actual, self.ref))
             self.assertEqual(self.encoder.mode, "eager")
@@ -97,8 +100,8 @@ class CacheTests(unittest.TestCase):
             (self.ref + 2, self.pad),
         ]
         with patch("torch.cuda.device", return_value=nullcontext()), patch(
-            "zju_prompt_graph._tokens"
-        ), patch("zju_prompt_graph._Graph", return_value=graph):
+            "crisp_qwen.generation.qwen.prompt_graph._tokens"
+        ), patch("crisp_qwen.generation.qwen.prompt_graph._Graph", return_value=graph):
             self.encoder("a", self.guide)
             actual, _ = self.encoder("a", Image.new("RGB", (SIZE, SIZE), "white"))
             self.assertTrue(torch.equal(actual, self.ref + 1))
@@ -108,7 +111,7 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(self.pipe.encode_prompt.call_count, 2)
 
     def test_changed_layout_fails_before_replay(self):
-        from zju_prompt_graph import _Graph
+        from crisp_qwen.generation.qwen.prompt_graph import _Graph
 
         graph = object.__new__(_Graph)
         graph.grid = torch.tensor([[1, 16, 16]])
@@ -117,7 +120,7 @@ class CacheTests(unittest.TestCase):
             graph.encode(tokens)
 
     def test_flow_inputs_write_directly_without_aliasing_the_bank(self):
-        from zju_flow import FEATURES, FlowInputs
+        from crisp_qwen.generation.qwen.flow import FEATURES, FlowInputs
 
         # Use CPU tensors to exercise the exact same storage code without a model.
         src = object.__new__(FlowInputs)
@@ -140,7 +143,7 @@ class CacheTests(unittest.TestCase):
     def test_infinite_late_feature_is_not_published(self):
         import tempfile
         from pathlib import Path
-        from zju_common import save_features
+        from crisp_qwen.core.tensors import save_features
 
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "features.safetensors"

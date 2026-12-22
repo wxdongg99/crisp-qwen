@@ -1,8 +1,6 @@
-"""Compatibility entry point for the frozen pilot protocol."""
+"""Source checkout entry point."""
 
-from legacy.zju_probe_data import build, main
-
-__all__ = ["build"]
+from _entry import launch
 
 if __name__ == "__main__":
-    main()
+    launch("crisp_qwen.data.zju.probe")

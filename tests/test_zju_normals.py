@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-import rebuild_zju_normals as normals
-from zju_protocol import NORMAL_POOL
-from zju_vae import VAE, add_vae, resolve_vae
+import crisp_qwen.data.zju.normals as normals
+from crisp_qwen.data.zju.cohort_ids import NORMAL_POOL
+from crisp_qwen.generation.qwen.vae import VAE, add_vae, resolve_vae
 
 
 class NormalTests(unittest.TestCase):

@@ -6,8 +6,10 @@ import math
 from pathlib import Path
 from statistics import mean
 
-from zju_common import atomic_json, atomic_text, digest, read, require, write_csv
-from zju_protocol import CLASSES, SPLITS
+from crisp_qwen.core.io import atomic_json, atomic_text, read, require, write_csv
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.data.zju.cohort_ids import CLASSES
+from crisp_qwen.data.spec import SPLITS
 
 METRICS = ("global", "foreground", "background")
 PROBABILITIES = (80, 100)

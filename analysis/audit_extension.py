@@ -3,12 +3,13 @@
 import argparse
 from pathlib import Path
 
-from zju_augment import augmentation_options
-from zju_common import atomic_json, digest, read, require
-from zju_lfp import snapshot_steps, validate_manifest
-from zju_pattern import schedule_sha, training_schedule
-from zju_protocol import CLASSES
-from verify_lfp_training import audit_snapshot, check_history
+from crisp_qwen.generation.qwen.augment import augmentation_options
+from crisp_qwen.core.io import atomic_json, read, require
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.qwen.views import snapshot_steps, validate_manifest
+from crisp_qwen.generation.qwen.batches import schedule_sha, training_schedule
+from crisp_qwen.data.zju.cohort_ids import CLASSES
+from crisp_qwen.generation.qwen.audit import audit_snapshot, check_history
 from loss_curves import PROBABILITIES, validation
 
 

@@ -8,9 +8,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from zju_cls_data import final_results, test_groups
-from zju_common import digest, hash_bytes, read, require
-from zju_protocol import CLASSES, IMAGE_SIZE, REAL_IDS, classifier_run
+from crisp_qwen.evaluation.zju.panels import final_results, test_groups
+from crisp_qwen.core.hashing import digest, hash_bytes
+from crisp_qwen.core.io import read, require
+from crisp_qwen.data.zju.cohort_ids import CLASSES
+from crisp_qwen.core.geometry import IMAGE_SIZE
+from crisp_qwen.data.spec import REAL_IDS
+from crisp_qwen.data.zju.protocol import classifier_run
 
 
 def masks(folder, hash_key):

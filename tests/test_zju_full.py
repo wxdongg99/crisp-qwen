@@ -1,45 +1,16 @@
 """Protocol tests without loading the generator, images or CRISP weights."""
 
-from collections import Counter
 import unittest
 
 import numpy as np
 import torch
 
-from zju_full_bank import partition, validate_record
-from zju_full_detector import make_schedule, gpu_focal, AlignedUpsample
+
+from crisp_qwen.evaluation.zju.detector import make_schedule, AlignedUpsample
+from crisp_qwen.evaluation.common.losses import gpu_focal
 
 
 class FullProtocolTests(unittest.TestCase):
-    def test_partition(self):
-        rows = [
-            dict(key=f"pattern{p}_{i:03}", label=f"pattern{p}") for p in range(16, 20) for i in range(500)
-        ]
-        preview = [rows[i + 500 * p] for i in range(8) for p in range(4)]
-        chunks = partition(rows, preview)
-        self.assertEqual(
-            {k: len(v) for k, v in chunks.items()}, dict(probe0=16, probe1=16, bank0=984, bank1=984)
-        )
-        self.assertEqual(
-            Counter(r["key"] for part in chunks.values() for r in part), Counter(r["key"] for r in rows)
-        )
-        for v in chunks.values():
-            for i in range(0, len(v), 4):
-                self.assertEqual(
-                    [x["label"] for x in v[i : i + 4]],
-                    ["pattern16", "pattern17", "pattern18", "pattern19"],
-                )
-        with self.assertRaises(ValueError):
-            partition(rows, preview + [preview[0]])
-
-    def test_missing_cfg_or_wrong_seed(self):
-        row = dict(key="pattern16_004", seed=436004, mask_sha="m", guide_sha="g")
-        good = dict(row, scale=3.0, calls=[40, 40])
-        validate_record(row, good)
-        for err in [dict(calls=[40]), dict(seed=436005), dict(scale=2), dict(guide_sha="wrong")]:
-            with self.assertRaises(ValueError):
-                validate_record(row, dict(good, **err))
-
     def test_all_samples_each_epoch(self):
         orders = make_schedule(2000, 20, 7)
         self.assertEqual(orders.shape, (20, 500, 4))
@@ -79,7 +50,7 @@ class UpsampleTest(unittest.TestCase):
 
 class LearningRateTest(unittest.TestCase):
     def test_epoch_boundary_and_resume(self):
-        from zju_full_detector import check_schedule, finish_epoch
+        from crisp_qwen.evaluation.zju.detector import check_schedule, finish_epoch
 
         par = torch.nn.Parameter(torch.ones(()))
         plan = dict(lr=1e-4, lr_milestones=[16, 18], gamma=0.2)

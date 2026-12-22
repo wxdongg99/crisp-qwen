@@ -45,12 +45,12 @@ tools/experiment --run "$OUTPUT_ROOT/paired-grid" --dataset mvtec --category gri
 ```
 
 1. `--conditions-from` 接收包含品类的生成存档根目录。允许额外一层同名品类和带运行后缀的缺陷目录。每类需要唯一匹配的 `sample_meta/0.json`，以及连续编号的 `image`、`mask`、`ori`。仅有导出图、没有来源清单时，无法保证还原压缩前的正常底图。
-2. [重放器](../scripts/crisp_conditions.py)读取 `normal_path` 和 `source_mask_path`，从指定真实训练池以双三次插值恢复底图。按本轮 CRISP 存档的 JPEG 编码校验 ori 或对无损图核对像素，再逐张比对二值掩膜。缺失、错位、歧义、面积不足或编码不一致均停止。该路径不允许循环、跳号或换掩膜。原 CRISP 库和整理库的文件名与内容可能不同。省略 `--masks` 时优先使用 `MVTEC_MASKS_ARCHIVE` 或 `VISA_MASKS_ARCHIVE`，未设置时回退到普通路径。
+2. [重放器](../src/crisp_qwen/data/masks/archive.py)读取 `normal_path` 和 `source_mask_path`，从指定真实训练池以双三次插值恢复底图。按本轮 CRISP 存档的 JPEG 编码校验 ori 或对无损图核对像素，再逐张比对二值掩膜。缺失、错位、歧义、面积不足或编码不一致均停止。该路径不允许循环、跳号或换掩膜。原 CRISP 库和整理库的文件名与内容可能不同。省略 `--masks` 时优先使用 `MVTEC_MASKS_ARCHIVE` 或 `VISA_MASKS_ARCHIVE`，未设置时回退到普通路径。
 3. Qwen 原始 PNG 仍位于 `sets/<方法>`。评测时只对副本匹配存档 JPEG 的量化表、色度采样和输入尺寸，共用归档掩膜和 ori。两套真实评测面板、训练掩膜、正常训练图和逐张条件须一致。新实验按显式标签次序或已排序的发现次序建立类别映射。复现历史映射可查看 [Grid、Leather 记录](../analysis/mvtec_transfer/README.md)。
 
 ### 评测与报告
 
-默认执行 [带种子评测](../scripts/crisp_eval/workflow.py)。不传存档时只测 Qwen。传入存档后，每个种子和任务的 Qwen、CRISP 两次训练依次在同一卡上运行。核对初始模型状态、采样序列、评测输入和条件摘要。原生模型与数据集来自本机 new_crisp。需提前缓存 `resnet34-b627a593.pth`。分类 30 轮、定位 200 轮，原批量 8、Adam 学习率 1e-4。分类每轮遍历生成集五次，定位每轮 500 个采样位置，按原逻辑随机混合正常图。默认种子 0、1、7、19、42。只做接线测试可用 `--eval-epochs 1 --seeds 0`。
+默认执行 [带种子评测](../src/crisp_qwen/evaluation/native/workflow.py)。不传存档时只测 Qwen。传入存档后，每个种子和任务的 Qwen、CRISP 两次训练依次在同一卡上运行。核对初始模型状态、采样序列、评测输入和条件摘要。原生模型与数据集来自本机 new_crisp。需提前缓存 `resnet34-b627a593.pth`。分类 30 轮、定位 200 轮，原批量 8、Adam 学习率 1e-4。分类每轮遍历生成集五次，定位每轮 500 个采样位置，按原逻辑随机混合正常图。默认种子 0、1、7、19、42。只做接线测试可用 `--eval-epochs 1 --seeds 0`。
 
 - 分类按原生最后一个批次准确率选轮，报告该轮对全体真实缺陷图的 Top-1。超过 100 张时这可能与全样本最佳轮不同，故保留 `best_global_epoch`、`best_global_accuracy` 与 `selected_last_batch`。
 - 定位按 AUROC-I、AUROC-P、AP-P、PRO 之和选轮，AP-I 只展示。相同分数取最早轮。加载最佳权重回放预测并检查结果。测试集参与选轮，分数属于选轮集成绩。

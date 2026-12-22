@@ -8,8 +8,8 @@ from unittest.mock import Mock, patch
 
 import torch
 
-from train_zju_classifier import restore_history, run_epoch
-from zju_full_detector import restore_detector, train_epochs
+from crisp_qwen.evaluation.zju.classifier import restore_history, run_epoch
+from crisp_qwen.evaluation.zju.detector import restore_detector, train_epochs
 
 
 class TrainingSteps(unittest.TestCase):

@@ -1,12 +1,12 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zju_common import indexed_images
+from crisp_qwen.core.io import indexed_images
 import numpy as np
 from PIL import Image
 
-from zju_maskbank import decode_mask, sample_preview
-from run_zju import guidance_kwargs
+from crisp_qwen.data.zju.bank import decode_mask, sample_preview
+from crisp_qwen.cli.edit import guidance_kwargs
 
 
 class MaskbankTests(unittest.TestCase):

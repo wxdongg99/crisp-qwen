@@ -7,11 +7,12 @@ from statistics import mean
 import numpy as np
 from PIL import Image
 
-from zju_common import atomic_json, digest, hash_bytes, read, require, write_csv
-from zju_edit_metrics import diagnostics, pixels
-from zju_gallery import write_gallery
-from zju_protocol import CLASSES
-from zju_run import verified_records
+from crisp_qwen.core.io import atomic_json, read, require, write_csv
+from crisp_qwen.core.hashing import digest, hash_bytes
+from crisp_qwen.evaluation.zju.edits import diagnostics, pixels
+from analysis.gallery import write_gallery
+from crisp_qwen.data.zju.cohort_ids import CLASSES
+from crisp_qwen.core.records import verified_records
 
 LABELS = {"correct": "共享 + 正确小分支", "off": "只用模型自身的共享部分", "rotate": "共享 + 错配小分支"}
 
@@ -27,10 +28,10 @@ def select(rows, keys, batch, per_class):
 
 
 def controls(folder, data, reference, out, per_class):
-    from zju_adapters import SharedPrivateLoRA
-    from zju_cfg import bank_batches
-    from zju_render import RenderSpec, render
-    from zju_vae import resolve_vae
+    from crisp_qwen.generation.adapters.routed import SharedPrivateLoRA
+    from crisp_qwen.generation.qwen.cfg import bank_batches
+    from crisp_qwen.generation.qwen.render import RenderSpec, render
+    from crisp_qwen.generation.qwen.vae import resolve_vae
 
     base = read(reference / "launch.json")
     rows = {r["key"]: r for r in read(data / "manifest.json")}

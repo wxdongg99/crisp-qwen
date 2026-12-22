@@ -7,9 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
-from zju_common import digest, hash_bytes, read, require
-from zju_pattern import schedule_sha
-from zju_protocol import CLASSES
+from crisp_qwen.core.hashing import digest, hash_bytes
+from crisp_qwen.core.io import read, require
+from crisp_qwen.generation.qwen.batches import schedule_sha
+from crisp_qwen.data.zju.cohort_ids import CLASSES
 
 
 def collisions(visits):

@@ -15,9 +15,9 @@ from unittest.mock import patch
 
 import torch
 
-from export_zju_patterns import export
-from zju_common import digest, read
-from zju_compact import (
+
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.adapters.compact import (
     DELTA,
     initial_sha,
     load_delta,
@@ -27,10 +27,10 @@ from zju_compact import (
     save_delta,
     unpack,
 )
-from zju_flow import validate_flow
-from zju_pattern import pattern_batches, training_schedule, validation_rows
-from zju_protocol import CLASSES, SPLITS, TRAIN
-from zju_routes import resolve_routes
+from crisp_qwen.generation.qwen.flow import validate_flow
+from crisp_qwen.generation.qwen.batches import pattern_batches, training_schedule, validation_rows
+from crisp_qwen.data.zju.cohort_ids import CLASSES, TRAIN
+from crisp_qwen.data.spec import SPLITS
 
 
 def rows(views):
@@ -138,7 +138,7 @@ class DeltaTests(unittest.TestCase):
                 load_delta(params, base, path, sha, hashed)
 
     def test_fp32_resume_is_exact_after_rotation(self):
-        from train_zju_lfp import restore, snapshot
+        from crisp_qwen.generation.qwen.train import restore, snapshot
 
         key = "transformer_blocks.30.attn.to_k.weight"
         param = torch.nn.Parameter(torch.linspace(0, 1, 16).view(4, 4))
@@ -195,42 +195,11 @@ class DeltaTests(unittest.TestCase):
             self.assertTrue((old / DELTA).exists())
             self.assertTrue((new / "resume.pt").exists())
 
-    def test_export_has_no_optimizer_and_rejects_class_swap(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for label in CLASSES:
-                parent = root / label
-                d = parent / "step-00010"
-                d.mkdir(parents=True)
-                (parent / "latest").write_text(d.name)
-                config = dict(
-                    pattern=label,
-                    run_id=label,
-                    storage="compact",
-                    initial="init",
-                    model="q",
-                    prompt="test",
-                )
-                (parent / "config.json").write_text(json.dumps(config))
-                (d / DELTA).write_bytes(label.encode())
-                (d / "resume.pt").write_bytes(b"large")
-                (d / "validation.json").write_text(
-                    json.dumps(dict(pattern=label, run_id=label, step=10, adapter_sha=digest(d / DELTA)))
-                )
-            out = root / "inference"
-            export(root, out, 10)
-            self.assertEqual(len(list(out.rglob(DELTA))), len(CLASSES))
-            self.assertFalse(list(out.rglob("*.pt")))
-            cfg = out / CLASSES[0] / "config.json"
-            cfg.write_text(json.dumps(dict(read(cfg), pattern=CLASSES[1])))
-            with self.assertRaises(ValueError):
-                resolve_routes(out)
-
 
 class PairedCacheTests(unittest.TestCase):
     def test_vae_metadata_only_requires_identical_training_tensors(self):
         from safetensors.torch import save_file
-        from compare_zju_patterns import check_cache_pair
+        from analysis.cache_pair import check_cache_pair
 
         with TemporaryDirectory() as tmp:
             a, b = Path(tmp) / "a", Path(tmp) / "b"

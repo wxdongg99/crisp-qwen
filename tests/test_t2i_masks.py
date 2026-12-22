@@ -10,10 +10,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from t2i_mask_data import build, translated
-from t2i_mask_render import binarize, valid
-from train_t2i_mask import SOURCE_SHA, TRAINER, WEIGHTS, command, export_snapshots, verify
-from zju_common import digest, read
+from research.t2i.t2i_mask_data import build, translated
+from research.t2i.t2i_mask_render import binarize, valid
+from research.t2i.train_t2i_mask import SOURCE_SHA, TRAINER, WEIGHTS, command, export_snapshots, verify
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.core.io import read
 
 
 class T2IMasks(unittest.TestCase):
@@ -55,7 +56,7 @@ class T2IMasks(unittest.TestCase):
             self.assertEqual(read(route / "routes.json"), {"manifest": "panel", "weights": expected})
 
     def test_panel_includes_rejections_and_unpaired_history(self):
-        from analysis.t2i_compare import check_slots, paired_changes, summarize
+        from research.t2i.t2i_compare import check_slots, paired_changes, summarize
 
         rows = [
             dict(
@@ -88,7 +89,7 @@ class T2IMasks(unittest.TestCase):
             )
 
     def test_foreground_and_background_recover_unweighted_mse(self):
-        from analysis.t2i_velocity import fractions
+        from research.t2i.t2i_velocity import fractions
 
         e = np.array([[1.0, 3.0], [0.5, 4.0]])
         w = np.array([[0.0, 0.125], [1.0, 0.0]])
@@ -130,8 +131,8 @@ class T2IMasks(unittest.TestCase):
     def test_history_keeps_rejected_masks_and_separate_original_slots(self):
         if not all(importlib.util.find_spec(n) for n in ("cv2", "scipy")):
             self.skipTest("Use the CRISP interpreter for geometric diagnostics")
-        from analysis.t2i_history import historical
-        from zju_common import hash_bytes
+        from research.t2i.t2i_history import historical
+        from crisp_qwen.core.hashing import hash_bytes
         import csv
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -194,7 +195,7 @@ class T2IMasks(unittest.TestCase):
         if not all(importlib.util.find_spec(name) for name in ("scipy", "cv2")):
             self.skipTest("Use the CRISP interpreter for geometric diagnostics")
         spec = importlib.util.spec_from_file_location(
-            "mask_metrics", Path(__file__).resolve().parents[1] / "analysis/t2i_masks.py"
+            "mask_metrics", Path(__file__).resolve().parents[1] / "research/t2i/t2i_masks.py"
         )
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)

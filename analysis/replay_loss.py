@@ -8,13 +8,14 @@ from pathlib import Path
 import torch
 from safetensors import safe_open
 
-from zju_adapters import restore_weights
-from zju_common import atomic_json, digest, read, require
-from zju_compact import initial_sha
-from zju_flow import FlowInputs, FlowStep, model_with_lora, validate_flow
-from zju_lfp import snapshot_steps, validate_manifest
-from zju_protocol import CLASSES, VALIDATION
-from zju_vae import resolve_vae
+from crisp_qwen.generation.adapters.registry import restore_weights
+from crisp_qwen.core.io import atomic_json, read, require
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.adapters.compact import initial_sha
+from crisp_qwen.generation.qwen.flow import FlowInputs, FlowStep, model_with_lora, validate_flow
+from crisp_qwen.generation.qwen.views import snapshot_steps, validate_manifest
+from crisp_qwen.data.zju.cohort_ids import CLASSES, VALIDATION
+from crisp_qwen.generation.qwen.vae import resolve_vae
 
 
 def validation_bank(reference, views, model, vae):

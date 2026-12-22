@@ -4,10 +4,10 @@ import argparse
 from itertools import combinations
 from pathlib import Path
 
-from summarize_zju_mixed import collect
-from zju_cls_data import final_outputs, test_groups
-from zju_common import read, require, write_csv
-from zju_protocol import CLASSES, HOLDOUT
+from crisp_qwen.evaluation.zju.summary import collect
+from crisp_qwen.evaluation.zju.panels import final_outputs, test_groups
+from crisp_qwen.core.io import read, require, write_csv
+from crisp_qwen.data.zju.cohort_ids import CLASSES, HOLDOUT
 
 METRICS = ("accuracy", "macro_f1", "macro_ap", "small_ap", "large_ap", "ap_p", "pro")
 

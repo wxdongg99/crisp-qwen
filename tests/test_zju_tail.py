@@ -12,10 +12,17 @@ from types import SimpleNamespace
 
 import torch
 
-from zju_lfp import digest, validate_views
-from zju_pairs import CLASSES
-from zju_regional import guide_velocity
-from zju_tail import add_coverage, adamw_parameters, load_tail, perturb_text, save_tail, spatial_condition
+from crisp_qwen.generation.qwen.views import digest, validate_views
+from crisp_qwen.data.zju.cohort_ids import CLASSES
+from crisp_qwen.generation.qwen.regional import guide_velocity
+from crisp_qwen.generation.adapters.tail import (
+    add_coverage,
+    adamw_parameters,
+    load_tail,
+    perturb_text,
+    save_tail,
+    spatial_condition,
+)
 
 
 class Block(torch.nn.Module):

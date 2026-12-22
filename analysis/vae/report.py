@@ -9,7 +9,7 @@ from statistics import mean, median
 import numpy as np
 from PIL import Image
 
-from zju_common import atomic_json, read, require, write_csv
+from crisp_qwen.core.io import atomic_json, read, require, write_csv
 
 
 def load(path):

@@ -5,7 +5,7 @@ import math
 import unittest
 
 import torch
-from zju_muon import LoRAMuon
+from crisp_qwen.generation.adapters.muon import LoRAMuon
 
 
 def scalar_step(w, grad, momentum, lr):

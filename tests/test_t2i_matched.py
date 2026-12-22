@@ -3,8 +3,8 @@
 import unittest
 import numpy as np
 from PIL import Image
-from analysis.t2i_matched import joint_slots, validate_bitmap
-from zju_common import hash_bytes
+from research.t2i.t2i_matched import joint_slots, validate_bitmap
+from crisp_qwen.core.hashing import hash_bytes
 
 
 def candidates(flags, start):
@@ -52,7 +52,7 @@ class PairedMasks(unittest.TestCase):
 
 class EditConditions(unittest.TestCase):
     def test_only_the_treatment_may_differ(self):
-        from analysis.t2i_classify import match_slots
+        from research.t2i.t2i_classify import match_slots
 
         row = dict(
             key="dent_0",
@@ -80,7 +80,7 @@ class EditConditions(unittest.TestCase):
 
 class PairedScores(unittest.TestCase):
     def test_equal_product_weights_within_each_seed(self):
-        from analysis.t2i_ab_report import summaries
+        from research.t2i.t2i_ab_report import summaries
 
         pairs = []
         for c, xa, xb in [("grid", [1.0, 0.0], [0.0, 0.0]), ("leather", [0.0, 1.0], [0.5, 0.5])]:
@@ -96,7 +96,7 @@ class PairedScores(unittest.TestCase):
                 summaries(broken, ["grid", "leather"], [0, 1])
 
     def test_holdout_keeps_final_predictions_and_filters_by_index(self):
-        from analysis.t2i_ab_report import compare
+        from research.t2i.t2i_ab_report import compare
 
         truth = np.array([0, 1, 1])
         a = np.array([1, 0, 1])

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from analysis.t2i_transfer import (
+from research.t2i.t2i_transfer import (
     STEPS,
     confirmation_pairs,
     decide,
@@ -13,7 +13,7 @@ from analysis.t2i_transfer import (
     freeze,
     summarize,
 )
-from zju_common import write_csv
+from crisp_qwen.core.io import write_csv
 
 
 def stream():

@@ -6,12 +6,17 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from summarize_zju_mixed import collect, report, result_row
-from zju_cls_data import final_results, test_groups
-from zju_common import atomic_json, deterministic, digest, hash_bytes, pixel_ap, read, require, staged_dir
-from zju_loc_data import area_ap, check_test, evaluate, test_data
-from zju_protocol import HOLDOUT, REAL_IDS, SMALL_AREA, VALIDATION
-from zju_sets import GeneratedSet
+from crisp_qwen.evaluation.zju.summary import collect, report, result_row
+from crisp_qwen.evaluation.zju.panels import final_results, test_groups
+from crisp_qwen.core.io import atomic_json, read, require, staged_dir
+from crisp_qwen.core.tensors import deterministic
+from crisp_qwen.core.hashing import digest, hash_bytes
+from crisp_qwen.core.metrics import pixel_ap
+from crisp_qwen.evaluation.zju.localization import area_ap, check_test, evaluate, test_data
+from crisp_qwen.data.zju.cohort_ids import HOLDOUT, VALIDATION
+from crisp_qwen.data.spec import REAL_IDS
+from crisp_qwen.data.zju.protocol import SMALL_AREA
+from crisp_qwen.data.zju.sets import GeneratedSet
 
 
 def classification(folder, method, seed, target_hashes):

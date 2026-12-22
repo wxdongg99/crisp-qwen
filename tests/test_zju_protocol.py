@@ -1,7 +1,5 @@
 """Small regression cases for the signed run plans, shared helpers and source archive."""
 
-import hashlib
-import importlib.util
 import json
 import tempfile
 import unittest
@@ -11,18 +9,17 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from zju_cls_data import class_order, method_scale
-from zju_cls_data import test_batches as batch_sizes
-from zju_common import atomic_save, digest, pixel_ap, read
-from zju_full_bank import partition, validate_record
-from zju_protocol import (
-    CLASSES,
-    CONFIGS,
+from crisp_qwen.evaluation.zju.panels import class_order, method_scale
+from crisp_qwen.evaluation.zju.panels import test_batches as batch_sizes
+from crisp_qwen.core.tensors import atomic_save
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.core.metrics import pixel_ap
+from crisp_qwen.core.io import read
+
+from crisp_qwen.data.zju.cohort_ids import HOLDOUT, TRAIN, VALIDATION
+from crisp_qwen.core.io import CONFIGS
+from crisp_qwen.data.zju.protocol import (
     DEFAULT_BANK,
-    HOLDOUT,
-    REAL_IDS,
-    TRAIN,
-    VALIDATION,
     bank_plan,
     classification_plan,
     classifier_run,
@@ -30,6 +27,7 @@ from zju_protocol import (
     learning_rate,
     make_schedule,
 )
+from crisp_qwen.data.spec import REAL_IDS
 
 
 class PlanTests(unittest.TestCase):
@@ -116,13 +114,8 @@ class PlanTests(unittest.TestCase):
                 )
             )
             plan = bank_plan(path)
-        rows = [dict(key=f"{c}_{n:03}", label=c) for c in CLASSES for n in range(24)]
-        parts = partition(rows, [r for r in rows if int(r["key"][-3:]) < 4], plan)
-        self.assertEqual(sorted(map(len, parts.values())), [8, 8, 40, 40])
-        row = dict(rows[0], seed=291, guide_sha="x", mask_sha="y")
-        validate_record(row, dict(row, scale=12, calls=[11, 11]), plan)
-        with self.assertRaises(ValueError):
-            validate_record(row, dict(row, scale=3, calls=[40, 40]), plan)
+        self.assertEqual(plan["render_steps"], 11)
+        self.assertEqual(plan["ids_per_pattern"], 24)
 
     def test_dataset_contract_and_replay_order(self):
         self.assertEqual(len(REAL_IDS), TRAIN + VALIDATION + HOLDOUT)
@@ -148,7 +141,7 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(req.url, "git+https://github.com/huggingface/diffusers.git@" + pinned)
 
     def test_flow_saving_and_replay_share_checkpoints(self):
-        from zju_lfp import FLOW, snapshot_steps
+        from crisp_qwen.generation.qwen.views import FLOW, snapshot_steps
 
         self.assertIn(FLOW["replay_step"], snapshot_steps(FLOW["steps"]))
         self.assertEqual(snapshot_steps(1300, True), [120, 500, 1000, 1300])
@@ -168,30 +161,3 @@ class HelperTests(unittest.TestCase):
 
     def test_pixel_ap_preserves_ties(self):
         self.assertEqual(pixel_ap(np.array([0, 0, 1, 1]), np.ones(4)), 0.5)
-
-    def test_analysis_restore_is_complete_and_non_destructive(self):
-        module = CONFIGS.parent / "analysis/restore.py"
-        spec = importlib.util.spec_from_file_location("restore", module)
-        archive = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(archive)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive.restore(root)
-            paths = sorted(root.rglob("*.py"))
-            self.assertGreater(len(paths), 0)
-            for path in paths:
-                self.assertEqual(
-                    digest(path),
-                    hashlib.sha256(
-                        (archive.BASE / "archive" / path.relative_to(root)).read_bytes()
-                    ).hexdigest(),
-                )
-            archive.restore(root)
-            archive.restore(audit=root)
-            (root / "untracked.py").write_text("# newly created")
-            with self.assertRaisesRegex(ValueError, "untracked.py"):
-                archive.restore(audit=root)
-            paths[0].write_text("# local changes")
-            with self.assertRaises(FileExistsError):
-                archive.restore(root)
-            self.assertEqual(paths[0].read_text(), "# local changes")

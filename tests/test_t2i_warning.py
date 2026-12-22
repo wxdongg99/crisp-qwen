@@ -11,7 +11,7 @@ class DiversityTests(unittest.TestCase):
         "Requires the CRISP environment",
     )
     def test_shape_distance_drops_invalid_only_and_ignores_position_scale_and_rotation(self):
-        from analysis.t2i_diversity import distances, summarize
+        from research.t2i.t2i_diversity import distances, summarize
 
         a = np.zeros((256, 256), bool)
         b = a.copy()
@@ -32,7 +32,7 @@ class DiversityTests(unittest.TestCase):
         self.assertRaises(ValueError, summarize, matrix[1:3, 1:3])
 
     def test_seed_resampling_preserves_both_pair_endpoints(self):
-        from analysis.t2i_diversity import weighted_mean
+        from research.t2i.t2i_diversity import weighted_mean
 
         m = np.array([[np.nan, 0.5, 1], [0.5, np.nan, 0.7], [1, 0.7, np.nan]])
         values = weighted_mean(m, np.array([[1, 1, 1], [0, 2, 1], [2, 0, 1]]))
@@ -40,7 +40,7 @@ class DiversityTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("cv2") and importlib.util.find_spec("scipy"), "CRISP")
     def test_vanishing_normalized_mask_is_missing_not_diverse(self):
-        from analysis.t2i_diversity import distances
+        from research.t2i.t2i_diversity import distances
 
         a = np.zeros((256, 256), bool)
         a[0, 0] = a[255, 255] = True
@@ -63,7 +63,7 @@ def sample(i, group, mode="main"):
 
 class ForecastTests(unittest.TestCase):
     def test_an_onset_has_a_separate_alert_time_and_is_not_counted_twice(self):
-        from analysis.t2i_warning import examples
+        from research.t2i.t2i_warning import examples
 
         points = [sample(i, "a") for i in range(6)]
         for p, m, d in zip(points, [0.2, 0.3, 0.4, 0.5, 0.6, 0.7], [0.5, 0.5, 0.55, 0.5, 0.46, 0.48]):
@@ -78,7 +78,7 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(rows[0]["far"], 0)
 
     def test_editing_future_outcomes_cannot_change_features(self):
-        from analysis.t2i_warning import examples
+        from research.t2i.t2i_warning import examples
 
         seq = [sample(i, "a") for i in range(8)]
         a = examples(seq)
@@ -92,7 +92,7 @@ class ForecastTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "CRISP")
     def test_no_test_defect_or_secondary_panel_in_fit(self):
-        from analysis.t2i_warning import examples, fit_folds
+        from research.t2i.t2i_warning import examples, fit_folds
 
         groups = ["a", "b", "c", "d"]
         rows = [
@@ -114,7 +114,7 @@ class ForecastTests(unittest.TestCase):
 
 class AssessmentTests(unittest.TestCase):
     def test_paired_bootstrap_does_not_invent_change_from_identical_draws(self):
-        from analysis.t2i_warning_audit import paired
+        from research.t2i.t2i_warning_audit import paired
 
         hit = np.array([1.0, 1.0, 0.0, 1.0, 0.0])
         mat = np.abs(hit[:, None] - hit[None, :])
@@ -126,7 +126,7 @@ class AssessmentTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("sklearn"), "CRISP")
     def test_count_misses_and_no_alerts_without_treating_undefined_rates_as_zero(self):
-        from analysis.t2i_warning_audit import evaluate
+        from research.t2i.t2i_warning_audit import evaluate
 
         records = [dict(group="a", onset=v, alert=0, score=float(s)) for s, v in enumerate([0, 0, 1])]
         q = evaluate(records, "onset")
@@ -140,8 +140,9 @@ class AssessmentTests(unittest.TestCase):
     def test_locked_predictions_reject_tampering(self):
         import tempfile
         from pathlib import Path
-        from analysis.t2i_warning_audit import check_lock
-        from zju_common import digest, atomic_json
+        from research.t2i.t2i_warning_audit import check_lock
+        from crisp_qwen.core.hashing import digest
+        from crisp_qwen.core.io import atomic_json
 
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -163,7 +164,7 @@ class AssessmentTests(unittest.TestCase):
 
 class Resolution(unittest.TestCase):
     def test_canvas_scaling_preserves_sparse_foreground_at_all_input_sizes(self):
-        from analysis.t2i_dense_score import standard_shape
+        from research.t2i.t2i_dense_score import standard_shape
 
         for h, w in [(256, 256), (97, 224), (512, 512)]:
             m = np.zeros((h, w), bool)
@@ -175,7 +176,7 @@ class Resolution(unittest.TestCase):
 
 class ViewerTests(unittest.TestCase):
     def test_no_value_is_displayed_for_unobserved_steps(self):
-        from analysis.t2i_warning_view import attach
+        from research.t2i.t2i_warning_view import attach
 
         row = dict(group="a", mode="main", step=600, match=0.55, diversity=0.33, loss=0.02)
         scored = dict(
@@ -203,7 +204,7 @@ class ViewerTests(unittest.TestCase):
 
 class RobustnessTests(unittest.TestCase):
     def test_deleting_one_seed_removes_all_its_pairs(self):
-        from analysis.t2i_warning_stability import deletions
+        from research.t2i.t2i_warning_stability import deletions
 
         mat = np.array([[np.nan, 0.1, 0.4], [0.1, np.nan, 0.7], [0.4, 0.7, np.nan]])
         m, d = deletions(np.array([1.0, 0.0, 0.5]), mat)
@@ -211,7 +212,7 @@ class RobustnessTests(unittest.TestCase):
         np.testing.assert_allclose(d, [0.7, 0.4, 0.1])
 
     def test_max_shift_is_joint_across_layers_not_one_shift_per_layer(self):
-        from analysis.t2i_warning_stability import shift_max
+        from research.t2i.t2i_warning_stability import shift_max
 
         a = np.array([[1.0, 0.0], [0.0, 1.0]])
         b = np.array([[0.0, 1.0], [1.0, 0.0]])
@@ -223,7 +224,7 @@ class RobustnessTests(unittest.TestCase):
 
 class DisplayIntegrity(unittest.TestCase):
     def test_modified_prediction_cannot_be_rendered(self):
-        from analysis.t2i_warning_view import verified_decisions
+        from research.t2i.t2i_warning_view import verified_decisions
 
         original = dict(
             group="x",
@@ -245,7 +246,7 @@ class DisplayIntegrity(unittest.TestCase):
 
 class Eligibility(unittest.TestCase):
     def test_strict_risk_set_has_to_be_visible_at_issue_time(self):
-        from analysis.t2i_warning_stability import eligible
+        from research.t2i.t2i_warning_stability import eligible
 
         row = dict(at_risk=1, features={"masks": [0.1, 0.03, -0.1, 0.0]})
         self.assertTrue(eligible(row, "strict"))

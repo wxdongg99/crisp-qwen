@@ -5,7 +5,7 @@ Use `new_crisp_qwen_img2img` for generation, training, checkpoint verification a
 ```bash
 source configs/paths.env
 "$QWEN_PYTHON" -m pip install -r requirements.txt
-CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=src:. "$QWEN_PYTHON" -m unittest discover -s tests
 ```
 
 Verified versions:
@@ -36,5 +36,5 @@ The official trainer import check passes:
 train_dreambooth_lora_qwenimage21_img2img.py --help
 ```
 
-[ZJU pilot instructions](ZJU_PILOT.md) cover the paired exporter, LoRA and
+[ZJU pilot instructions](../results/20261216-zju-pilot/README.md) cover the paired exporter, LoRA and
 token training, inference, and the separate environment for CRISP evaluation.

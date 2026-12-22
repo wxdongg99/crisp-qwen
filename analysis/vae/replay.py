@@ -13,10 +13,11 @@ from diffusers import AutoencoderKLQwenImage21
 from PIL import Image
 from safetensors.torch import save_file
 
-import render_zju_tail
-import zju_render
-from zju_common import digest, read, require, write_csv
-from zju_regional import decode
+import crisp_qwen.generation.qwen.cfg as render_zju_tail
+import crisp_qwen.generation.qwen.render as zju_render
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.core.io import read, require, write_csv
+from crisp_qwen.generation.qwen.regional import decode
 
 
 @torch.no_grad()

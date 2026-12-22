@@ -4,9 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from PIL import Image
-from anomaly_data import prepare
-from dataset_spec import profile
-from zju_common import read, atomic_json, digest
+from crisp_qwen.data.adapters.anomalydiffusion import prepare
+from crisp_qwen.data.spec import profile
+from crisp_qwen.core.io import read, atomic_json
+from crisp_qwen.core.hashing import digest
 
 
 class ArchiveReplay(unittest.TestCase):
@@ -96,7 +97,7 @@ class ArchiveReplay(unittest.TestCase):
     def test_evaluation_rejects_a_substituted_original_after_export(self):
         import shutil
         from types import SimpleNamespace
-        from crisp_eval.workflow import conditions
+        from crisp_qwen.evaluation.native.workflow import conditions
 
         self.prepare()
         out = self.root / "sets/method/widget/abrasion"

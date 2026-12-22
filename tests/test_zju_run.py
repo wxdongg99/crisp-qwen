@@ -8,11 +8,14 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PIL import Image
 
-from zju_common import atomic_json, digest, hash_bytes, locked, run_queue, staged_dir
-from zju_pairs import fingerprint
-from zju_protocol import IMAGE_SIZE
-from zju_run import ImageRun, image_path
-from zju_sets import ldm_records, render_records
+from crisp_qwen.core.io import atomic_json, locked, staged_dir
+from crisp_qwen.core.hashing import digest, hash_bytes
+from crisp_qwen.core.queue import run_queue
+from crisp_qwen.core.images import fingerprint
+from crisp_qwen.core.geometry import IMAGE_SIZE
+from crisp_qwen.core.records import ImageRun, image_path
+from crisp_qwen.data.zju.sets import ldm_records
+from crisp_qwen.data.export import render_records
 
 
 class RunTests(unittest.TestCase):

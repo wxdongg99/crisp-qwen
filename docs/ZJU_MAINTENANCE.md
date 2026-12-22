@@ -1,10 +1,10 @@
 # ZJU 实验配置和回归检查
 
-[顺序训练的 GPU 核验](ZJU_SEQUENTIAL_LORA.md)记录了四次加载 DiT 的显存变化和首个快照前的恢复边界。
+[顺序训练的 GPU 核验](../results/20261218-zju-sequential-lora/README.md)记录了四次加载 DiT 的显存变化和首个快照前的恢复边界。
 
 ## 把分类训练改成 20 轮
 
-在新实验的 [zju_classification.json](../configs/zju_classification.json) 中只改 `epochs`，然后按[分类步骤](ZJU_CLASSIFICATION.md)准备输入。也可以先把模板复制到一个新的分类目录，单独改该目录的 `protocol.json`。生成缓存后该协议的 SHA-256 会写入清单，修改旧实验的协议会导致断点和输入核验失败。分类器默认仍为 40 轮。
+在新实验的 [zju_classification.json](../configs/zju_classification.json) 中只改 `epochs`，然后按[分类步骤](../results/20261218-zju-classification/README.md)准备输入。也可以先把模板复制到一个新的分类目录，单独改该目录的 `protocol.json`。生成缓存后该协议的 SHA-256 会写入清单，修改旧实验的协议会导致断点和输入核验失败。分类器默认仍为 40 轮。
 
 |输入行数|重复次数|批大小|轮数|每轮更新|总更新|完成多少轮后衰减|
 |---:|---:|---:|---:|---:|---:|---|
@@ -20,7 +20,7 @@
 
 ```bash
 source configs/paths.env
-PYTHONPATH=scripts "$CRISP_PYTHON" - "$CLASSIFIER_RUN" <<'PY'
+PYTHONPATH=src:. "$CRISP_PYTHON" - "$CLASSIFIER_RUN" <<'PY'
 import sys
 from pathlib import Path
 from zju_protocol import classifier_run
@@ -33,11 +33,11 @@ PY
 
 |维护点|位置|
 |---|---|
-|读 JSON、流式 SHA-256、原子保存、CSV、确定性设置、像素 AP|[zju_common.py](../scripts/zju_common.py)|
-|真实样本编号、训练与验证划分、步数、学习率和定位采样|[zju_protocol.py](../scripts/zju_protocol.py)|
-|分类输入、分组、标签、测试批次与指标|[zju_cls_data.py](../scripts/zju_cls_data.py)|
-|定位输入、网络初始化、真实测试图、定位指标|[zju_loc_data.py](../scripts/zju_loc_data.py)|
-|批量图像编辑、文本向量、变化指标|[zju_edit.py](../scripts/zju_edit.py)、[zju_tokens.py](../scripts/zju_tokens.py)、[zju_edit_metrics.py](../scripts/zju_edit_metrics.py)|
+|读 JSON、流式 SHA-256、原子保存、CSV、确定性设置、像素 AP|[zju_common.py](../src/crisp_qwen/core/io.py)|
+|真实样本编号、训练与验证划分、步数、学习率和定位采样|[zju_protocol.py](../src/crisp_qwen/data/zju/protocol.py)|
+|分类输入、分组、标签、测试批次与指标|[zju_cls_data.py](../src/crisp_qwen/evaluation/zju/panels.py)|
+|定位输入、网络初始化、真实测试图、定位指标|[zju_loc_data.py](../src/crisp_qwen/evaluation/zju/localization.py)|
+|批量图像编辑、文本向量、变化指标|[zju_edit.py](../src/crisp_qwen/generation/qwen/edit.py)、[zju_tokens.py](../src/crisp_qwen/generation/adapters/tokens.py)、[zju_edit_metrics.py](../src/crisp_qwen/evaluation/zju/edits.py)|
 |各布种掩膜数、生成参数、定位训练预算|[zju_cfg345.json](../configs/zju_cfg345.json)|
 |早期定位对照的训练预算|[pilot protocol](../configs/zju_pilot/protocol.json)|
 |LoRA 与 DiT 的保存节点、验证时间索引、Muon 回放节点|[zju_lfp_8k.json](../configs/zju_lfp_8k.json) 的 `schedule`|
@@ -47,22 +47,22 @@ PY
 
 ## 适配器和校验
 
-渲染用适配器的 `checkpoint` 解析单份权重，按布种的清单由 [zju_routes.py](../scripts/zju_routes.py) 校验。`config["spatial"]` 只记录 tail 是否训练了 LFP 投影。`needs_coverage(config)` 表示采样是否必须提供覆盖率。`--no-spatial` 的 tail 默认可以全局引导，显式传 `--cfg` 和 `--bank` 可使用分区引导。带投影的 tail 仍需要覆盖率。v2 必须有 `run.json`、`result.json` 和图像账本才能导入，未完成时先用原命令加 `--resume` 续跑。
+渲染用适配器的 `checkpoint` 解析单份权重，按布种的清单由 [zju_routes.py](../src/crisp_qwen/generation/qwen/routes.py) 校验。`config["spatial"]` 只记录 tail 是否训练了 LFP 投影。`needs_coverage(config)` 表示采样是否必须提供覆盖率。`--no-spatial` 的 tail 默认可以全局引导，显式传 `--cfg` 和 `--bank` 可使用分区引导。带投影的 tail 仍需要覆盖率。v2 必须有 `run.json`、`result.json` 和图像账本才能导入，未完成时先用原命令加 `--resume` 续跑。
 
 
-新增训练权重时，在 [zju_adapters.py](../scripts/zju_adapters.py) 实现适配器并加入 ADAPTERS。训练入口读取其默认学习率、快照计划、前向准备和条件处理，渲染入口读取提示词、文本钩子和载入函数。适配器负责专属权重核验，协议、样本顺序、优化器步数和随机状态由共用代码检查。已有存储模型可以复用。新的序列化格式仍需对应的读写和完整性测试。按布种的 tail 继续保留压缩增量，降低常驻磁盘空间。
+新增训练权重时，在 [zju_adapters.py](../src/crisp_qwen/generation/adapters/registry.py) 实现适配器并加入 ADAPTERS。训练入口读取其默认学习率、快照计划、前向准备和条件处理，渲染入口读取提示词、文本钩子和载入函数。适配器负责专属权重核验，协议、样本顺序、优化器步数和随机状态由共用代码检查。已有存储模型可以复用。新的序列化格式仍需对应的读写和完整性测试。按布种的 tail 继续保留压缩增量，降低常驻磁盘空间。
 
-[默认训练](ZJU_IMG2IMG_FLOW.md)依次训练独立布种 LoRA。传 `--pattern pattern16` 选择单一布种的训练和验证子集，传 `--tune tail` 才切换到最后两块微调。每种布料单独建目录，`--pattern-root` 通过目标类别选权重，`--scales 3` 进行全局 CFG。每次只激活一个 LoRA。流训练核验器的 `--runs` 可比较同类权重的完整记录。旧 `--tail-runs` 保留短提示词 tail 限制。[独立 LoRA 2k 补充实验](ZJU_PATTERN_LORA.md)已通过四布种全量生成和三种子评测。
+[默认训练](ZJU_IMG2IMG_FLOW.md)依次训练独立布种 LoRA。传 `--pattern pattern16` 选择单一布种的训练和验证子集，传 `--tune tail` 才切换到最后两块微调。每种布料单独建目录，`--pattern-root` 通过目标类别选权重，`--scales 3` 进行全局 CFG。每次只激活一个 LoRA。流训练核验器的 `--runs` 可比较同类权重的完整记录。旧 `--tail-runs` 保留短提示词 tail 限制。[独立 LoRA 2k 补充实验](../results/20261218-zju-pattern-lora/README.md)已通过四布种全量生成和三种子评测。
 
 ## 环境和校验
 
 从仓库根目录运行 `source configs/paths.env` 和 `tools/check`。最小检查用 `tools/check --core`。两套 Python、依赖组和可跳过的测试见[环境矩阵](ENVIRONMENT.md)。所有训练与核验前置条件在 `python -O` 下仍生效。归档文件保持原字节，不参与格式化。
 
 
-[requirements.txt](../requirements.txt) 将 diffusers 固定到与[第三方源码](../third_party/diffusers/UPSTREAM.md)匹配的提交。Qwen 训练环境用 Python 3.11。升级时先检查 [qwen_compat](../scripts/qwen_compat.py) 和 [Qwen 契约测试](../tests/test_qwen_contracts.py)，同步核对固定版本和内置示例来源，重跑 [DiT 的等比例 CFG 对照](ZJU_DIT.md) 与训练前向校验。CRISP 的训练、分类和定位仍在独立环境中运行。
+[requirements.txt](../requirements.txt) 将 diffusers 固定到与[第三方源码](../third_party/diffusers/UPSTREAM.md)匹配的提交。Qwen 训练环境用 Python 3.11。升级时先检查 [qwen_compat](../src/crisp_qwen/generation/qwen/compat.py) 和 [Qwen 契约测试](../tests/test_qwen_contracts.py)，同步核对固定版本和内置示例来源，重跑 [DiT 的等比例 CFG 对照](../results/20261216-zju-dit/README.md) 与训练前向校验。CRISP 的训练、分类和定位仍在独立环境中运行。
 
 ```bash
-CUDA_VISIBLE_DEVICES="" PYTHONPATH=scripts "$QWEN_PYTHON" -m unittest discover -s tests
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=src:. "$QWEN_PYTHON" -m unittest discover -s tests
 python analysis/restore.py
 ```
 
@@ -80,5 +80,5 @@ python analysis/restore.py
 ### 补充回归
 
 - 以 `49e5ae2` 为基线的首次回放包括 LoRA 和 tail 各 120 步，以及同一批条件的 64 张预览。原始 LoRA 导出在文件头中存在无序集合。当前导出规范化元数据，在两个不同 Python 哈希种子下用小模型验证字节一致。
-- 历史 64 组试跑和 2,000 组 LDM 导入属于接口验证。旧 JPEG 的 248 组差异与新版处理见 [Q95 说明](ZJU_Q95.md)。
+- 历史 64 组试跑和 2,000 组 LDM 导入属于接口验证。旧 JPEG 的 248 组差异与新版处理见 [Q95 说明](../results/20261216-zju-q95/README.md)。
 - 第二轮重构在 CPU 上复算历史 20 个分类器的 logits、9 个定位器的预测和两组 LoRA 8k、四个布种 tail 2k 的验证表。分类逐种子、混淆矩阵和汇总、定位汇总与训练验证 CSV 均与旧文件逐字节一致。此次复算不包含重新训练生成器。

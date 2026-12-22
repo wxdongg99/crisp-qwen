@@ -3,14 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
-export PYTHONPATH="$PWD/scripts" PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+export PYTHONPATH="$PWD/src:$PWD/scripts:$PWD" PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
 python_bin=${QWEN_PYTHON:-python3}
 mode=${1:-all}
 case "$mode" in
   all|--core) ;;
   *) echo "Usage: tools/check [--core]" >&2; exit 2 ;;
 esac
-paths=(scripts tests analysis/vae analysis/mvtec_transfer analysis/*.py)
+paths=(src research scripts tests analysis/vae analysis/mvtec_transfer analysis/*.py)
 if command -v "${RUFF:-ruff}" >/dev/null; then
   "${RUFF:-ruff}" check "${paths[@]}"
   "${RUFF:-ruff}" format --check "${paths[@]}"
@@ -22,18 +22,17 @@ fi
 cache=$(mktemp -d)
 trap 'rm -rf -- "$cache"' EXIT
 PYTHONPYCACHEPREFIX="$cache" "$python_bin" -m compileall -q "${paths[@]}"
-"$python_bin" analysis/restore.py
 "$python_bin" -O -m unittest tests.test_repository tests.test_zju_cohort tests.test_evaluation_policy
 if [[ $mode == --core ]]; then
   "$python_bin" -m unittest tests.test_model_download tests.test_zju_normals tests.test_zju_rotation \
     tests.test_zju_pairs tests.test_zju_maskbank tests.test_zju_run tests.test_dataset_workflow tests.test_mvtec_transfer tests.test_t2i_masks tests.test_t2i_validation tests.test_t2i_policy tests.test_t2i_transfer \
-    tests.test_experiment tests.test_conditions tests.test_crisp_evaluation tests.test_t2i_spectra tests.test_t2i_dense tests.test_t2i_resume tests.test_t2i_warning tests.test_t2i_trends tests.test_t2i_matched
+    tests.test_experiment tests.test_conditions tests.test_crisp_evaluation tests.test_t2i_spectra tests.test_t2i_dense tests.test_t2i_resume tests.test_t2i_warning tests.test_t2i_trends tests.test_t2i_matched tests.test_reliability
   exit
 fi
 "$python_bin" -c 'import sys; print("Qwen", sys.version); import diffusers, peft, torch'
 "$python_bin" -m unittest discover -s tests
 if [[ -n ${CRISP_PYTHON:-} ]]; then
-  export PYTHONPATH="$PWD/scripts${CRISP_REPO:+:$CRISP_REPO}${TAMING_REPO:+:$TAMING_REPO}"
+  export PYTHONPATH="$PWD/src:$PWD/scripts:$PWD${CRISP_REPO:+:$CRISP_REPO}${TAMING_REPO:+:$TAMING_REPO}"
   PYTHONPYCACHEPREFIX="$cache" "$CRISP_PYTHON" -m compileall -q "${paths[@]}"
   "$CRISP_PYTHON" -c 'import sys; print("CRISP",sys.version); import scipy, sklearn, lpips, matplotlib'
   "$CRISP_PYTHON" -m unittest discover -s tests

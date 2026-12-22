@@ -5,8 +5,8 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from run_zju import prepare_condition
-from zju_pairs import GUIDE, interpolate, mark
+from crisp_qwen.cli.edit import prepare_condition
+from crisp_qwen.core.images import GUIDE, interpolate, mark
 
 
 class GuideTests(unittest.TestCase):

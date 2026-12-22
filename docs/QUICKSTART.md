@@ -82,4 +82,4 @@ tools/experiment --run "$OUTPUT_ROOT/candle-smoke" --dataset visa --category can
 
 复制 [mvtec.json](../configs/datasets/mvtec.json) 或 [visa.json](../configs/datasets/visa.json)，通过 `--dataset /path/to/custom.json` 指定。可设置根目录环境变量、`labels` 名单、掩膜后缀、划分、提示词模板、背景来源和缩放。模板变量为 `{category}` 与 `{label}`。矩形源图可以 `stretch` 拉伸或 `pad` 等比缩放补边，图像用 Lanczos，掩膜用最近邻。Qwen 当前只支持 256 × 256 训练画布。该尺寸由模型和缓存布局约束，其他尺寸会提前报错。非三分之一划分可训练、导出，需配套其他评测器。
 
-[ZJU 配置](../configs/datasets/zju.json)保留固定编号和混合布种协议。不同存储格式应在[数据适配层](../scripts/anomaly_data.py)提供读写转换，模型与训练调度只依赖显式的[训练和验证编号](../scripts/dataset_spec.py)。
+[ZJU 配置](../configs/datasets/zju.json)保留固定编号和混合布种协议。不同存储格式应在[数据适配层](../scripts/anomaly_data.py)提供读写转换，模型与训练调度只依赖显式的[训练和验证编号](../src/crisp_qwen/data/spec.py)。

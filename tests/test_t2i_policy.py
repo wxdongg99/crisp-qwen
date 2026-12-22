@@ -8,13 +8,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from analysis.t2i_selection import quality, select
-from analysis.t2i_stopping import cross_fit
-from t2i_alignment import first_signal, lar
-from t2i_policy import budgets, signature
-from t2i_monitor import monitored_accelerator
-from train_t2i_mask import collect_validation, monitoring
-from zju_common import write_csv
+from research.t2i.t2i_selection import quality, select
+from research.t2i.t2i_stopping import cross_fit
+from research.t2i.t2i_alignment import first_signal, lar
+from research.t2i.t2i_policy import budgets, signature
+from research.t2i.t2i_monitor import monitored_accelerator
+from research.t2i.train_t2i_mask import collect_validation, monitoring
+from crisp_qwen.core.io import write_csv
 from tests.test_t2i_validation import panel
 
 
@@ -129,7 +129,9 @@ class PolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             example = {"grid/a": dict(step=0, rank=4.0, correlation=None)}
-            with patch("t2i_monitor.measure", return_value=example), patch("t2i_monitor.validate") as val:
+            with patch("research.t2i.t2i_monitor.measure", return_value=example), patch(
+                "research.t2i.t2i_monitor.validate"
+            ) as val:
                 acc = monitored_accelerator(
                     Base, [], {}, {}, root, probes={"grid/a": None}, feature_steps=[0]
                 )()

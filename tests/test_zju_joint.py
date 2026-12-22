@@ -14,13 +14,15 @@ import torch
 from safetensors.torch import load_file
 
 from tests.test_zju_adapters import tiny
-from zju_adapters import TokenLoRA, LoRA, restore_weights
-from zju_common import atomic_json, digest
-from zju_flow import configure_lora, FlowStep
-from zju_joint import PREFIX, TOKENS, check_steps
-from zju_prompt_graph import capture_word
-from zju_protocol import CLASSES
-from zju_tokens import FabricTokens
+from crisp_qwen.generation.adapters.registry import LoRA, restore_weights
+from crisp_qwen.generation.adapters.embedding import TokenLoRA
+from crisp_qwen.core.io import atomic_json
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.qwen.flow import configure_lora, FlowStep
+from crisp_qwen.generation.adapters.joint import PREFIX, TOKENS, check_steps
+from crisp_qwen.generation.qwen.prompt_graph import capture_word
+from crisp_qwen.data.zju.cohort_ids import CLASSES
+from crisp_qwen.generation.adapters.tokens import FabricTokens
 
 
 class JointTests(unittest.TestCase):

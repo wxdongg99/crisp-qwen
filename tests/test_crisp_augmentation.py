@@ -7,10 +7,18 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from zju_augment import CRISP, augmentation_options, crisp_view, fresh_views, protect_support
-from zju_lfp import reduce_mask, validate_manifest, view_slots
-from zju_pattern import training_schedule
-from zju_protocol import CLASSES, REAL_IDS, SIZE, TRAIN, VALIDATION
+from crisp_qwen.generation.qwen.augment import (
+    CRISP,
+    augmentation_options,
+    crisp_view,
+    fresh_views,
+    protect_support,
+)
+from crisp_qwen.generation.qwen.views import reduce_mask, validate_manifest, view_slots
+from crisp_qwen.generation.qwen.batches import training_schedule
+from crisp_qwen.data.zju.cohort_ids import CLASSES, TRAIN, VALIDATION
+from crisp_qwen.data.spec import REAL_IDS
+from crisp_qwen.core.geometry import SIZE
 
 
 class CrispAugmentation(unittest.TestCase):
@@ -36,7 +44,10 @@ class CrispAugmentation(unittest.TestCase):
         self.mask[0, 0] = True
         self.assertTrue(crisp_view(self.img, self.mask, 1, 23)[1].any())
         sources = [(self.img, self.mask, dict(key="a"))]
-        with patch("zju_augment.crisp_view", return_value=(self.img, self.mask, dict(view=0))):
+        with patch(
+            "crisp_qwen.generation.qwen.augment.crisp_view",
+            return_value=(self.img, self.mask, dict(view=0)),
+        ):
             with self.assertRaisesRegex(ValueError, "distinct"):
                 list(fresh_views(sources, [(0, 0), (0, 1)], 23))
 
@@ -147,9 +158,9 @@ class CrispAugmentation(unittest.TestCase):
         from tests import require_qwen
 
         require_qwen()
-        from cache_zju_lfp import align_clean
+        from crisp_qwen.generation.qwen.features import align_clean
         from safetensors.torch import save_file
-        from zju_common import digest
+        from crisp_qwen.core.hashing import digest
 
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -200,7 +211,7 @@ class CrispAugmentation(unittest.TestCase):
                 align()
 
     def test_full_rotation_fits_label_and_never_reflects_the_defect(self):
-        from zju_augment import DefectTransform
+        from crisp_qwen.generation.qwen.augment import DefectTransform
 
         foreground = np.zeros((SIZE, SIZE), dtype=bool)
         foreground[0, 0] = True
@@ -228,7 +239,7 @@ class CrispAugmentation(unittest.TestCase):
             self.assertFalse(mask[[0, -1], :].any() or mask[:, [0, -1]].any())
 
     def test_v2_replay_keeps_tiny_corner_support(self):
-        from zju_augment import DefectTransform, CRISP_V2
+        from crisp_qwen.generation.qwen.augment import DefectTransform, CRISP_V2
 
         tiny = np.zeros((SIZE, SIZE), dtype=bool)
         tiny[231:234, 0] = 1
@@ -246,7 +257,7 @@ class CrispAugmentation(unittest.TestCase):
         self.assertEqual(len({x.tobytes() for x, _, _ in batch}), 3)
 
     def test_paired_probability_uses_identical_slots_for_shared_steps(self):
-        from zju_augment import CRISP_V2
+        from crisp_qwen.generation.qwen.augment import CRISP_V2
 
         keys = [k for k, v in REAL_IDS.items() if v == "train"]
         slots = view_slots(24, 23, 36, 1)

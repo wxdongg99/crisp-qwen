@@ -5,10 +5,13 @@ import csv
 from pathlib import Path
 from statistics import mean
 
-from zju_common import digest, read, require, write_csv
-from zju_gallery import write_gallery
-from zju_protocol import SIZE, SMALL_AREA
-from zju_sets import GeneratedSet, fabric, valid_name
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.core.io import read, require, write_csv
+from analysis.gallery import write_gallery
+from crisp_qwen.core.geometry import SIZE
+from crisp_qwen.data.zju.protocol import SMALL_AREA
+from crisp_qwen.data.zju.sets import GeneratedSet, fabric
+from crisp_qwen.core.naming import valid_name
 
 FIELDS = ("inside", "outside", "far", "edit_ap", "pink_fraction")
 NAMES = {"ldm": "LDM Normal 20k", "lora": "共享 LoRA 2k", "patterns": "独立 tail 2k"}

@@ -8,10 +8,12 @@ from tempfile import TemporaryDirectory
 
 import torch
 
-from zju_common import atomic_json, digest
-from zju_continuation import check_indices, parent_run, splice
-from zju_pattern import schedule_sha
-from zju_protocol import CLASSES, TRAIN, VALIDATION, SPLITS
+from crisp_qwen.core.io import atomic_json
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.qwen.continuation import check_indices, parent_run, splice
+from crisp_qwen.generation.qwen.batches import schedule_sha
+from crisp_qwen.data.zju.cohort_ids import CLASSES, TRAIN, VALIDATION
+from crisp_qwen.data.spec import SPLITS
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
 try:

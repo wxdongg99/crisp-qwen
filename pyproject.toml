@@ -15,13 +15,16 @@ dev = ["ruff==0.14.1"]
 
 # This project runs from a checkout. Install dependency groups without packaging local data.
 [tool.setuptools]
-packages = []
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.ruff]
 target-version = "py38"
 line-length = 106
-extend-exclude = ["analysis/archive", "third_party", "official", "outputs", "models"]
-src = ["scripts", "."]
+extend-exclude = ["third_party", "official", "outputs", "models"]
+src = ["src", ".", "scripts"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "S101"]

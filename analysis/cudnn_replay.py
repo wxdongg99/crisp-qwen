@@ -7,10 +7,12 @@ import numpy as np
 import torch
 from torchvision.models import resnet34
 
-from zju_cls_data import final_outputs, test_groups
-from zju_cls_engine import layout, normalized, predict
-from zju_common import deterministic, digest, read, require, write_csv
-from zju_protocol import CLASSES
+from crisp_qwen.evaluation.zju.panels import final_outputs, test_groups
+from crisp_qwen.evaluation.zju.engine import layout, normalized, predict
+from crisp_qwen.core.tensors import deterministic
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.core.io import read, require, write_csv
+from crisp_qwen.data.zju.cohort_ids import CLASSES
 
 
 def replay(run, test, rows, enabled):

@@ -1,0 +1,9 @@
+"""Geometry shared by all 256px editing datasets."""
+
+SIZE = 256
+IMAGE_SIZE = (SIZE, SIZE)
+GRID = SIZE // 16
+TARGET_TOKENS = GRID * GRID
+GUIDE_SLOTS = TARGET_TOKENS // 4
+LATENT_CHANNELS = 64
+TAIL_COUNT = 2

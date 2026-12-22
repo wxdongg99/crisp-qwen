@@ -7,8 +7,9 @@ from time import perf_counter
 import numpy as np
 import torch
 
-from zju_common import digest, read, require
-from zju_lfp import CRISP_V2, examples, validate_manifest
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.core.io import read, require
+from crisp_qwen.generation.qwen.views import CRISP_V2, examples, validate_manifest
 
 
 def benchmark(inputs, data):

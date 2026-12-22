@@ -8,11 +8,12 @@ from types import SimpleNamespace
 import numpy as np
 from PIL import Image
 
-from summarize_zju_mixed import report, result_row
-from zju_classification import prepare_protocol
-from zju_common import read
-from zju_pairs import normal_rgb
-from zju_protocol import CLASSES, CONFIGS, HOLDOUT
+from crisp_qwen.evaluation.zju.summary import report, result_row
+from crisp_qwen.evaluation.zju.prepare import prepare_protocol
+from crisp_qwen.core.io import read
+from crisp_qwen.data.zju.pairs import normal_rgb
+from crisp_qwen.data.zju.cohort_ids import CLASSES, HOLDOUT
+from crisp_qwen.core.io import CONFIGS
 
 
 class EvaluationPolicy(unittest.TestCase):

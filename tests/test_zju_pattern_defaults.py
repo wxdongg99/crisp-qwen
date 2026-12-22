@@ -10,10 +10,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from train_zju_lfp import parse_args, run, training_jobs
-from zju_adapters import LoRA
-from zju_lfp import FLOW
-from zju_protocol import CLASSES
+from crisp_qwen.generation.qwen.train import parse_args, run, training_jobs
+from crisp_qwen.generation.adapters.registry import LoRA
+from crisp_qwen.generation.qwen.views import FLOW
+from crisp_qwen.data.zju.cohort_ids import CLASSES
 
 
 class PatternDefaults(unittest.TestCase):
@@ -32,7 +32,7 @@ class PatternDefaults(unittest.TestCase):
         (out / "latest").write_text(f"step-{steps:05}")
 
     def test_default_runs_four_separate_loras(self):
-        with patch("train_zju_lfp.train") as mock:
+        with patch("crisp_qwen.generation.qwen.train.train") as mock:
             run(self.args())
         self.assertEqual([c.args[0].pattern for c in mock.call_args_list], CLASSES)
         self.assertEqual(len({id(c.args[2]) for c in mock.call_args_list}), len(CLASSES))
@@ -94,8 +94,8 @@ class PatternDefaults(unittest.TestCase):
         with patch("torch.cuda.is_available", return_value=True), patch(
             "torch.cuda.Stream"
         ) as stream, patch("torch.cuda.reset_peak_memory_stats"), patch(
-            "train_zju_lfp.log_device_memory"
-        ) as boundary, patch("train_zju_lfp.train") as train:
+            "crisp_qwen.generation.qwen.train.log_device_memory"
+        ) as boundary, patch("crisp_qwen.generation.qwen.train.train") as train:
             run(self.args())
         stream.assert_called_once_with()
         self.assertEqual(len(train.call_args_list), len(CLASSES))
@@ -157,7 +157,7 @@ class PatternDefaults(unittest.TestCase):
                 item.rmdir() if item.is_dir() else item.unlink()
 
     def test_recheck_directory_under_lock(self):
-        from train_zju_lfp import run_one
+        from crisp_qwen.generation.qwen.train import run_one
 
         self.saved(CLASSES[0])
         path = self.root / CLASSES[0]

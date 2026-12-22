@@ -8,7 +8,7 @@ import unittest
 from itertools import islice
 from pathlib import Path
 from types import SimpleNamespace
-from train_t2i_mask import TRAINER
+from research.t2i.train_t2i_mask import TRAINER
 
 
 def upstream():
@@ -36,7 +36,7 @@ def endless(sampler):
 
 class Sampler(unittest.TestCase):
     def test_mid_epoch_last_prefetch_boundary_and_second_restart(self):
-        from t2i_resume import Shuffle, SAMPLER
+        from research.t2i.t2i_resume import Shuffle, SAMPLER
 
         base = upstream()
         target = base(data(), 4, True, 23)
@@ -74,7 +74,7 @@ class Sampler(unittest.TestCase):
                 )
 
     def test_invalid_cursor_or_wrong_run_fails_before_shuffling(self):
-        from t2i_resume import Shuffle, SAMPLER
+        from research.t2i.t2i_resume import Shuffle, SAMPLER
 
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)
@@ -101,7 +101,7 @@ class Sampler(unittest.TestCase):
                     cursor.restore(path, 2, lambda: None)
 
     def test_seek_does_not_visit_previous_epochs(self):
-        from t2i_resume import Shuffle
+        from research.t2i.t2i_resume import Shuffle
 
         base = upstream()
         calls = []
@@ -129,7 +129,7 @@ class Sampler(unittest.TestCase):
 
 class Checkpoints(unittest.TestCase):
     def test_checkpoints_bound_to_files_and_only_the_latest_is_opened(self):
-        from t2i_resume import Shuffle, latest, seal, verify_state, SAMPLER
+        from research.t2i.t2i_resume import Shuffle, latest, seal, verify_state, SAMPLER
 
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -160,7 +160,7 @@ class Checkpoints(unittest.TestCase):
                 verify_state(folder, 12, "run")
 
     def test_csv_resume_rolls_back_only_uncommitted_rows(self):
-        from t2i_resume import prefixes, history
+        from research.t2i.t2i_resume import prefixes, history
 
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -180,7 +180,7 @@ class Checkpoints(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch")
     def test_real_dataloader_restore_mid_epoch_and_on_boundary(self):
         import torch
-        from t2i_resume import Shuffle
+        from research.t2i.t2i_resume import Shuffle
 
         cls = upstream()
         for cut in (3, 13, 14, 15, 27):
@@ -210,8 +210,8 @@ class Monitor(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch")
     def test_checkpoint_publishes_after_its_log_and_cannot_silently_lose_rng(self):
         import torch
-        from t2i_monitor import monitored_accelerator
-        from t2i_resume import Shuffle, verify_state
+        from research.t2i.t2i_monitor import monitored_accelerator
+        from research.t2i.t2i_resume import Shuffle, verify_state
 
         class Base:
             num_processes = 1
@@ -257,7 +257,7 @@ class Monitor(unittest.TestCase):
 
 class Entry(unittest.TestCase):
     def test_plain_and_monitored_runs_use_the_same_checkpoint_adapter(self):
-        from train_t2i_mask import worker_command
+        from research.t2i.train_t2i_mask import worker_command
 
         for interval in (0, 3):
             with tempfile.TemporaryDirectory() as td:
@@ -281,8 +281,8 @@ class Entry(unittest.TestCase):
                 self.assertTrue(path.is_file())
 
     def test_skip_complete_only_when_the_adapter_matches(self):
-        from train_t2i_mask import finished, WEIGHTS
-        from zju_common import digest
+        from research.t2i.train_t2i_mask import finished, WEIGHTS
+        from crisp_qwen.core.hashing import digest
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -297,8 +297,8 @@ class Entry(unittest.TestCase):
 
 class StableLogs(unittest.TestCase):
     def test_restore_and_append_preserves_older_checkpoint_csv_prefix(self):
-        from t2i_resume import prefixes, history
-        from zju_common import write_csv
+        from research.t2i.t2i_resume import prefixes, history
+        from crisp_qwen.core.io import write_csv
 
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d)
@@ -315,7 +315,7 @@ class StableLogs(unittest.TestCase):
 
 class LegacyBridge(unittest.TestCase):
     def test_next_checkpoint_after_historical_resume_is_seekable(self):
-        from t2i_resume import Shuffle
+        from research.t2i.t2i_resume import Shuffle
 
         base = upstream()
         for n in (60, 84):
@@ -337,9 +337,9 @@ class LegacyBridge(unittest.TestCase):
 
 class LauncherSafety(unittest.TestCase):
     def test_final_checkpoint_after_crash_can_be_exported_without_extra_update(self):
-        from train_t2i_mask import launch, WEIGHTS
-        from t2i_resume import Shuffle, seal
-        from zju_common import read
+        from research.t2i.train_t2i_mask import launch, WEIGHTS
+        from research.t2i.t2i_resume import Shuffle, seal
+        from crisp_qwen.core.io import read
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as d:
@@ -380,9 +380,9 @@ class LauncherSafety(unittest.TestCase):
                 seal(state, folder, 3, {}, "rng")
                 raise InterruptedError
 
-            with patch("train_t2i_mask.resolve_vae", return_value=fake), patch(
-                "train_t2i_mask.verify", return_value=(meta, {"test/a": []})
-            ), patch("train_t2i_mask.subprocess.run", side_effect=stop) as run:
+            with patch("research.t2i.train_t2i_mask.resolve_vae", return_value=fake), patch(
+                "research.t2i.train_t2i_mask.verify", return_value=(meta, {"test/a": []})
+            ), patch("research.t2i.train_t2i_mask.subprocess.run", side_effect=stop) as run:
                 with self.assertRaises(InterruptedError):
                     launch(tag)
                 tag.resume = True

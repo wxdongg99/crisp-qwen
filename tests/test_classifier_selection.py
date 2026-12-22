@@ -8,13 +8,16 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from summarize_zju_mixed import report
-from train_zju_classifier import export_classifier
-from verify_zju_classifier import verify_winner
-from zju_cls_data import final_outputs, final_results, winning_epoch
-from zju_cls_engine import BestEpoch
-from zju_common import atomic_json, read
-from zju_protocol import CLASSES, CONFIGS, HOLDOUT, REAL_IDS, VALIDATION, classification_plan
+from crisp_qwen.evaluation.zju.summary import report
+from crisp_qwen.evaluation.zju.classifier import export_classifier
+from crisp_qwen.evaluation.zju.verify_classifier import verify_winner
+from crisp_qwen.evaluation.zju.panels import final_outputs, final_results, winning_epoch
+from crisp_qwen.evaluation.zju.engine import BestEpoch
+from crisp_qwen.core.io import atomic_json, read
+from crisp_qwen.data.zju.cohort_ids import CLASSES, HOLDOUT, VALIDATION
+from crisp_qwen.core.io import CONFIGS
+from crisp_qwen.data.spec import REAL_IDS
+from crisp_qwen.data.zju.protocol import classification_plan
 
 
 class ClassifierSelectionTests(unittest.TestCase):
@@ -120,7 +123,10 @@ class ClassifierSelectionTests(unittest.TestCase):
         self.assertEqual(diagnostic["best_minus_final"], 1.0)
         self.assertEqual(diagnostic["selected_epoch"], 1)
         atomic_json(self.dest / "test_rows.json", self.rows)
-        with patch("verify_zju_classifier.check_input", return_value=self.dest / "test_rows.json"):
+        with patch(
+            "crisp_qwen.evaluation.zju.verify_classifier.check_input",
+            return_value=self.dest / "test_rows.json",
+        ):
             plan = dict(classes=CLASSES, steps_per_epoch=1)
             verify_winner(self.dest, self.dest, result, state, plan)
             with self.assertRaisesRegex(ValueError, "selected epoch"):

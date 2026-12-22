@@ -1,0 +1,129 @@
+"""Build opaque-guide editing pairs and disjoint fabric transfer probes."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from crisp_qwen.data.spec import ZJU
+from crisp_qwen.core.images import mark, interpolate, fingerprint
+from crisp_qwen.core.io import staged_dir, indexed_images, require
+from crisp_qwen.data.zju.cohort_ids import CLASSES as CLASSES
+from crisp_qwen.core.geometry import IMAGE_SIZE
+from crisp_qwen.data.spec import REAL_IDS, SPLITS
+
+
+def prompt_for(label):
+    return ZJU["prompt"].format(label=label, category=ZJU["category"])
+
+
+def normal_rgb(path, resample):
+    """Use the same spatial kernel for pilot backgrounds and independent test normals."""
+    kernels = {"lanczos": Image.Resampling.LANCZOS, "bicubic": Image.Resampling.BICUBIC}
+    with Image.open(path) as source:
+        return source.convert("RGB").resize(IMAGE_SIZE, kernels[resample])
+
+
+def export(small, raw, dest, normal_resample=ZJU["resize"]):
+    from datasets import Dataset, Features
+    from datasets import Image as ImageFeature
+    from datasets import Value, load_dataset
+
+    dest.mkdir(parents=True, exist_ok=False)
+    (dest / "pairs").mkdir()
+    cols = {"image": [], "condition": [], "caption": []}
+    seen = {}
+    records = []
+    for label in CLASSES:
+        files = list(indexed_images(small / ZJU["category"] / "test" / label).values())
+        if [int(p.stem) for p in files] != [i for ids in SPLITS.values() for i in ids]:
+            raise ValueError(f"Missing or extra indexed ZJU samples of {label}")
+        ids = json.loads((raw / f"ImageSets/Patterns/{label}.json").read_text())["normal"]["train"]
+        excluded = {x.stem for x in (small / ZJU["category"] / "train/good/all").iterdir()}
+        ids = sorted(
+            set(ids) - excluded, key=lambda x: hashlib.sha256(f"23/{label}/{x}".encode()).hexdigest()
+        )
+        for i, f in enumerate(files):
+            key = f"{label}_{f.stem}"
+            split = REAL_IDS[key]
+            tgt = Image.open(f).convert("RGB")
+            maskfile = small / ZJU["category"] / "ground_truth" / label / (f.stem + ".png")
+            mask = np.asarray(Image.open(maskfile).convert("L")) > 0
+            if tgt.size != IMAGE_SIZE or mask.shape != IMAGE_SIZE or not mask.any() or mask.all():
+                raise ValueError(f"Invalid pair {key}")
+            digest = fingerprint(tgt)
+            if digest in seen:
+                raise ValueError(f"Duplicate pixels: {key} and {seen[digest]}")
+            seen[digest] = key
+            row = dict(
+                key=key,
+                label=label,
+                split=split,
+                filename=f.name,
+                area=int(mask.sum()),
+                rgb_sha256=digest,
+                mask_sha256=hashlib.sha256(mask.tobytes()).hexdigest(),
+                caption=prompt_for(label),
+            )
+            # Absence means legacy bicubic. Preserve the original manifest on replay.
+            if normal_resample != "bicubic":
+                row["normal_resample"] = normal_resample
+            folder = dest / "pairs" / key
+            folder.mkdir()
+            tgt.save(folder / "target.png")
+            Image.fromarray(mask.astype("uint8") * 255).save(folder / "mask.png")
+            guide = mark(tgt, mask)
+            guide.save(folder / "guide.png")
+            if split == "train":
+                cols["image"].append(tgt.convert("RGBA"))
+                cols["condition"].append(guide.convert("RGBA"))
+                cols["caption"].append(row["caption"])
+            else:
+                proxy = interpolate(tgt, mask)
+                require(mark(proxy, mask).tobytes() == guide.tobytes(), "Proxy changes visible pixels")
+                proxy.save(folder / "proxy.png")
+                identifier = ids[i - len(SPLITS["train"])]
+                base = normal_rgb(raw / f"Images/{identifier}.jpg", normal_resample)
+                row.update(base_id=identifier, base_sha256=fingerprint(base))
+                if row["base_sha256"] in seen:
+                    raise ValueError(f"Duplicate base {identifier}")
+                seen[row["base_sha256"]] = key
+                base.save(folder / "base.png")
+                mark(base, mask).save(folder / "base_guide.png")
+            records.append(row)
+    (dest / "train").mkdir()
+    features = Features(
+        {"image": ImageFeature(), "condition": ImageFeature(), "caption": Value("string")}
+    )
+    Dataset.from_dict(cols, features=features).to_parquet(str(dest / "train/train.parquet"))
+    real = load_dataset(str(dest / "train"), split="train")
+    require(len(real) == len(CLASSES) * len(SPLITS["train"]), "Wrong training pair count")
+    for j, r in enumerate(real):
+        require(fingerprint(r["image"]) == fingerprint(cols["image"][j]), "Parquet changed target pixels")
+        require(
+            fingerprint(r["condition"]) == fingerprint(cols["condition"][j]),
+            "Parquet changed guide pixels",
+        )
+    (dest / "manifest.json").write_text(json.dumps(records, indent=2) + "\n")
+    print({s: sum(r["split"] == s for r in records) for s in ("train", "val", "holdout")})
+    print(
+        f"Verified {len(real)} training pairs and {len(records) - len(real)} disjoint same-pattern bases"
+    )
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    for arg in ("small", "raw", "dest"):
+        ap.add_argument("--" + arg, type=Path, required=True)
+    ap.add_argument(
+        "--normal-resample",
+        choices=("lanczos", "bicubic"),
+        default=ZJU["resize"],
+        help="Use bicubic only to recreate the historical pairs and normal test split.",
+    )
+    args = vars(ap.parse_args())
+    with staged_dir(args.pop("dest"), create=False) as dest:
+        export(dest=dest, **args)

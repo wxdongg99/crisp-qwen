@@ -3,8 +3,8 @@
 import unittest
 from collections import Counter
 
-from zju_maskbank import base_rotation, validate_rotation
-from zju_pairs import CLASSES
+from crisp_qwen.data.zju.bank import base_rotation, validate_rotation
+from crisp_qwen.data.zju.cohort_ids import CLASSES
 
 
 class PoolTests(unittest.TestCase):

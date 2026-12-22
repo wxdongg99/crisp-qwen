@@ -8,23 +8,19 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from check_zju_cohort import check
-from rebuild_zju_normals import POOL, encode
-from summarize_zju_mixed import paired, report
-from zju_common import atomic_json, digest, hash_bytes, read, write_csv
-from zju_maskbank import generation_seed
-from zju_pairs import fingerprint, mark, prompt_for
-from zju_protocol import (
-    CLASSES,
-    CONFIGS,
-    DEFAULT_BANK,
-    HOLDOUT,
-    IMAGE_SIZE,
-    NORMAL_POOL,
-    NORMALS_PER_PATTERN,
-    check_classifier_cohort,
-)
-from zju_sets import GeneratedSet, bind_detector, build
+from crisp_qwen.data.zju.cohort import check
+from crisp_qwen.data.zju.normals import POOL, encode
+from crisp_qwen.evaluation.zju.summary import paired, report
+from crisp_qwen.core.io import atomic_json, read, write_csv
+from crisp_qwen.core.hashing import digest, hash_bytes
+from crisp_qwen.data.zju.bank import generation_seed
+from crisp_qwen.core.images import fingerprint, mark
+from crisp_qwen.data.zju.pairs import prompt_for
+from crisp_qwen.data.zju.cohort_ids import CLASSES, HOLDOUT, NORMAL_POOL, NORMALS_PER_PATTERN
+from crisp_qwen.core.io import CONFIGS
+from crisp_qwen.data.zju.protocol import DEFAULT_BANK, check_classifier_cohort
+from crisp_qwen.core.geometry import IMAGE_SIZE
+from crisp_qwen.data.zju.sets import GeneratedSet, bind_detector, build
 
 
 class CohortTests(unittest.TestCase):

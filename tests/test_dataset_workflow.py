@@ -11,14 +11,22 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from anomaly_data import binary, foreground, matched, prepare, select_masks, split_keys
-from crisp_evaluation import classification, localization
-from dataset_spec import panel_for, profile
-from experiment import flags, main, select_stages
-from experiment_runner import Job, Runner
-from summarize_zju_mixed import discover_methods
-from zju_common import read
-from zju_protocol import CLASSES
+from crisp_qwen.data.adapters.anomalydiffusion import (
+    binary,
+    foreground,
+    matched,
+    prepare,
+    select_masks,
+    split_keys,
+)
+from crisp_qwen.evaluation.native.entry import classification, localization
+from crisp_qwen.data.spec import panel_for, profile
+from crisp_qwen.workflow.entry import flags, main, select_stages
+from crisp_qwen.core.job import Job
+from crisp_qwen.workflow.executors.local import Runner
+from crisp_qwen.evaluation.zju.summary import discover_methods
+from crisp_qwen.core.io import read
+from crisp_qwen.data.zju.cohort_ids import CLASSES
 
 
 class DatasetTests(unittest.TestCase):

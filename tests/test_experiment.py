@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from PIL import Image
-from zju_common import ROOT, read
+from crisp_qwen.core.io import ROOT, read
 
 
 class ExperimentCLI(unittest.TestCase):
@@ -20,7 +20,7 @@ class ExperimentCLI(unittest.TestCase):
         self.dir = Path(tmp.name)
         self.env = dict(
             os.environ,
-            PYTHONPATH=str(ROOT / "scripts"),
+            PYTHONPATH=str(ROOT / "src"),
             QWEN_PYTHON=sys.executable,
             CUDA_VISIBLE_DEVICES="",
             CRISP_REPO=str(self.dir / "crisp"),
@@ -168,7 +168,7 @@ class ExperimentCLI(unittest.TestCase):
                     "Path(sys.argv[1]).write_text(str(os.getpid())+' '+str(p.pid))\ntime.sleep(45)\n"
                 )
                 controller = (
-                    "from experiment_runner import Runner,Job;from pathlib import Path;import sys;"
+                    "from crisp_qwen.workflow.executors.local import Runner;from crisp_qwen.core.job import Job;from pathlib import Path;import sys;"
                     "p=Path(sys.argv[1]);(p/'workflow').mkdir();"
                     "Runner(p,['0'],['data'],False).group('data',[Job('slow',str(p/'sleep.py'),(p/'started',),(p/'out',))])"
                 )
@@ -215,7 +215,7 @@ class ExperimentCLI(unittest.TestCase):
 
     def test_generating_masks_exposes_the_same_minimum(self):
         import numpy as np
-        from t2i_mask_render import valid
+        from research.t2i.t2i_mask_render import valid
 
         mask = np.zeros((256, 256), dtype=bool)
         mask[50, 100] = 1

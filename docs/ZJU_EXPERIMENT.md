@@ -7,9 +7,9 @@ ZJU fabric anomaly images.
 
 ## Completed diagnostic study
 
-See the [pilot protocol and results](ZJU_PILOT.md). It uses disjoint
+See the [pilot protocol and results](../results/20261216-zju-pilot/README.md). It uses disjoint
 image splits, a final-epoch localization probe with three detector seeds
-and raw PNG diagnostics. The [five-seed classification study](ZJU_CLASSIFICATION.md) and [three-seed localization study](ZJU_CFG345.md) are complete.
+and raw PNG diagnostics. The [five-seed classification study](../results/20261218-zju-classification/README.md) and [three-seed localization study](../results/20261215-zju-cfg345/README.md) are complete.
 
 ## Original plan
 

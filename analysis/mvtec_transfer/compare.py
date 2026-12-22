@@ -6,7 +6,9 @@ from pathlib import Path
 from statistics import mean, stdev
 
 import numpy as np
-from zju_common import atomic_json, digest, pixel_ap, read, require, staged_dir, write_csv
+from crisp_qwen.core.io import atomic_json, read, require, staged_dir, write_csv
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.core.metrics import pixel_ap
 
 SEEDS = (0, 1, 7, 19, 42)
 BUDGET = {"cls": (30, 12500), "loc": (200, 500)}

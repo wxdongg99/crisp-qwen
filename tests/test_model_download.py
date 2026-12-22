@@ -6,7 +6,7 @@ import socket
 import unittest
 from unittest.mock import Mock, patch
 
-from download_model import default_interface, direct_only
+from crisp_qwen.cli.download import default_interface, direct_only
 
 
 @unittest.skipUnless(hasattr(socket, "SO_BINDTODEVICE"), "Linux direct downloader")
@@ -19,13 +19,13 @@ class DownloadTests(unittest.TestCase):
             "eth0 00000000 00000000 0003 0 0 100 00000000\n"
         )
         with patch.object(Path, "read_text", return_value=table), patch(
-            "download_model.physical", side_effect=lambda name: name.startswith("eth")
+            "crisp_qwen.cli.download.physical", side_effect=lambda name: name.startswith("eth")
         ):
             self.assertEqual(default_interface(), "eth0")
             with self.assertRaises(RuntimeError):
                 direct_only("tun0")
         with patch.object(Path, "read_text", return_value=table), patch(
-            "download_model.physical", return_value=False
+            "crisp_qwen.cli.download.physical", return_value=False
         ):
             with self.assertRaises(RuntimeError):
                 default_interface()
@@ -33,7 +33,9 @@ class DownloadTests(unittest.TestCase):
     def test_every_connection_is_bound_or_rejected(self):
         with patch.dict(
             os.environ, {"HTTPS_PROXY": "bad", "http_proxy": "bad", "ALL_PROXY": "bad"}
-        ), patch("download_model.physical", return_value=True), patch("sys.addaudithook") as install:
+        ), patch("crisp_qwen.cli.download.physical", return_value=True), patch(
+            "sys.addaudithook"
+        ) as install:
             direct_only("eth0")
             self.assertEqual(os.environ["NO_PROXY"], "*")
             for name in ("HTTPS_PROXY", "http_proxy", "ALL_PROXY"):

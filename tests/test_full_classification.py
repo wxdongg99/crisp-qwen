@@ -2,7 +2,12 @@ import unittest
 import numpy as np
 import torch
 
-from zju_classification import class_metrics, class_order, learning_rate, test_groups as groups
+from crisp_qwen.evaluation.zju.prepare import (
+    class_metrics,
+    class_order,
+    learning_rate,
+    test_groups as groups,
+)
 
 
 class ClassificationTests(unittest.TestCase):
@@ -43,8 +48,8 @@ class ClassificationTests(unittest.TestCase):
         self.assertFalse(set(parts["primary"]) & set(parts["normal"]))
 
     def test_area_groups_share_all_normals_and_cut_at_twenty_percent(self):
-        from zju_loc_data import area_ap
-        from zju_common import pixel_ap
+        from crisp_qwen.evaluation.zju.localization import area_ap
+        from crisp_qwen.core.metrics import pixel_ap
 
         gt = np.zeros((4, 2, 5), dtype=bool)
         gt[0, 0, :2] = True

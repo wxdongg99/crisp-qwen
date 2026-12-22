@@ -15,11 +15,13 @@ import torch
 from diffusers import QwenImage21Pipeline, QwenImage21Transformer2DModel
 from safetensors.torch import load_file
 
-from zju_adapters import LoRA, Tail, TailOptions, restore_weights
-from zju_common import digest
-from zju_flow import configure_lora
-from zju_protocol import GUIDE_SLOTS
-from zju_tail import PROMPT
+from crisp_qwen.generation.adapters.registry import LoRA, restore_weights
+from crisp_qwen.generation.adapters.dit import Tail
+from crisp_qwen.generation.adapters.base import TailOptions
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.qwen.flow import configure_lora
+from crisp_qwen.core.geometry import GUIDE_SLOTS
+from crisp_qwen.generation.adapters.tail import PROMPT
 
 
 def tiny():
@@ -55,7 +57,9 @@ class AdapterTests(unittest.TestCase):
 
     def test_lora_repeatable_metadata_and_training_state(self):
         adapter = LoRA(TailOptions("tiny"))
-        with patch("zju_adapters.model_with_lora", return_value=configure_lora(tiny())):
+        with patch(
+            "crisp_qwen.generation.adapters.lora.model_with_lora", return_value=configure_lora(tiny())
+        ):
             net, params, cfg = adapter.attach({}, None)
         self.assertEqual(len(params), 16)
         path = self.check_restore(adapter, net, params, dict(cfg, tune="lora"))
@@ -115,8 +119,8 @@ class AdapterTests(unittest.TestCase):
         pipe.load_lora_weights.assert_called_once()
 
     def test_tail_without_projection_uses_global_sampler(self):
-        from zju_cfg import run
-        from zju_common import atomic_json
+        from crisp_qwen.generation.qwen.cfg import run
+        from crisp_qwen.core.io import atomic_json
 
         folder = self.root / "pattern16" / "step-00010"
         folder.mkdir(parents=True)
@@ -145,7 +149,9 @@ class AdapterTests(unittest.TestCase):
             negative="",
             resume=False,
         )
-        with patch("zju_cfg.resolve_vae"), patch("zju_cfg.render") as render:
+        with patch("crisp_qwen.generation.qwen.cfg.resolve_vae"), patch(
+            "crisp_qwen.generation.qwen.cfg.render"
+        ) as render:
             run(a)
         spec = render.call_args.args[0]
         self.assertEqual((spec.kind, spec.guidance), ("tail", "global"))

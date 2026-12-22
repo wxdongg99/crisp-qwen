@@ -1,3 +1,3 @@
 """Compatibility import for the original study."""
 
-from crisp_eval.metrics import Metrics as Metrics
+from crisp_qwen.evaluation.native.metrics import Metrics as Metrics

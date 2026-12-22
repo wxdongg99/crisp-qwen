@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-import crisp_evaluation as evaluator
-import experiment_batch
+import crisp_qwen.evaluation.native.entry as evaluator
+import crisp_qwen.workflow.batch as experiment_batch
 
 
 class CrispContracts(unittest.TestCase):
@@ -69,7 +69,7 @@ class CrispContracts(unittest.TestCase):
     def test_nonstandard_class_counts_and_arbitrary_remainders(self):
         if not importlib.util.find_spec("torch") or not importlib.util.find_spec("unet_utils"):
             self.skipTest("Use the CRISP interpreter")
-        from crisp_eval.panel import schedule, seed_all
+        from crisp_qwen.evaluation.native.panel import schedule, seed_all
 
         seed_all(12)
         idx = schedule(30, 2, "cls", 3, 4, samples=3)
@@ -101,7 +101,7 @@ class CrispContracts(unittest.TestCase):
 
     def test_merge_requires_distinct_workers_complete_coverage_and_shared_protocol(self):
         import tempfile
-        from zju_common import read, atomic_json
+        from crisp_qwen.core.io import read, atomic_json
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

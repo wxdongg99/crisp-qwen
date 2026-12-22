@@ -7,12 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from zju_common import ROOT, default_path
+from crisp_qwen.core.io import ROOT, default_path
 
 
 class RepositoryTests(unittest.TestCase):
     def test_diffusers_boundary_and_runtime_checks(self):
-        for folder in ("scripts", "analysis", "tests"):
+        for folder in ("src", "scripts", "analysis", "tests", "research"):
             for path in (ROOT / folder).rglob("*.py"):
                 if "archive" in path.relative_to(ROOT).parts:
                     continue
@@ -23,7 +23,7 @@ class RepositoryTests(unittest.TestCase):
                     for node in ast.walk(tree):
                         if folder != "tests" and isinstance(node, ast.Assert):
                             self.fail(f"Runtime check disabled by -O at {path}:{node.lineno}")
-                        if path.name == "qwen_compat.py":
+                        if path == ROOT / "src/crisp_qwen/generation/qwen/compat.py":
                             continue
                         if isinstance(node, ast.ImportFrom) and node.module:
                             imported = [node.module]
@@ -53,7 +53,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_no_optimized_away_validation(self):
         from PIL import Image
-        from zju_edit_metrics import pixels
+        from crisp_qwen.evaluation.zju.edits import pixels
 
         with tempfile.TemporaryDirectory() as tmp:
             wrong = Path(tmp) / "small.png"
@@ -67,6 +67,9 @@ class RepositoryTests(unittest.TestCase):
             ROOT / "CONTRIBUTING.md",
             ROOT / "analysis/README.md",
             *(ROOT / "docs").glob("*.md"),
+            *(ROOT / "results").rglob("*.md"),
+            ROOT / "historical/README.md",
+            ROOT / "analysis/mvtec_transfer/README.md",
         ]:
             for link in re.findall(r"\]\(([^)\s]+)\)", path.read_text(encoding="utf-8")):
                 if link.startswith(("https://", "http://", "#", "/", "mailto:")):

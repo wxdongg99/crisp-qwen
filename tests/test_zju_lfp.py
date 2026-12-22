@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import torch
 
-from zju_lfp import augment, reduce_mask, region_losses, make_order
+from crisp_qwen.generation.qwen.views import augment, reduce_mask, region_losses, make_order
 
 
 class LfpTests(unittest.TestCase):
@@ -65,8 +65,8 @@ if __name__ == "__main__":
 
 class VariablePanelTests(unittest.TestCase):
     def test_area_exact_and_global_objective_independent_of_partition(self):
-        from zju_lfp import area_coverage
-        from zju_protocol import GRID, SIZE
+        from crisp_qwen.generation.qwen.views import area_coverage
+        from crisp_qwen.core.geometry import GRID, SIZE
 
         mask = torch.zeros((2, 1, SIZE, SIZE), dtype=torch.bool)
         mask[0, 0, 15, 15] = True
@@ -82,10 +82,10 @@ class VariablePanelTests(unittest.TestCase):
         )
 
     def test_single_defect_schedule_never_uses_validation(self):
-        from dataset_spec import panel_for
-        from zju_augment import crisp_plan
-        from zju_lfp import validate_manifest, view_slots
-        from zju_pattern import training_schedule, validation_rows
+        from crisp_qwen.data.spec import panel_for
+        from crisp_qwen.generation.qwen.augment import crisp_plan
+        from crisp_qwen.generation.qwen.views import validate_manifest, view_slots
+        from crisp_qwen.generation.qwen.batches import training_schedule, validation_rows
 
         ids = [f"large_scratch_{i:04d}" for i in range(10)]
         unit = dict(category="part", label="large_scratch", train=ids[:3], val=ids[3:5], holdout=ids[5:])
@@ -124,9 +124,9 @@ class VariablePanelTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from types import SimpleNamespace
-        from train_zju_lfp import load_cache
-        from zju_common import atomic_json
-        from dataset_spec import ZJU_PANEL
+        from crisp_qwen.generation.qwen.train import load_cache
+        from crisp_qwen.core.io import atomic_json
+        from crisp_qwen.data.spec import ZJU_PANEL
 
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

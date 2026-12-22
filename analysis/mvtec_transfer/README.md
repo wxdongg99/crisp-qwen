@@ -1,6 +1,6 @@
 # Grid 与 Leather 的五种子配对评测
 
-这里保存 2026-12-21 的下游实验与复算程序，匹配 `new_crisp` 提交 `0ae8fc3`。两个品类各有 5 种缺陷，每种 500 张生成图。新实验请使用[五种子配对入口](../../docs/PRODUCT_BENCHMARK.md)。这里的历史命令继续可用。面板、训练和指标计算现与[通用评测模块](../../scripts/crisp_eval)共享实现。
+这里保存 2026-12-21 的下游实验与复算程序，匹配 `new_crisp` 提交 `0ae8fc3`。两个品类各有 5 种缺陷，每种 500 张生成图。新实验请使用[五种子配对入口](../../docs/PRODUCT_BENCHMARK.md)。这里的历史命令继续可用。面板、训练和指标计算现与[通用评测模块](../../src/crisp_qwen/evaluation/native)共享实现。
 
 ## 从已有实验复算
 
@@ -8,7 +8,7 @@
 
 ```bash
 source configs/paths.env
-export PYTHONPATH="$QWEN_REPO/scripts:$CRISP_REPO"
+export PYTHONPATH="$QWEN_REPO/src:$QWEN_REPO:$CRISP_REPO"
 REVIEW="$QWEN_REPO/analysis/mvtec_transfer"
 CUDA_VISIBLE_DEVICES="" "$CRISP_PYTHON" "$REVIEW/compare.py" \
   --root "$RUN" --out "$RUN/review"
@@ -29,7 +29,7 @@ CUDA_VISIBLE_DEVICES="" "$CRISP_PYTHON" "$REVIEW/compare.py" \
 
 ```bash
 cd "$RUN"
-export PYTHONPATH="$QWEN_REPO/scripts:$RUN/crisp"
+export PYTHONPATH="$QWEN_REPO/src:$QWEN_REPO:$RUN/crisp"
 export CUDA_VISIBLE_DEVICES=0 CUBLAS_WORKSPACE_CONFIG=:4096:8
 "$CRISP_PYTHON" "$REVIEW/panel.py" grid baseline
 "$CRISP_PYTHON" "$REVIEW/paired.py" cls grid baseline 0

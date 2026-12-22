@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from train_t2i_mask import collect_validation, command, validation_steps
-from t2i_monitor import monitored_accelerator
-from t2i_validation import summary, validation_ids
-from zju_common import write_csv
+from research.t2i.train_t2i_mask import collect_validation, command, validation_steps
+from research.t2i.t2i_monitor import monitored_accelerator
+from research.t2i.t2i_validation import summary, validation_ids
+from crisp_qwen.core.io import write_csv
 
 
 def panel():
@@ -70,7 +70,7 @@ class ValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             with patch(
-                "t2i_monitor.validate", return_value={"grid/glue": 0.25, "leather/glue": 0.5}
+                "research.t2i.t2i_monitor.validate", return_value={"grid/glue": 0.25, "leather/glue": 0.5}
             ) as probe:
                 acc = monitored_accelerator(Base, [0, 2], {}, ids, root)()
                 model = object()

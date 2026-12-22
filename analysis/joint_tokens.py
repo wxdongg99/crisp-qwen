@@ -7,11 +7,12 @@ from statistics import mean
 
 from safetensors.torch import load_file
 
-from compare_zju_patterns import FIELDS, check_cache_pair, history, slots
-from zju_common import atomic_json, atomic_text, digest, read, require, write_csv
-from zju_joint import TOKENS
-from zju_lfp import snapshot_steps
-from zju_protocol import CLASSES
+from analysis.cache_pair import FIELDS, check_cache_pair, history, slots
+from crisp_qwen.core.io import atomic_json, atomic_text, read, require, write_csv
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.adapters.joint import TOKENS
+from crisp_qwen.generation.qwen.views import snapshot_steps
+from crisp_qwen.data.zju.cohort_ids import CLASSES
 
 
 def loss_page(out, scores, shared, joint, gallery, *, comparison):
@@ -49,7 +50,7 @@ def loss_page(out, scores, shared, joint, gallery, *, comparison):
 
 def checkpoint_info(path, receipt, routed):
     if routed:
-        from zju_adapters import SharedPrivateLoRA
+        from crisp_qwen.generation.adapters.routed import SharedPrivateLoRA
 
         info = SharedPrivateLoRA.extra_receipt(path)
         require(info["private_sha"] == receipt["private_sha"], "Changed private branch")

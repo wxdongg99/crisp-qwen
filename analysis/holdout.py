@@ -9,10 +9,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from summarize_zju_mixed import collect
-from zju_cls_data import final_outputs, test_groups
-from zju_common import atomic_text, data_url, digest, hash_bytes, read, require
-from zju_protocol import CLASSES, HOLDOUT, SMALL_AREA
+from crisp_qwen.evaluation.zju.summary import collect
+from crisp_qwen.evaluation.zju.panels import final_outputs, test_groups
+from crisp_qwen.core.io import atomic_text, data_url, read, require
+from crisp_qwen.core.hashing import digest, hash_bytes
+from crisp_qwen.data.zju.cohort_ids import CLASSES, HOLDOUT
+from crisp_qwen.data.zju.protocol import SMALL_AREA
 
 
 COLORS = ["#081629", "#1f586c", "#1bb796", "#f2c955", "#ff533c"]
@@ -33,7 +35,7 @@ def raster(scores, colors):
 
 
 def real_cases(pilot):
-    from zju_loc_data import check_test, test_data
+    from crisp_qwen.evaluation.zju.localization import check_test, test_data
 
     images, gt, labels = test_data(pilot)
     hashes = [hash_bytes(x) for x in images]

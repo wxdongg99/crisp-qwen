@@ -16,26 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 # In the Qwen interpreter discover all entry points automatically. Also exercise
 # downstream programs in the interpreter used for the actual scores.
 DOWNSTREAM = {
-    "analyze_zju_sizes",
-    "audit_zju_backgrounds",
-    "cache_zju_bank_lfp",
-    "eval_zju_lfp",
-    "ldm_control",
-    "review_zju_tail",
-    "score_zju_edits",
+    "check_zju_cohort",
+    "rebuild_zju_normals",
     "train_zju_classifier",
     "verify_zju_classifier",
     "verify_zju_full",
-    "verify_zju_pilot",
-    "zju_cfg_gallery",
     "zju_classification",
-    "zju_full_bank",
     "zju_full_detector",
-    "zju_localization_probe",
     "zju_maskbank",
     "zju_probe_data",
     "zju_sets",
     "summarize_zju_mixed",
+    "crisp_evaluation",
+    "anomaly_data",
+    "build_mask_bank",
 }
 
 
@@ -56,17 +50,15 @@ class EntryPoints(unittest.TestCase):
             if sys.version_info < (3, 11) and name not in DOWNSTREAM:
                 continue
             with self.subTest(module=name):
-                if name == "zju_warp" and importlib.util.find_spec("triton") is None:
-                    self.skipTest("The optional CUDA warp requires Triton")
                 importlib.import_module(name)
-                if "__main__" in path.read_text(encoding="utf-8"):
+                if name != "_entry" and "__main__" in path.read_text(encoding="utf-8"):
                     self.help(path)
 
     @unittest.skipIf(sys.version_info < (3, 11), "Parse the full plan in the Qwen environment")
     def test_experiment_uses_actual_zju_flags(self):
         """Stop at the real parser boundary, before loading any data or weights."""
-        from experiment import main
-        from experiment_runner import Runner
+        from crisp_qwen.workflow.entry import main
+        from crisp_qwen.workflow.executors.local import Runner
 
         jobs = []
         with patch.object(Runner, "group", side_effect=lambda stage, group: jobs.extend(group)):

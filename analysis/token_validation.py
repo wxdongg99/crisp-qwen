@@ -11,16 +11,18 @@ from diffusers import QwenImage21Pipeline
 from PIL import Image
 from safetensors import safe_open
 
-from zju_adapters import restore_weights
-from zju_common import atomic_json, digest, read, require, write_csv
-from zju_compact import initial_sha
-from zju_flow import FlowInputs, FlowStep, model_with_lora, validate_flow
-from zju_joint import PREFIX, check_tokens
-from zju_lfp import validate_manifest
-from zju_pairs import mark, prompt_for
-from zju_protocol import CLASSES, VALIDATION
-from zju_tokens import FabricTokens
-from zju_vae import pipeline, resolve_vae
+from crisp_qwen.generation.adapters.registry import restore_weights
+from crisp_qwen.core.io import atomic_json, read, require, write_csv
+from crisp_qwen.core.hashing import digest
+from crisp_qwen.generation.adapters.compact import initial_sha
+from crisp_qwen.generation.qwen.flow import FlowInputs, FlowStep, model_with_lora, validate_flow
+from crisp_qwen.generation.adapters.joint import PREFIX, check_tokens
+from crisp_qwen.generation.qwen.views import validate_manifest
+from crisp_qwen.core.images import mark
+from crisp_qwen.data.zju.pairs import prompt_for
+from crisp_qwen.data.zju.cohort_ids import CLASSES, VALIDATION
+from crisp_qwen.generation.adapters.tokens import FabricTokens
+from crisp_qwen.generation.qwen.vae import pipeline, resolve_vae
 
 
 @torch.no_grad()

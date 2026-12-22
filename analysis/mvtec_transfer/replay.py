@@ -4,7 +4,8 @@ import argparse
 from pathlib import Path
 
 import torch
-from zju_common import atomic_json, digest, read, require
+from crisp_qwen.core.io import atomic_json, read, require
+from crisp_qwen.core.hashing import digest
 
 from compare import BUDGET, CATEGORIES, METHODS, SEEDS
 from paired import native_module

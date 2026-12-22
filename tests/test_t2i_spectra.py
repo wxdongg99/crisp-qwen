@@ -8,7 +8,7 @@ import numpy as np
 
 class SpectraChecks(unittest.TestCase):
     def test_low_rank_matches_dense_and_is_invariant_to_basis(self):
-        from t2i_spectra import spectrum
+        from research.t2i.t2i_spectra import spectrum
 
         rng = np.random.default_rng(24)
         a, b = rng.normal(size=(4, 9)), rng.normal(size=(7, 4))
@@ -26,8 +26,8 @@ class SpectraChecks(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("torch"), "Full environments only")
     def test_alignment_is_batch_rms_log_ratio(self):
         import torch
-        from t2i_spectra import energies, spectrum
-        from t2i_alignment import lar
+        from research.t2i.t2i_spectra import energies, spectrum
+        from research.t2i.t2i_alignment import lar
 
         a = torch.arange(12).reshape(3, 4).float()
         b = torch.arange(15).reshape(5, 3).float()
@@ -44,7 +44,7 @@ class SpectraChecks(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("torch"), "Full environments only")
     def test_noise_split_does_not_mix_or_lose_change_energy(self):
         import torch
-        from t2i_spectra import Changes
+        from research.t2i.t2i_spectra import Changes
 
         ch = Changes()
         z = torch.zeros(4, 3)
@@ -58,7 +58,7 @@ class SpectraChecks(unittest.TestCase):
         self.assertAlmostEqual(sum(scores["share"]), 1.0)
 
     def test_online_votes_do_not_look_ahead_or_score_validation(self):
-        from t2i_spectra import policy
+        from research.t2i.t2i_spectra import policy
 
         rows = [
             dict(
@@ -82,7 +82,7 @@ class SpectraChecks(unittest.TestCase):
             policy(rows[1:])
 
     def test_deceleration_is_detected_at_confirmation(self):
-        from t2i_spectra import policy
+        from research.t2i.t2i_spectra import policy
 
         seq = [2, 1.8, 1.6, 1.4, 1.39, 1.38]
         rows = [
@@ -103,8 +103,8 @@ class SpectraChecks(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("torch"), "Full environments only")
     def test_clean_ranks_match_the_existing_aggregate(self):
         import torch
-        from analysis.t2i_probe import split_clean
-        from t2i_alignment import centered, effective_rank
+        from research.t2i.t2i_probe import split_clean
+        from research.t2i.t2i_alignment import centered, effective_rank
 
         torch.manual_seed(2)
         y = torch.randn(4, 12, 7)
@@ -115,7 +115,7 @@ class SpectraChecks(unittest.TestCase):
         self.assertAlmostEqual(np.mean(by_noise), effective_rank(x - y * s[:, None, None]), places=5)
 
     def test_template_concentration_counts_distinct_draws_and_splits_ties(self):
-        from analysis.t2i_templates import coverage
+        from research.t2i.t2i_templates import coverage
 
         # Two draws close to template zero, one to template one. Invalid draws are excluded.
         x = coverage([[0], [0], [1], []], 2)
@@ -127,14 +127,14 @@ class SpectraChecks(unittest.TestCase):
             coverage([[0], []], 2)
 
     def test_time_roundoff_is_allowed_but_never_reordered(self):
-        from analysis.t2i_probe import valid_grid, SIGMAS
+        from research.t2i.t2i_probe import valid_grid, SIGMAS
 
         self.assertTrue(valid_grid([0.8750000596, 0.625, 0.37500003, 0.125], SIGMAS))
         self.assertFalse(valid_grid(SIGMAS[::-1], SIGMAS))
         self.assertFalse(valid_grid(SIGMAS, [0.875, 0.625, 0.375, 0.124]))
 
     def test_same_cost_baseline_only_shuffles_within_product(self):
-        from analysis.t2i_lar import exchange
+        from research.t2i.t2i_lar import exchange
 
         d = {
             "a/y": {300: {"q": 2}, 700: {"q": 4}},
@@ -147,15 +147,16 @@ class SpectraChecks(unittest.TestCase):
         self.assertAlmostEqual(scores["p_ge"], 0.5)
 
     def test_demean_drops_both_label_and_common_time_trends(self):
-        from analysis.t2i_lar import residual
+        from research.t2i.t2i_lar import residual
 
         q = np.arange(6).reshape(2, 3)
         np.testing.assert_allclose(residual(q), 0)
         np.testing.assert_allclose(residual([[1, -1], [-1, 1]]), [[1, -1], [-1, 1]])
 
     def test_lock_refuses_changed_trace(self):
-        from analysis.t2i_lar import locked
-        from zju_common import atomic_json, digest
+        from research.t2i.t2i_lar import locked
+        from crisp_qwen.core.io import atomic_json
+        from crisp_qwen.core.hashing import digest
         import tempfile
         from pathlib import Path
 
@@ -169,7 +170,7 @@ class SpectraChecks(unittest.TestCase):
                 locked(folder)
 
     def test_decision_uses_weight_rank_and_scalar_clean_rank(self):
-        from analysis.t2i_lar import signal_points
+        from research.t2i.t2i_lar import signal_points
 
         detail = [
             dict(
@@ -189,7 +190,7 @@ class SpectraChecks(unittest.TestCase):
         )
 
     def test_confirmation_has_fixed_controls_and_reuses_repeated_weights(self):
-        from analysis.t2i_lar_check import confirm_steps
+        from research.t2i.t2i_lar_check import confirm_steps
 
         self.assertEqual(
             confirm_steps(dict(joint=None, balanced=1000, corr=600, rank=300, slow_joint=600)),
@@ -197,8 +198,8 @@ class SpectraChecks(unittest.TestCase):
         )
 
     def test_confirmation_rejects_reordered_samples(self):
-        from analysis.t2i_lar_score import check_slots
-        from analysis.t2i_lar_check import SEED, N
+        from research.t2i.t2i_lar_score import check_slots
+        from research.t2i.t2i_lar_check import SEED, N
 
         rows = [dict(seed=SEED + i, index=i, group="g") for i in range(N)]
         check_slots(rows, "g")
@@ -208,7 +209,7 @@ class SpectraChecks(unittest.TestCase):
             check_slots(rows[:20], "g")
 
     def test_lag_uses_the_next_increment_without_demeaning_the_same_endpoint(self):
-        from analysis.t2i_lar import lagged
+        from research.t2i.t2i_lar import lagged
 
         xs = np.array([[2.0, 4.0, 3.0, 7.0]])
         ys = np.array([[1.0, 2.0, 3.0, 5.0]])
@@ -220,7 +221,7 @@ class SpectraChecks(unittest.TestCase):
         np.testing.assert_array_equal(b, [[1.0, 1.0, 2.0]])
 
     def test_view_binds_all_masks_to_matching_generations(self):
-        from analysis.t2i_lar_view import numeric
+        from research.t2i.t2i_lar_view import numeric
 
         self.assertEqual(
             numeric({"step": "500", "near": "0.75", "rank": "", "group": "grid/glue", "rule": "500"}),
@@ -230,7 +231,7 @@ class SpectraChecks(unittest.TestCase):
             numeric({"rank": "NaN"})
 
     def test_excluding_an_influential_group_recomputes_the_denominator(self):
-        from analysis.t2i_lar_view import sensitivity
+        from research.t2i.t2i_lar_view import sensitivity
 
         records = [
             dict(group=k, step=s, quality=v)
