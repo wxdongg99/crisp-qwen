@@ -19,7 +19,7 @@ tools/experiment --run "$RUN" --stages eval,report --gpus 0,1
 - 默认 `--mask-policy strict` 遇到无效项即报错。选择 `valid` 时跳过无效文件，选择 `cycle` 时允许按顺序循环使用不足的有效文件。仅针对少数缺陷时可写 `--label-policy broken=cycle glue=cycle thread=valid`。跳过、不同文件、不同二值图、复用次数、实际阈值和生成掩膜与训练掩膜面积分布见 `units/cohort.json`。固定阈值时面积只作诊断。
 - `--skip-unsupported` 排除不足 3 张、无法获得训练图的缺陷并记录名称及数量。默认严格报错。转换后的 VisA single 中受影响的是 macaroni2 的 breakage_down_the_middle 和 pcb4 的 burnt、scratch、wrong_place。单缺陷品类只做定位。
 - 数据准备失败且只留下计划和工作流日志时，可在同目录加 `--resume` 改设置重试。例如旧 Grid 库可用 `--resume --label-policy broken=cycle glue=cycle thread=valid`。已有成功回执或数据目录时会保护原计划。未知文件也会阻止重新规划。
-- 正常中止优先使用 Ctrl-C。调度器收到 SIGINT、SIGTERM、SIGHUP 时清理当前子进程组，必要时强制回收。SIGKILL 无法捕获。重启用 `--resume`。实验计划包含 Qwen 和配置的 CRISP 仓库的 Git 提交、工作区状态与关键源码哈希。没有 Git 元数据的快照保留源码摘要，提交号为空。
+- 正常中止优先使用 Ctrl-C。调度器收到 SIGINT、SIGTERM、SIGHUP 时清理当前子进程组，必要时强制回收。Linux 上另有独立进程监看控制器，控制器遭 SIGKILL 时由内核通知它清理整组。通过独立会话逃离任务组的外部服务不在此范围。缓存、原生拟合任务各有输出锁。重启用 `--resume`。实验计划包含 Qwen 和配置的 CRISP 仓库的 Git 提交、工作区状态与关键源码哈希。没有 Git 元数据的快照保留源码摘要，提交号为空。
 
 ### 自适应面积下限
 
@@ -60,20 +60,72 @@ tools/experiment --run "$OUTPUT_ROOT/paired-grid" --dataset mvtec --category gri
 - 定位按 AUROC-I、AUROC-P、AP-P、PRO 之和选轮，AP-I 只展示。相同分数取最早轮。加载最佳权重回放预测并检查结果。测试集参与选轮，分数属于选轮集成绩。
 - 每个品类的 `REPORT.md`、`native.json` 和 `native-seeds.csv` 同时报告选中轮和末轮。配对时另列 Qwen 减 CRISP 的百分点差。逐轮指标、最佳权重和选中轮预测位于 `eval/<方法>/<cls或loc>/<种子>/<来源>`。旧计划没有种子字段时仍走兼容入口，不会把旧末轮日志包装成五种子结果。
 
+## 自定义目录和掩膜来源
+
+复制 [MVTec 配置](../configs/datasets/mvtec.json)，保留完整必填字段。相同格式只需一个 JSON。以下是可替换或增加的字段，目录都相对每个品类，不允许绝对路径或 `..`。适用于原始数据准备和建库时的训练段统计。
+
+```json
+{
+  "folders": {
+    "normal": "train/ok",
+    "test_normal": "inspect/ok",
+    "defects": "inspect",
+    "truth": "masks"
+  },
+  "label_names": {"ko": "surface scratch"},
+  "generator": "independent",
+  "evaluator": "native",
+  "executor": "local",
+  "mask_source": "bank"
+}
+```
+
+`folders` 仅填写有变化的路径。默认分别为 `train/good`、`test/good`、`test`、`ground_truth`。发现缺陷时排除正常测试目录。`label_names` 只改变提示词中的显示名，配对时仍按原目录名和文件编号匹配。掩膜目录别名用 `mask_directories`。生成掩膜库存须另行准备。若打算在库和 CRISP 存档之间切换，省略 `mask_source`，这样 `--conditions-from` 自动选择 `archive`。显式指定时必须与参数一致。
+
+多机调度时只在导出端使用 `--dataset /path/to/custom.json`。工作机使用 `--plan`，从经过核验的代码包读取这份 JSON，按本机路径提供数据。未注册的字段、组件或不相容的组合会在任务启动前报错。ZJU 的固定配置和路由模型保持原协议。
+
+## 先检查数据，再提交多卡任务
+
+```bash
+source configs/paths.env
+RUN="$OUTPUT_ROOT/mvtec-suite"
+tools/experiment --run "$RUN" --dataset mvtec --categories all --stages data --keep-going
+tools/experiment --run "$RUN" --resume --gpus 0,1 --wait-for-gpu 60 --retry-oom --keep-going
+```
+
+把样本数、训练步数、掩膜策略等身份设置写在首条命令中。VisA 全库在首条加 `--skip-unsupported`。使用旧的短缺掩膜库时，可按需要显式选 `--mask-policy cycle`。数据准备只用 CPU。检查失败清单后再开始 GPU 任务。GPU 等待单位为分钟，默认不等待。选中的卡都达不到门槛时，控制器暂停本次执行并以 75 退出，`--keep-going` 也不会把未开始的其他品类全记为失败。空出 GPU 后可以重试。
+
+### 恢复和更换代码
+
+```bash
+# 单独恢复某一类
+tools/experiment --run "$RUN/grid" --resume --gpus 0,1 --wait-for-gpu 60
+# 从源码仓库显式升级未完成的单类，或把路径换成整个本机批次
+tools/experiment --run "$RUN/grid" --resume --refresh-code --gpus 0,1 --wait-for-gpu 60
+# 回到整批，核验所有回执，继续尚未完成的任务
+tools/experiment --run "$RUN" --resume --gpus 0,1 --wait-for-gpu 60 --keep-going
+```
+
+新批次自动恢复原有成员和本机显式设置。分片保留原来的 `--worker` 和 `--plan`。已经签发的分片不接受升级。已完成品类只核验，不重训、不换快照。已完成的独立运行不能刷新。旧 v3 批次缺少子目录的 code 链接时，可以从新源码直接恢复该品类，入口按照计划中的快照 ID 查找父批次的 code_versions。既有批次仍由其冻结的历史入口接管，若要迁移到新逻辑，须从源码显式升级。不要在同一批次同时启动两次代码刷新。
+
+默认按完整快照和各阶段使用记录比较。确认只想比较不同生成实现时，可在批次发布和收集时显式传 `--allow-mixed-generation`。生成实现以外的代码、配置、协议和预算必须一致。汇总的 `SUMMARY.md` 和 `summary.json` 列出每个品类、阶段及实际使用的快照。旧结果缺少快照证明时不能跨版本放宽。此开关不能把不同评估器或不同数据集拼在一起。
+
+新任务的回执以运行目录为基准保存文件位置。移动时保留整批目录和相对软链接，数据根目录、模型、外部软链接的目标路径仍须有效。旧绝对路径回执在原位置兼容。旧任务已经写入文件内部的外部引用不会被自动重写。
+
 ## 多品类和多机
 
 ```bash
 # 本机多卡，一次运行所有可训练品类
 tools/experiment --run "$OUTPUT_ROOT/visa-all" --dataset visa --categories all \
-  --skip-unsupported --gpus 0,1
+  --skip-unsupported --gpus 0,1 --wait-for-gpu 60
 
 # 调度端生成分片任务。将 dispatch.json 和 dispatch-code.zip 一起复制到各工作机
 tools/experiment --run "$OUTPUT_ROOT/dispatch" --dataset mvtec \
   --categories grid leather capsule screw --export-workers 2
 
 # 两台工作机分别执行对应的一条。数据在各自主机上按本机路径配置
-tools/experiment --run "$OUTPUT_ROOT/node0" --plan "$PLAN" --worker 0/2 --gpus 0,1
-tools/experiment --run "$OUTPUT_ROOT/node1" --plan "$PLAN" --worker 1/2 --gpus 0,1
+tools/experiment --run "$OUTPUT_ROOT/node0" --plan "$PLAN" --worker 0/2 --gpus 0,1 --wait-for-gpu 60
+tools/experiment --run "$OUTPUT_ROOT/node1" --plan "$PLAN" --worker 1/2 --gpus 0,1 --wait-for-gpu 60
 
 # 取回每个 worker-N.json，在汇总端合并
 tools/experiment --run "$OUTPUT_ROOT/comparison" --collect "$NODE0_RESULT" "$NODE1_RESULT"

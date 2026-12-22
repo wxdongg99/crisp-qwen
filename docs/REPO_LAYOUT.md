@@ -8,7 +8,7 @@
 |---|---|---|
 | 修改哈希、原子写入、图像操作、几何常量 | [core](../src/crisp_qwen/core) | 模块导入时不初始化深度学习环境。张量写入在调用时加载运行库 |
 | 新增相同格式的数据集 | [configs/datasets](../configs/datasets) | 使用独立的 JSON 描述。新数据不应改动 ZJU 的固定划分 |
-| 新增目录布局 | [data/adapters](../src/crisp_qwen/data/adapters) 与 [registry.py](../src/crisp_qwen/workflow/registry.py) | 每个布局提供 configure、units 和 jobs。多品类发现另提供 discover。若新增子进程入口，登记到该布局的 scripts，并提供独立准备、导出与核验 |
+| 新增目录布局 | [data/adapters](../src/crisp_qwen/data/adapters) 与 [registry.py](../src/crisp_qwen/workflow/registry.py) | 每个布局提供 configure、units 和 jobs。多品类发现另提供 discover。若新增子进程入口，登记到相应组件的脚本清单，并提供独立准备、导出与核验 |
 | 修改配对和入库 | [掩膜规则](../src/crisp_qwen/data/masks/policy.py) 与 [来源](../src/crisp_qwen/data/adapters/anomalydiffusion.py) | 在 MASK_SOURCES 显式登记。原 CRISP 存档保留槽位顺序，缺文件时报错 |
 | 新增模型适配器 | [权重注册表](../src/crisp_qwen/generation/adapters/registry.py) | 用按需加载的模块和类登记。独立 LoRA 不会初始化 tail、联合 token、私有分支或 Muon |
 | 修改生成任务或评测器 | [生成计划](../src/crisp_qwen/generation/spec.py) · [原生协议](../src/crisp_qwen/evaluation/native/spec.py) · [ZJU 协议](../src/crisp_qwen/evaluation/zju/spec.py) | 在轻量 spec 里声明任务和参数，训练与推理在独立进程里执行 |
@@ -36,7 +36,7 @@ run/
 快照 ID 来自按路径排序的文件哈希。Git 提交与工作区状态单独保留作溯源。模型、数据、Python 依赖和编译运行时仍是外部资源。配置 `QWEN_MODEL` 可指定外部模型路径，默认使用源仓库的 `models/Qwen-Image-2.1`。共享存储上 `.snapshots` 可能是保留名，故使用 `code_versions`。
 
 - 普通续跑使用 `tools/experiment --run "$RUN" --resume`。若快照本身损坏，请从备份恢复。
-- 未完成的单项 v3 实验确需升级时，在源仓库运行 `tools/experiment --run "$RUN" --resume --refresh-code`。先核验已有输出与设置，再切换快照。旧回执仍对应原快照，计划记录新旧 ID、变化文件、时间及请求阶段。报告列出实际使用的版本。已完成报告及分片派发不支持原地换版本。
+- 未完成的本机 v3 单项或批次确需升级时，在源仓库运行 `tools/experiment --run "$RUN" --resume --refresh-code`。先核验已有输出与设置，再切换快照。旧回执仍对应原快照，计划记录新旧 ID、变化文件、时间及请求阶段。报告列出实际使用的版本。已完成报告及分片派发不支持原地换版本。
 - 旧计划维持原有约束。没有逐种子信息的旧日志继续按旧规则解析。需要旧依赖时使用对应标签。不同计划无法仅凭目录同名合并。
 - 数据格式参考 [v3 计划](../configs/schemas/experiment-v3.json)、[产品导出清单](../configs/schemas/export-v1.json)和[原生评测结果行](../configs/schemas/result-v1.json)。
 
@@ -51,3 +51,14 @@ run/
 调度器通过 `nvidia-smi` 查询显存，设置 `CUDA_DEVICE_ORDER=PCI_BUS_ID`，不加载 torch。默认预算为生成、缓存和渲染 20 GiB，定位 8 GiB，分类 4 GiB。历史任务回执记录的更高峰值会抬升该运行同类任务的门槛。可传 `--wait-for-gpu 15` 等待 15 分钟，或 `--retry-oom` 对支持恢复的显存不足任务重试一次。重试前再做准入检查，保留上次日志。
 
 同用户、同临时目录的控制器共享预留记录。外部作业不受预留约束，检查通过后仍可能有别的程序抢先分配显存。GPU 接口不可用时只允许 CPU 阶段或预演。
+
+## 组件和批次扩展约定
+
+[注册表](../src/crisp_qwen/workflow/registry.py)定义数据、生成、评测与本机执行器的四个接口。适配器提供 `UNIT_FORMAT`，生成器和评测器可用 `unit_format` 声明兼容的输入格式。注册表的 GENERATORS、EVALUATORS 和 EXECUTORS 可独立选择。生成与执行器提供 `scripts`，数据与评测模块提供 `SCRIPTS`。任务清单在启动前全部构造一次，未声明的脚本会中止计划。用绝对导入，动态模块还要提供明确入口和执行测试。生成器默认预算在 [generation.json](../configs/generation.json)。
+
+- 新实验选项在 [settings.py](../src/crisp_qwen/workflow/settings.py) 的 PORTABLE、LOCAL 或 RUNTIME 里选一项。可移植设置随派发包走，本地地址和品类在机器上解析，运行控制不写进实验身份。任何未分类字段都会被拒绝。
+- 新掩膜来源在 [MASK_SOURCES](../src/crisp_qwen/data/adapters/anomalydiffusion.py) 中登记，由 JSON 的 mask_source 选择。提供有序样本与库存信息，保留稳定的来源、编号和掩膜审计。导出中的 `verify_lora(job)` 负责 Qwen 权重关联，`export(..., verify=...)` 供其他生成器提供自己的核验实现。替换核验后仍会校验逐张条件与输出。
+- 支持批量汇总的评测器须在品类目录发布 `native.json`、`native-seeds.csv` 和 `REPORT.md`，三个文件均列入 report 任务输出。JSON 含 category、protocol、rows、plan_sha、seeds_sha。protocol 记录方法、配对、种子、预算、数据配置和运行代码身份。rows 每个品类、方法、种子恰有一行，字段参见[结果约定](../configs/schemas/result-v1.json)。单缺陷品类不提交分类指标。
+- 汇总先核对回执，再检查协议、分片、阶段身份和种子组合。[跨生成版本规则](../src/crisp_qwen/workflow/comparability.py)默认保护未识别的文件。新增生成组件若要跨版本比较，先评估可排除的最小范围。不可排除数据、评测、核心库或上游 CRISP 依赖。
+
+[批次恢复、显存等待和迁移示例](PRODUCT_BENCHMARK.md)
