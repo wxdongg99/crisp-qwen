@@ -29,7 +29,7 @@ table{border-collapse:collapse;white-space:nowrap;text-align:right;width:100%;fo
 <section id="endpoints"><div class="bar heading"><h2><i>01</i>原始权重对照 · 大小还是轮廓？</h2><div class="buttons"><select id="original" aria-label="端点种子组"><option value="swap_main">64 个种子 · L20X</option><option value="swap">32 个种子 · 4090</option></select><select id="view" aria-label="掩膜显示"><option value="same">同倍率居中</option><option value="fit">分别放大轮廓</option><option value="raw">原始画布</option></select></div></div>
 <div class="duo"><div class="card"><div class="bar"><h3>相同的初始噪声</h3><div class="buttons"><button id="prev">‹</button><select id="seed" aria-label="生成种子"></select><button id="next">›</button></div></div><div class="space" id="pair"></div><p id="pairNote"></p></div>
 <div class="card"><h3>同一批掩膜，三种匹配方式</h3><div class="legend"><span><i class="dot" style="background:#97acbc"></i>600 步</span><span><i class="dot" style="background:#007969"></i>700 步</span><span>右侧为变化百分点</span></div><div class="dumb" id="bars"></div><div id="caseStory" class="interpret"></div><details class="space"><summary>面积分布与模板覆盖</summary><div class="scroll" id="bucket"></div><p id="minima"></p></details>
-<p>原始评分允许平移、镜像、直角旋转。统一尺度后保持宽高比，将长边归一到 64 像素。只看面积时，取前景像素数与生成图最接近的训练模板，按相对比例比较。</p></div></div></section>
+<p>原始评分允许平移、镜像、直角旋转。统一尺度后保持宽高比，将长边归一到 __SIDE__ 像素。只看面积时，取前景像素数与生成图最接近的训练模板，按相对比例比较。</p></div></div></section>
 <section id="path"><div class="heading bar"><h2><i>02</i>从 600 走到 700 · 完整重跑与断点续跑</h2><div class="buttons"><select id="track" aria-label="重放轨迹"><option value="main">从头重跑 · 64 个种子</option><option value="check">从头重跑 · 32 个种子</option><option value="branch">原 600 续跑 · 32 个种子</option></select><select class="selectGroup" aria-label="选择缺陷"></select></div></div>
 <div class="interpret warning" style="margin-bottom:12px">原实验只在整百步保存。重放可用于观察细节。两条重放的数值都与历史权重有差异，不要把曲线中的 700 步当作原存档。图中阴影标记 600–700 步。</div>
 <div class="grid"><div class="card"><h3>匹配率随训练变化</h3><div id="scores"></div></div><div class="card"><h3>面积随训练变化 · 像素</h3><div id="areas"></div></div></div>
@@ -38,6 +38,7 @@ table{border-collapse:collapse;white-space:nowrap;text-align:right;width:100%;fo
 <section id="layer"><div class="heading bar"><h2><i>03</i>沿 32 层追踪变化</h2><div class="buttons"><select class="selectGroup" aria-label="选择缺陷"></select><select id="scope" aria-label="选择时段"><option value="focus">550–750 步</option><option value="full">10–1,000 步</option><option value="branch">原 600 续跑</option></select></div></div>
 <div class="card"><div class="bar"><div class="buttons"><select id="deriv" aria-label="差分"><option value="1">速度 · 一阶差分</option><option value="2">加速度 · 二阶差分</option><option value="0">LAR 原值</option></select><select id="proj" aria-label="选择投影"><option value="2">V 投影</option><option value="0">Q 投影</option><option value="1">K 投影</option><option value="3">O 输出投影</option><option value="all">四种投影均值</option></select><select id="noise" aria-label="选择噪声"><option value="all">四档等权</option><option value="0">σ 0.875</option><option value="1">σ 0.625</option><option value="2">σ 0.375</option><option value="3">σ 0.125</option></select></div>
 <div class="buttons"><button id="minus">−10</button><input type="range" id="slider" min="550" max="750" step="10" value="650" aria-label="步数"><span class="big" id="now"></span><button id="plus">+10</button></div></div>
+<!-- warning -->
 <div class="matrix" id="heat"></div><div class="bar sub"><div class="flex"><span id="lo"></span><span class="gauge"></span><span id="hi"></span></div><span>每一列是一个 DiT 块。点击色块查看该投影。差分显示值乘 1,000。</span></div>
 <div class="grid space"><div><h3>三段层深 · 同一投影</h3><div id="bands"></div></div><div><h3 id="selectedTitle"></h3><div id="individual"></div></div></div><div class="interpret" id="interpret"></div></div>
 <div class="grid space"><div class="card"><h3>验证损失 · 只在训练完成后测量</h3><div id="loss"></div><p>每个点取 3 张验证掩膜 × 4 档固定噪声。该曲线没有参与权重更新和停训。</p></div><div class="card"><h3>每 10 步的训练记录</h3><div id="grad"></div><p>训练损失为区间均值，梯度范数为裁剪前区间最大值。大梯度本身不能证明泛化改善。</p></div></div></section>
@@ -53,7 +54,7 @@ table{border-collapse:collapse;white-space:nowrap;text-align:right;width:100%;fo
 <section class="card space" id="how"><h3>数据与判断边界</h3>
 <ul><li>主组的 4 种缺陷 × 2 个原始端点 × 64 个种子，512 个槽位全部复现了历史二值图。另一组 32 个种子使用 4090 复核。两个种子组的设备也不同，比较以各组内部配对为准。</li>
 <li>完整重跑使用训练种子 23，从头训练 1,000 步。每 10 步保存 LoRA 进行测量，按原训练源采集固定噪声下的特征。续跑从原 600 步恢复权重、AdamW、学习率、随机状态和批次位置。601 步损失与历史记录逐类一致，602 步开始出现差异。原始中间存档不存在，图中没有插值伪造的观测。</li>
-<li>按 <a href="https://arxiv.org/html/2605.28975v1#S3" target="_blank" rel="noopener">LAR 论文 `3</a> 的定义，在每个投影处用实际的 256 个图像 token 计算 ΔW = BA 的输入输出能量比。噪声 σ 分别为 0.875、0.625、0.375、0.125。每 10 步计算一次向后差分，连续两次差分得到加速度。零更新没有定义 LAR。所有指标只显示可计算的点。</li>
+<li>按 <a href="https://arxiv.org/html/2605.28975v1#S3" target="_blank" rel="noopener">LAR 论文第 3 节</a> 的定义，在每个投影处用实际的 256 个图像 token 计算 ΔW = BA 的输入输出能量比。噪声 σ 分别为 0.875、0.625、0.375、0.125。每 10 步计算一次向后差分，连续两次差分得到加速度。零更新没有定义 LAR。所有指标只显示可计算的点。</li>
 <li>匹配率为最高刚性对齐 IoU 所属类别的命中率，并列平分。无效图按零分保留。尺度控制会受到小掩膜栅格化和零散前景影响。面积单独打分取 min(面积 A, 面积 B) / max(面积 A, 面积 B) 的最佳类别。两者都仅用于诊断，不能直接当作下游识别或定位结果。</li>
 <li>这些是已知历史结果后的探索性对照。训练标签、采样批次与噪声都固定，无法估计独立训练种子带来的变化。未修改默认训练预算。</li></ul></section>
 </main><footer>本地离线实验记录 · <a href="README.md">复算说明</a>　<a href="report/features.csv">逐阶段特征</a>　<a href="report/scores.csv">生成质量</a>　<a href="report/paired.csv">配对差异</a>　<a href="report/lead.csv">时间关联</a></footer>
@@ -87,12 +88,12 @@ function magnify(id,kind){
 function ends(){
  const a=g()[$('original').value],x=a['600'],y=a['700'];frames('seed',x.n);
  let n=+$('seed').value;
- fill('tiles', [['原口径形状匹配',pct(x.shape,2),pct(y.shape,2)],['前景面积中位数',f(px(x),1),f(px(y),1)+' px'],['统一轮廓长边',pct(x.shape64,2),pct(y.shape64,2)],['只用面积判断类别',pct(x.size_only,2),pct(y.size_only,2)]].map(([k,u,v])=>`<div>${k}<b>${u} <em>→</em> ${v}</b><span>600 → 700 步</span></div>`).join(''));
+ fill('tiles', [['原口径形状匹配',pct(x.shape,2),pct(y.shape,2)],['前景面积中位数',f(px(x),1),f(px(y),1)+' px'],['统一轮廓长边',pct(x.scaled,2),pct(y.scaled,2)],['只用面积判断类别',pct(x.size_only,2),pct(y.size_only,2)]].map(([k,u,v])=>`<div>${k}<b>${u} <em>→</em> ${v}</b><span>600 → 700 步</span></div>`).join(''));
  fill('pair',[x,y].map(r=>{const m=r.masks[n];return `<div>${canvas(m,r.key+'步')}<div class="bar"><b>${r.key} 步</b><small>${m[1]} 像素</small></div><small>最近类别 · ${m[7].join(' / ')||'无效'}</small></div>`}).join(''));magnify('pair',$('view').value);
  $('pairNote').textContent=($('view').value==='same'?'两张图按同一倍率居中，保留相对尺寸。':$('view').value==='raw'?'保留 256 × 256 原始位置和比例。':'两张图分别放大，便于比较轮廓。')+' 统计包含全部 '+x.n+' 个种子。';
- fill('bars',[['shape','原口径'],['shape64','统一长边'],['size_only','仅面积']].map(([k,title])=>`<label>${title}</label><div>${[x,y].map((r,i)=>`<div class="meter"><i style="background:${i?green:'#97acbc'};width:${r[k]*78}%"></i><span>${pct(r[k],2)}</span></div>`).join('')}</div><strong>${chg(y[k]-x[k])}</strong>`).join(''));
+ fill('bars',[['shape','原口径'],['scaled','统一长边'],['size_only','仅面积']].map(([k,title])=>`<label>${title}</label><div>${[x,y].map((r,i)=>`<div class="meter"><i style="background:${i?green:'#97acbc'};width:${r[k]*78}%"></i><span>${pct(r[k],2)}</span></div>`).join('')}</div><strong>${chg(y[k]-x[k])}</strong>`).join(''));
  let min=Math.min(...g().sources);
- const texts={'capsule/poke':`700 步的 ${y.n} 次尝试里，<b>${y.buckets[0]} 张</b>有效图比最小训练模板还小。只用面积就能得到 ${pct(y.size_only,2)} 的匹配率，统一尺度后原先的明显提升消失。`,'grid/glue':'统一尺度后仍有提升。查看近似模板率和逐张形状，可以区分形状变准与重复训练模板。','leather/cut':'统一尺度后仍可观察到匹配率提升。长条掩膜的形态变化与面积变化可能同时存在。','pcb1/melt':'原口径匹配率起点已较高。切换到另一批种子，可以看到小幅变化方向并不稳定。'};
+ const texts={'capsule/poke':`700 步的 ${y.n} 次尝试里，<b>${y.buckets[0]} 张</b>有效图比最小训练模板还小。只用面积就能得到 ${pct(y.size_only,2)} 的匹配率，统一尺度后原先的明显提升消失。`,'grid/glue':'将统一长边的匹配率与近似模板率一起看，可以检查类别匹配与模板重复是否同时上升。','leather/cut':'长条掩膜的轮廓变化与面积变化可能同时出现。比较统一长边前后的结果。','pcb1/melt':'原口径匹配率起点已较高。切换到另一批种子，可以看到小幅变化方向并不稳定。'};
  fill('caseStory',texts[key]);
  const [low,high]=[min,g().others].sort((a,b)=>a-b);
  fill('bucket',table(['步数','< '+low+' px',low+' 至 < '+high,'≥ '+high,'无效','长边 32','长边 96'],[x,y].map(r=>tr([r.key,...r.buckets,pct(r.shape32),pct(r.shape96)]))));
@@ -120,7 +121,7 @@ function graph(id,rows,lines,options={}){
 }
 function pathPlots(){
  let rs=Object.values(selected()).filter(r=>r.key!=='old700').map(r=>({...r,step:+r.key})).sort((a,b)=>a.step-b.step);
- graph('scores',rs,[['原口径',r=>r.shape,green],['统一长边',r=>r.shape64,purple],['只看面积',r=>r.size_only,gold]],{min:0,max:1,f:v=>pct(v,0),tip:v=>pct(v,2),track:true});
+ graph('scores',rs,[['原口径',r=>r.shape,green],['统一长边',r=>r.scaled,purple],['只看面积',r=>r.size_only,gold]],{min:0,max:1,f:v=>pct(v,0),tip:v=>pct(v,2),track:true});
  graph('areas',rs,[['中位数',px,blue],['第 10 百分位',r=>r.area_p10*655.36,muted],['第 90 百分位',r=>r.area_p90*655.36,gold]],{min:0,f:v=>f(v,0),tip:v=>f(v,2),track:true});
  frames('draw',rs[0].n);timeline()
 }
@@ -164,6 +165,7 @@ function redrawScope(){
  const vals=(s,i)=>channel==='all'?arr(4).map(j=>cell(s,i,j)):[cell(s,i,+channel)];
  const band=(s,a,b)=>{let vs=arr(b-a+1).flatMap(j=>vals(s,j+a));return vs[0]==null?null:mean(vs)};
  const lines=[['浅层 0–9',r=>band(r.step,0,9),blue],['中层 10–21',r=>band(r.step,10,21),green],['深层 22–31',r=>band(r.step,22,31),gold]];
+ if(typeof drawWarning==='function')drawWarning(rows,lines,cell,order);
  const opts={zero:order!==0,f:x=>f(x,order?2:4),tip:x=>f(x,digits+1)};
  graph('bands',rows,lines,opts);
  $('selectedTitle').textContent='Block '+block+' · 四个投影';
@@ -179,7 +181,7 @@ function chooseStep(s){
 }
 function swapView(){
  let r=g()[$('whichSwap').value],base=r['600'],pick=$('arm').value;frames('swapSeed',base.n);
- fill('swaps',table(['从 700 步移入','原始匹配','相对 600 步','统一长边','仅面积','面积中位数','质量分'],arms.map(k=>{let x=r[k];return tr([`<button data-arm="${k}">${label(k)}</button>`,pct(x.shape,2),chg(x.shape-base.shape),pct(x.shape64,2),pct(x.size_only,2),f(px(x),1)+' px',f(x.quality,4)],k===pick)})));
+ fill('swaps',table(['从 700 步移入','原始匹配','相对 600 步','统一长边','仅面积','面积中位数','质量分'],arms.map(k=>{let x=r[k];return tr([`<button data-arm="${k}">${label(k)}</button>`,pct(x.shape,2),chg(x.shape-base.shape),pct(x.scaled,2),pct(x.size_only,2),f(px(x),1)+' px',f(x.quality,4)],k===pick)})));
  fill('swapText',`仅替换 V 为 <b>${pct(r.all_v.shape,2)}</b>，仅替换 Q、K、O 为 <b>${pct(r.not_v.shape,2)}</b>，完整 700 步为 <b>${pct(r['700'].shape,2)}</b>。表中差值的单位为百分点。点击某一行可以查看具体掩膜。`);
  swapImages()
 }
@@ -190,13 +192,13 @@ function swapImages(){
 }
 function compare(){
  const change=(a,b,k)=>pct(a[k])+' → '+pct(b[k]);
- fill('acrossTable',table(['缺陷','原始匹配','统一长边 64','仅面积','面积中位数','近似训练模板'],keys.map(k=>{
+ fill('acrossTable',table(['缺陷','原始匹配','统一长边 __SIDE__','仅面积','面积中位数','近似训练模板'],keys.map(k=>{
  let a=D[k].swap_main['600'],b=D[k].swap_main['700'];
- return tr([`<button data-g="${k}">${k}</button>`,change(a,b,'shape'),change(a,b,'shape64'),change(a,b,'size_only'),f(px(a),1)+' → '+f(px(b),1),change(a,b,'near_rate')],k===key)})));
+ return tr([`<button data-g="${k}">${k}</button>`,change(a,b,'shape'),change(a,b,'scaled'),change(a,b,'size_only'),f(px(a),1)+' → '+f(px(b),1),change(a,b,'near_rate')],k===key)})));
  const corr=(x,y)=>{let u=mean(x),v=mean(y);return mean(x.map((n,i)=>(n-u)*(y[i]-v)))/Math.sqrt(mean(x.map(n=>(n-u)**2))*mean(y.map(n=>(n-v)**2)))};
  fill('lead',table(['缺陷','速度 → 原始匹配','加速度 → 原始匹配','速度 → 统一长边','加速度 → 统一长边'],keys.map(k=>{
  const pts=D[k].features.replay.filter(r=>r.step>=550&&r.step<750),v=D[k].main;
- return tr([k,...['shape','shape64'].flatMap(name=>['v_late_v','a_late_v'].map(col=>sign(corr(pts.map(x=>x[col]),pts.map(x=>v[x.step+10][name]-v[x.step][name])),3)))],k===key)})))
+ return tr([k,...['shape','scaled'].flatMap(name=>['v_late_v','a_late_v'].map(col=>sign(corr(pts.map(x=>x[col]),pts.map(x=>v[x.step+10][name]-v[x.step][name])),3)))],k===key)})))
 }
 function all(){
  fill('groups',keys.map(k=>`<button data-g="${k}" class="${k===key?'on':''}">${k}</button>`).join(''));document.querySelectorAll('.selectGroup').forEach(e=>e.value=key);
@@ -223,5 +225,6 @@ document.addEventListener('click',e=>{
 document.addEventListener('pointermove',e=>{let a=e.target.closest('[data-tip]'),box=$('tip');if(!a){box.style.display='none';return}
  box.textContent=a.dataset.tip;box.style.display='block';box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-7,e.clientX+11))+'px';box.style.top=Math.max(5,Math.min(innerHeight-box.offsetHeight-7,e.clientY+12))+'px'
 });
+/* warning script */
 all();
 </script></body></html>

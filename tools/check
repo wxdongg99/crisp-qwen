@@ -27,7 +27,7 @@ PYTHONPYCACHEPREFIX="$cache" "$python_bin" -m compileall -q "${paths[@]}"
 if [[ $mode == --core ]]; then
   "$python_bin" -m unittest tests.test_model_download tests.test_zju_normals tests.test_zju_rotation \
     tests.test_zju_pairs tests.test_zju_maskbank tests.test_zju_run tests.test_dataset_workflow tests.test_mvtec_transfer tests.test_t2i_masks tests.test_t2i_validation tests.test_t2i_policy tests.test_t2i_transfer \
-    tests.test_experiment tests.test_conditions tests.test_crisp_evaluation tests.test_t2i_spectra tests.test_t2i_dense tests.test_t2i_resume
+    tests.test_experiment tests.test_conditions tests.test_crisp_evaluation tests.test_t2i_spectra tests.test_t2i_dense tests.test_t2i_resume tests.test_t2i_warning
   exit
 fi
 "$python_bin" -c 'import sys; print("Qwen", sys.version); import diffusers, peft, torch'

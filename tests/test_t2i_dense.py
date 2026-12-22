@@ -192,9 +192,9 @@ class DenseTests(unittest.TestCase):
 
         m = np.zeros((18, 14), bool)
         m[3:15, 5:8] = 1
-        r = standard_shape(m)
+        r = standard_shape(m, 64)
         self.assertEqual(r.shape, (64, 16))
-        np.testing.assert_array_equal(r, standard_shape(np.repeat(np.repeat(m, 2, 0), 2, 1)))
+        np.testing.assert_array_equal(r, standard_shape(np.repeat(np.repeat(m, 2, 0), 2, 1), 64))
         self.assertEqual(closest_size(10, "a", dict(a=[5], b=[20], c=[40])), 0.5)
 
     def test_area_breakdown_uses_all_attempts_as_denominator(self):

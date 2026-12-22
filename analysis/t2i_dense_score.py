@@ -90,8 +90,10 @@ def verify_record(work, case, mode, key, info):
     return kind, step
 
 
-def standard_shape(mask, side=64):
+def standard_shape(mask, side=None):
     """Drop absolute size for an auxiliary nearest-template test. Retain the outside aspect ratio."""
+    side = max(mask.shape) if side is None else side
+    require(side > 0, "Expected a positive shape resolution")
     y, x = np.nonzero(mask)
     require(len(x) > 0, "Empty shape")
     crop = mask[y.min() : y.max() + 1, x.min() : x.max() + 1]
@@ -105,7 +107,7 @@ def closest_size(area, group, areas):
     return float(similarity[group] == best) / sum(s == best for s in similarity.values())
 
 
-def normalized_match(mask, group, normalized, side=64):
+def normalized_match(mask, group, normalized, side=None):
     from analysis.t2i_masks import crop, best_iou
 
     shape = standard_shape(mask, side)
@@ -133,7 +135,11 @@ def score(job):
     ref, ids, bank, exact = panel(folder)
     require(digest(folder / "manifest.json") == case["panel"], "Different training panel")
     areas = {}
-    sizes = (32, 64, 96) if mode in ("swap", "swap_main") and key in ("600", "700") else (64,)
+    sizes = (
+        (32, 64, 96, info["size"])
+        if mode in ("swap", "swap_main") and key in ("600", "700")
+        else (64, info["size"])
+    )
     normalized = {side: {} for side in sizes}
     for label, refs in bank.items():
         if label.split("/")[0] != g.split("/")[0]:
@@ -197,7 +203,7 @@ def score(job):
         quality=generation_score(q),
         **{
             f"shape{side}": float(np.mean([r[f"shape{side}"] for r in out])) if side in sizes else None
-            for side in (32, 64, 96)
+            for side in (32, 64, 96, info["size"])
         },
         size_only=float(np.mean([r["size_only"] for r in out])),
         near_rate=q["near"] / q["n"],

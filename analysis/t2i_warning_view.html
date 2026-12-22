@@ -1,0 +1,177 @@
+<style>
+#signalLab{border-top:1px solid var(--line);margin-top:14px;padding-top:15px}
+#signalLab label{font-size:12px;color:var(--gray)}#signalLab select{font-size:13px}
+.chipRow{display:flex;flex-wrap:wrap;align-items:baseline;gap:9px 20px;font-size:13px;padding:11px 0;color:var(--gray)}
+.chipRow b{color:var(--ink);font-size:16px}
+.syChart{overflow-x:auto;max-width:100%;position:relative}
+.syChart>svg{min-width:860px;touch-action:pan-y}
+.syChart text{font-size:12px;font-feature-settings:"tnum" 1}
+.syChart .read{font-size:17px;font-weight:630}
+.syChart .axisName{fill:#324c55;font-size:13px;font-weight:610}
+.syCall{background:#f2f6f8;border-left:3px solid #91a6af;border-radius:5px;margin-top:4px;padding:11px 12px;font-size:14px}
+.syCall.warn{background:#fff5e6;border-color:#d28b20}.syCall.good{background:#e6f5ef;border-color:var(--green)}
+#signalLab details{padding:10px 0 5px;margin-top:8px;border-top:1px solid var(--line)}
+#signalLab summary{font-size:14px}#signalLab .note{padding:7px 0;line-height:1.65}
+#notice{color:#35535f}
+#syShow{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+#syShow button{font-size:12px}#syShow .on{background:#193b45;color:white}
+#modelNote{font-size:13px;max-width:990px}
+#signalLab .low{background:#eae5fb}
+#signalLab button:disabled{cursor:default;opacity:.6}
+@media(max-width:780px){.chipRow{gap:4px 13px}.chipRow b{font-size:14px}#signalLab .buttons{flex-wrap:wrap}.syChart>svg{min-width:780px}}
+</style>
+<div id="signalLab">
+<div class="bar" style="margin-bottom:9px"><h3>256 像素 · 预警与下一步结果</h3><div class="buttons"><small>对照案例</small><button id="caseMiss">Leather 复核 · 630 步</button><button id="caseHit">Leather 续跑 · 640 步</button><button id="caseGrid">Grid 主组 · 710 步</button></div></div>
+<div class="bar"><div class="buttons">
+<label for="syPanel">生成组</label><select id="syPanel"><option value="main">重跑 · 主组 64</option><option value="check">重跑 · 复核 32</option><option value="branch">原 600 续跑 · 32</option></select>
+<label for="syRule">提前 10 步</label><select id="syRule"><option value="lar">只看分层 LAR</option><option value="masks">只看掩膜历史</option><option value="combined">LAR + 掩膜</option><option value="time">只看步数</option></select>
+<label for="syTarget">核对标准</label><select id="syTarget"><option value="strict">匹配持续升，多样性转降</option><option value="onset" selected>首次同时升降（宽口径）</option><option value="material">较大变化</option><option value="joint">所有匹配升且多样性降</option></select></div>
+<div class="buttons"><button id="syPrev">上次预警</button><button id="syNext">下次预警</button></div></div>
+<div class="chipRow" id="sySummary"></div>
+<div id="syShow"><span class="small">LAR 观察范围</span><button data-zone="0">浅层 0–9</button><button data-zone="1">中层 10–21</button><button data-zone="2" class="on">深层 22–31</button><button data-zone="3" id="syOne">所选块</button><span class="small">切换观察范围只改变曲线。预警模型使用固定的分层输入。</span></div>
+<div class="syChart" id="syChart"></div>
+<div class="syCall" id="syCall"></div>
+<p class="note" id="modelNote"></p><div id="robust" class="small"></div>
+<div class="bar"><div class="buttons"><button id="syMin">跳至窗口最低 loss</button><button id="syEvent">下一个实际事件</button><button id="syMiss">查看漏报</button></div><div id="syVal" class="small"></div></div>
+<details><summary>四类预警表现与验证损失</summary>
+<div id="syCohort" class="scroll space"></div><p id="syPerf"></p>
+<div id="syLossTable" class="scroll space"></div><p>最低点限定在有对应生成图的窗口内。验证损失是 3 张留出掩膜 × 4 个固定噪声时刻的速度 MSE，没有用于训练警报、定阈值或停训。</p></details>
+<details><summary>怎样判定预警？哪些点没有数据？</summary><ul>
+<li>长边取原图 256 像素，保持宽高比。先将有效掩膜两两平移、旋转 90° 的整数倍并允许镜像，求最佳交并比。形状多样性为 1 减去所有有效图对的平均最佳交并比。匹配率则使用同一产品的不同缺陷训练模板，按类别最佳交并比判断，含无效尝试。</li>
+<li>橙色三角是离线模拟提示的时刻，下方圆点是下一阶段实际发生的事件。绿色为命中，红色为漏报。没有发出预警也可能发生事件。单击锁定步数，滑过图表同步读四条曲线。</li>
+<li>每次留出一种缺陷。仅用另外三类的主组拟合岭惩罚逻辑回归，并以拟合样本分数的第 75 百分位作为阈值。LAR 输入为浅中深三段的 V、O 速度和加速度，噪声等权。掩膜历史使用最近两段的匹配率和多样性变化量。分数未校准，不作为概率。</li>
+<li>从头重跑 550–750 步有掩膜，续跑只有 600–700 步。需要两段历史和一个后续观测。不同测试标准共用已冻结的预警，切换不会重新训练。配对重采样按整个种子序列重复 4,000 次，图对共享成员，不视为独立样本。</li>
+</ul></details></div>
+<!-- binding -->
+const syRules={lar:'分层 LAR',masks:'掩膜历史',combined:'联合',time:'步数'};
+const syDefs={strict:'匹配率前一段已升，下一段继续升，同时多样性由不降转降。',onset:'下一段匹配率上升且多样性下降，前一段没有同时出现。',joint:'下一段匹配率上升且多样性下降，连续发生也算。',material:'新一段冲突中，匹配率至少升 5 个百分点且多样性至少降 0.02。'};
+let zone=2,syRows=[],syActive=650,syTip=()=>{};
+$('heat').addEventListener('click',e=>{if(e.target.closest('[data-block]'))zone=3},true);
+$('proj').addEventListener('change',()=>{if($('proj').value==='all'&&zone===3)zone=2;else if($('proj').value!=='all')proj=+$('proj').value},true);
+const syData=()=>g().warning[mode()],syTarget=()=>$('syTarget').value,syRule=()=>$('syRule').value;
+function syMetrics(series,model,target){
+ const pts=Object.values(series).filter(r=>r[model]), pos=pts.filter(r=>r[target]), yes=pts.filter(r=>r[model].alert),tp=yes.filter(r=>r[target]);
+ const predictions=pos.reduce((total,p)=>total+pts.filter(r=>!r[target]).reduce((q,r)=>q+(p[model].score===r[model].score ? 0.5 : p[model].score>r[model].score?1:0),0),0);
+ return {n:pts.length,e:pos.length,k:yes.length,tp:tp.length,fp:yes.length-tp.length,fn:pos.length-tp.length,auc:pos.length&&pos.length<pts.length?predictions/(pos.length*(pts.length-pos.length)):null};
+}
+function syJump(which,dir=1){
+ const candidates=Object.values(syData()).filter(r=>r[syRule()]&&(which==='alert'?r[syRule()].alert:r[syTarget()]&&(which!=='miss'||!r[syRule()].alert))).map(r=>r.step).sort((a,b)=>dir*(a-b));
+ if(candidates.length)chooseStep(candidates.find(n=>dir*(n-step)>0)??candidates[0])
+}
+function drawWarning(rows,lines,cell,order){
+ const panel=syData(),rule=syRule(),target=syTarget(),stats=syMetrics(panel,rule,target);
+ const observed=Object.values(panel), minimum=observed.reduce((x,y)=>x.loss<=y.loss?x:y);
+ const list=rows.map(r=>r.step);
+ $('syPanel').value=mode();
+ const bandText=['浅层','中层','深层','Block '+block][zone];
+ $('syOne').textContent='所选块 '+block+' · '+'QKVO'[proj];
+ document.querySelectorAll('[data-zone]').forEach(b=>b.classList.toggle('on',+b.dataset.zone===zone));
+ $('syPrev').disabled=$('syNext').disabled=stats.k===0;$('syEvent').disabled=stats.e===0;$('syMiss').disabled=stats.fn===0;
+ $('syMin').onclick=()=>chooseStep(minimum.step);
+ fill('sySummary',`<span>可检验 <b>${stats.n}</b> 次</span><span>实际事件 <b>${stats.e}</b></span><span>已预警 <b>${stats.k}</b></span><span>命中 <b class="em">${stats.tp}</b></span><span>误报 <b>${stats.fp}</b></span><span>漏报 <b class="neg">${stats.fn}</b></span><span>窗口最低 MSE <b>${f(minimum.loss,5)}</b> · ${minimum.step} 步</span>`);
+ $('modelNote').textContent=syDefs[target]+' 判定时刻为当前步之后 10 步。预警分数在验证 loss 接入前锁定。'+(target!=='onset'?' 按同一批预警复查，未调阈值。':'');
+ const lines4=[
+  ['尺度归一化匹配率',s=>panel[s]?.match,green,v=>pct(v,2)],
+  ['形状多样性',s=>panel[s]?.diversity,blue,v=>f(v,4)],
+  [bandText+' '+(zone===3?'QKVO'[proj]:$('proj').value==='all'?'均值':'QKVO'[+$('proj').value])+' · '+['LAR','速度 ×10³','加速度 ×10³'][order],s=>zone===3?cell(s,block,proj):lines[zone][1]({step:s}),gold,v=>f(v,order?3:5)],
+  ['验证 loss · MSE',s=>rows.find(r=>r.step===s)?.loss,purple,v=>f(v,5)]
+ ];
+ const W=1192,H=460,X=204,E=W-30,T=65,DY=86,h=68;
+ const lo=list[0],hi=list.at(-1),pos=s=>X+(E-X)*(s-lo)/(hi-lo),gap=(E-X)/(list.length-1);
+ let html=`<svg role="img" aria-label="同步显示匹配率、多样性、分层 LAR 和验证损失" viewBox="0 0 ${W} ${H}">`;
+ const text=(x,y,t,atr='')=>`<text x="${x}" y="${y}" ${atr}>${t}</text>`;
+ html+=`<rect x="${pos(600)}" y="6" width="${pos(700)-pos(600)}" height="400" fill="#f3f8f6"/>`;
+ html+=text(4,20,'▲ 预警发出 · t','style="fill:#a55812;font-weight:600"')+text(4,45,'● 实际发生 · t + 10','style="fill:#435b69;font-weight:600"');
+ html+=text(4,H-24,'● 命中','style="fill:#00796a"')+text(65,H-24,'● 漏报','style="fill:#b5393c"');
+ for(const s of list){
+   const p=pos(s),a=panel[s],b=panel[s-10];
+   if(a?.[rule]?.alert)html+=`<path d="M${p-6} 21 l6 -11 6 11Z" fill="#c9771e"/>`;
+   if(b?.[target]){
+     const hit=b[rule].alert;
+     html+=`<circle cx="${p}" cy="41" r="5" fill="${hit?green:'#c74445'}"/>`;
+     if(hit)html+=`<path d="M${pos(s-10)} 24 L${p} 34" stroke="${green}" stroke-width="1.6"/>`;
+   }
+   if(list.length<30||s%100===0||s===lo)html+=text(p,H-24,s,'text-anchor="middle"');
+   if(list.length<30||s%50===0)html+=`<path d="M${p} 57 V405" stroke="#dfe8e8" stroke-dasharray="2 5"/>`
+ }
+ const ys=[];
+ lines4.forEach(([name,fn,color,fmt],j)=>{
+   const top=T+j*DY,values=list.map(fn).filter(Number.isFinite);
+   let min=Math.min(...values),max=Math.max(...values);
+   if(j===2&&order){min=Math.min(min,0);max=Math.max(max,0)}
+   if(min===max){min-=.001;max+=.001}
+   const y=v=>top+h-4-(v-min)/(max-min)*(h-8);
+   ys.push(y);
+   html+=text(4,top+19,name,'class="axisName"')+text(4,top+48,'','class="read" id="syR'+j+'" style="fill:'+color+'"');
+   for(const v of [max,min])html+=text(X-11,y(v)+3,fmt(v),'text-anchor="end"')+`<path d="M${X} ${y(v)} H${E}" stroke="#e3eaec"/>`;
+   if(j===2&&order)html+=`<path d="M${X} ${y(0)} H${E}" stroke="#9eb4b5" stroke-dasharray="4 4"/>`;
+   let path='',dots='',continuing=false;
+   for(const s of list){
+     const v=fn(s);if(!Number.isFinite(v)){continuing=false;continue}
+     path+=(continuing?'L':'M')+pos(s)+' '+y(v)+' ';continuing=true;
+     if(list.length<35)dots+=`<circle cx="${pos(s)}" cy="${y(v)}" r="3" fill="${color}" stroke="white"/>`
+   }
+   html+=`<path d="${path}" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>${dots}<circle id="syDot${j}" r="5.4" stroke="#fff" stroke-width="2" fill="${color}"/>`;
+ });
+ html+=`<path d="M${pos(step)} 6 V408" stroke="#29556a" stroke-width="1.2" stroke-dasharray="4 3"/><g id="syCursor"><path d="M0 5 V409" stroke="#1b3644" stroke-width="1.3"/><rect x="-22" y="414" width="44" height="25" rx="5" fill="#173641"/><text id="syMark" x="0" y="432" text-anchor="middle" style="fill:white;font-weight:600"></text></g>`;
+ for(const s of list)html+=`<rect x="${pos(s)-gap/2}" y="0" width="${gap}" height="446" fill="transparent" data-hit="${s}" data-t="${s}"/>`;
+ fill('syChart',html+'</svg>');
+ syRows=list;
+ syTip=s=>{
+   syActive=s;
+   $('syCursor').setAttribute('transform','translate('+pos(s)+' 0)');$('syMark').textContent=s;
+   lines4.forEach(([name,fn,color,fmt],j)=>{
+     const v=fn(s),show=Number.isFinite(v),dot=$('syDot'+j);
+     dot.style.display=show?'':'none';
+     if(show){dot.setAttribute('cx',pos(s));dot.setAttribute('cy',ys[j](v))}
+     $('syR'+j).textContent=show?fmt(v):'—'
+   });
+   const d=panel[s],score=d?.[rule],outcome=panel[s+10],box=$('syCall');
+   box.className='syCall';
+   if(!score){box.textContent=s+' 步 · '+(!d?'此处只有模型信号，未生成掩膜。':!outcome?'已到窗口结尾，下一阶段未知，不计入评估。':'尚无两段历史，暂不预警。')}
+   else{
+     const truth=d[target],alarm=score.alert;
+     const tag=alarm?(truth?'命中':'误报'):(truth?'漏报':'未预警，下一段无事件');
+     if(truth&&alarm)box.classList.add('good');else if(truth||alarm)box.classList.add('warn');
+     box.innerHTML=`<b>${s} → ${s+10} 步　${tag}</b>　分数 ${f(score.score,3)} / 阈值 ${f(score.cutoff,3)}　｜　匹配 ${sign(outcome.dm*100,2)} 个百分点　多样性 ${sign(outcome.dd,4)}　loss ${sign(outcome.loss_change,5)}`
+   }
+   if(panel[s-10]?.[target])box.innerHTML='<b style="margin-right:12px">'+s+' 步发生事件，上一段'+(panel[s-10][rule].alert?'已预警':'漏报')+'</b><br>'+box.innerHTML;
+   const changes=d?.[target+'_changes'];
+   $('robust').textContent=score&&changes!=null?
+    '逐个去掉同一个生成种子并重算这条轨迹，'+changes+' / '+d.n+' 次改变了下一段的事件判定。当前验证 loss 相对上一点变化 '+sign(d.loss_change,5)+'。':'';
+   $('syVal').textContent=d?`${s} 步 · ${d.usable} 张可比较 · ${d.pairs} 对 · ${d.n} 次尝试`:'不对缺失区间插值';
+ };
+ syTip(step);
+ const scroll=$('syChart');
+ if(scroll.scrollWidth>scroll.clientWidth)scroll.scrollLeft=Math.max(0,pos(step)*scroll.scrollWidth/W-scroll.clientWidth*.55);
+ const linesAll=Object.entries(syRules).map(([name,title])=>{
+   let metric=keys.map(k=>syMetrics(D[k].warning[mode()],name,target));
+   let sum=k=>metric.reduce((a,r)=>a+r[k],0),u=sum('tp'),n=sum('k'),e=sum('e'),aucs=metric.map(m=>m.auc).filter(Number.isFinite);
+   return tr([title,sum('n'),e,n,u,sum('fp'),sum('fn'),n?pct(u/n):'—',e?pct(u/e):'—',aucs.length?f(mean(aucs),3)+' ('+aucs.length+'/4)':'—'],rule===name)
+ });
+ fill('syCohort',table(['四类汇总','机会','事件','警报','命中','误报','漏报','精确率','召回率','分组均值 AUC'],linesAll));
+ $('syPerf').textContent='首行基于分层 LAR，使用训练探针前向，不需要实时生成掩膜。掩膜历史和联合规则需要生成前序样本。括号内为正负样本均存在的缺陷数。';
+ fill('syLossTable',table(['缺陷','窗口最低 loss','最低步数','当时匹配','当时多样性','事件前 loss 上升','事件时 loss 上升'],keys.map(k=>{
+   const series=D[k].warning[mode()],arr=Object.values(series),v=arr.reduce((a,b)=>a.loss<b.loss?a:b),events=arr.filter(d=>d[target]);
+   const counts=after=>events.length?events.filter(d=>series[d.step+after].loss_change>0).length+'/'+events.length:'—';
+   return tr([k,f(v.loss,5),v.step,pct(v.match),f(v.diversity),counts(0),counts(10)],k===key)
+ })));
+}
+$('syPanel').onchange=e=>{$('track').value=e.target.value;$('track').onchange()};
+$('syNext').onclick=()=>syJump('alert');$('syPrev').onclick=()=>syJump('alert',-1);
+$('syMiss').onclick=()=>syJump('miss');$('syEvent').onclick=()=>syJump('event');
+$('syRule').onchange=$('syTarget').onchange=redrawScope;
+$('syShow').onclick=e=>{let b=e.target.closest('[data-zone]');if(b){zone=+b.dataset.zone;if(zone===3)$('proj').value=proj;redrawScope()}};
+$('syChart').addEventListener('pointermove',e=>{let s=+e.target.dataset.hit;if(s!==syActive&&syRows.includes(s))syTip(s)});
+$('syChart').addEventListener('pointerleave',()=>syTip(step));
+function focusCase(k,p,s,t,rule='lar'){
+ key=k;step=s;zone=2;
+ $('track').value=p;$('scope').value=p==='branch'?'branch':'focus';
+ $('syTarget').value=t;$('syRule').value=rule;
+ $('deriv').value='1';$('proj').value='2';$('noise').value='all';all();
+}
+$('caseHit').onclick=()=>focusCase('leather/cut','branch',640,'strict');
+$('caseMiss').onclick=()=>focusCase('leather/cut','check',630,'strict');
+$('caseGrid').onclick=()=>focusCase('grid/glue','main',710,'onset');
+key='leather/cut';step=630;$('track').value='check';$('syTarget').value='strict';
+window.addEventListener('load',()=>{if(!location.hash)$('layer').scrollIntoView()},{once:true});

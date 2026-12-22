@@ -71,7 +71,7 @@ def drawings(work, original, g, mode, entry):
                     png(f),
                     s["area"],
                     r["match"],
-                    r["shape64"],
+                    r.get("shape256", r["shape64"]),
                     r["size_only"],
                     round(r["closest_iou"], 4),
                     r["nearest"],
@@ -80,7 +80,12 @@ def drawings(work, original, g, mode, entry):
             )
         require(len(points) == receipt["count"], "Missing images")
         low, high = sorted([min(entry["sources"]), entry["others"]])
-        out[k] = dict(masks=points, buckets=area_buckets(d["rows"], low, high), **d["summary"])
+        out[k] = dict(
+            scaled=d["summary"].get("shape256", d["summary"]["shape64"]),
+            masks=points,
+            buckets=area_buckets(d["rows"], low, high),
+            **d["summary"],
+        )
     return out
 
 
@@ -113,6 +118,14 @@ def build(args):
         data[g] = t
     require(n == planned(plan)[1], "Wrong denominator")
     template = Path(__file__).with_suffix(".html").read_text()
+    study = getattr(args, "warning", None)
+    if study:
+        from analysis.t2i_warning_view import add_study, add_ui
+
+        add_study(data, study)
+        template = add_ui(template)
+    side = 256 if study or "shape256" in next(iter(data.values()))["main"]["600"] else 64
+    template = template.replace("__SIDE__", str(side))
     require(template.count("__DATA__") == 1, "Missing page")
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace(
         "</", "<\\/"
@@ -124,4 +137,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for k in ("work", "sweep", "transfer", "out"):
         p.add_argument("--" + k, type=Path, required=True)
+    p.add_argument("--warning", type=Path, help="Optional verified full-resolution warning study")
     build(p.parse_args())
