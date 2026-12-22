@@ -15,7 +15,7 @@ FILE = "diffusion_pytorch_model.safetensors"
 
 
 def default_model():
-    return default_path("models/Qwen-Image-2.1")
+    return os.environ.get("QWEN_MODEL", default_path("models/Qwen-Image-2.1"))
 
 
 def add_vae(parser):

@@ -44,6 +44,11 @@ def identify(root, kind, identity, legacy=None, resume=False):
             ).strip()
         except (OSError, subprocess.CalledProcessError):
             revision = None
+        if os.environ.get("CRISP_SNAPSHOT"):
+            from crisp_qwen.core.io import ROOT
+
+            revision = read(ROOT / "manifest.json")["code"]["qwen"]["commit"]
+            spec["snapshot_id"] = os.environ["CRISP_SNAPSHOT"]
         atomic_json(path, dict(spec, revision=revision))
 
 

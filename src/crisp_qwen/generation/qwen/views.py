@@ -29,7 +29,7 @@ from crisp_qwen.generation.qwen.augment import (
 )
 from crisp_qwen.core.hashing import digest as digest
 from crisp_qwen.core.io import read, require, staged_dir
-from crisp_qwen.data.zju.pairs import prompt_for
+from crisp_qwen.data.zju.cohort_ids import prompt_for
 from crisp_qwen.data.zju.cohort_ids import CLASSES
 from crisp_qwen.core.io import CONFIGS
 from crisp_qwen.core.geometry import GRID, IMAGE_SIZE, SIZE

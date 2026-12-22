@@ -14,3 +14,10 @@ def digest(path):
 
 def hash_bytes(array):
     return hashlib.sha256(array.tobytes()).hexdigest()
+
+
+def checksum(payload):
+    import hashlib
+    import json
+
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, allow_nan=False).encode()).hexdigest()

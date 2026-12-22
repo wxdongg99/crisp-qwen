@@ -96,7 +96,11 @@ class ExperimentCLI(unittest.TestCase):
         self.call("--category", "part", "--stages", "data")
         self.assertEqual(read(self.run_dir / "units/cut/data/manifest.json")[0]["area"], 1)
         entry = read(self.run_dir / "experiment.json").get("code", {}).get("qwen", {})
-        self.assertTrue(entry.get("commit") and "dirty" in entry and entry.get("source_sha"))
+        self.assertTrue("dirty" in entry and entry.get("source_sha"))
+        if (ROOT / ".git").exists():
+            self.assertTrue(entry.get("commit"))
+        else:
+            self.assertIsNone(entry["commit"])
 
     def test_prefixed_mask_bank_area_and_class_override(self):
         self.make()
@@ -204,14 +208,53 @@ class ExperimentCLI(unittest.TestCase):
                         except ProcessLookupError:
                             pass
 
-    def test_imported_crisp_code_drift_is_detected_after_preparation(self):
+    def test_resume_uses_its_copy_and_rejects_changed_snapshot(self):
         self.make()
         helper = self.dir / "crisp/unet_utils/data_loader.py"
         helper.parent.mkdir(parents=True)
         helper.write_text("a=1")
         self.call("--category", "part", "--stages", "data")
+        helper.write_text("raise RuntimeError('mutated live dependency')")
+        args = ("--category", "part", "--stages", "data", "--resume")
+        self.call(*args)
+        copy = self.run_dir / "code/crisp/unet_utils/data_loader.py"
+        self.assertEqual(copy.read_text(), "a=1")
+        copy.chmod(0o600)
+        copy.write_text("a=3")
+        self.assertIn("snapshot", self.call(*args, ok=False).lower())
+
+    def test_explicit_refresh_preserves_verified_receipts(self):
+        self.make()
+        helper = self.dir / "crisp/unet_utils/data_loader.py"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("a=1")
+        args = ("--category", "part", "--stages", "data")
+        self.call(*args)
+        old = read(self.run_dir / "workflow/source.json")
         helper.write_text("a=2")
-        self.call("--category", "part", "--stages", "data", "--resume", ok=False)
+        self.call(*args, "--resume", "--refresh-code")
+        plan = read(self.run_dir / "experiment.json")
+        self.assertNotEqual(old["snapshot_id"], plan["snapshot_id"])
+        self.assertEqual(plan["code_history"][0]["changed"], ["crisp/unet_utils/data_loader.py"])
+        self.assertEqual(old, read(self.run_dir / "workflow/source.json"))
+        self.call(*args, "--resume")
+
+    def test_dispatched_code_mismatch_cannot_start_a_job(self):
+        from zipfile import ZipFile
+
+        self.make("aa")
+        self.call("--categories", "aa", "--export-workers", 1, "--stages", "data")
+        plan = self.run_dir / "dispatch.json"
+        bundle = plan.with_name("dispatch-code.zip")
+        with ZipFile(bundle) as z:
+            entries = {k: z.read(k) for k in z.namelist()}
+        entries["scripts/experiment.py"] += b"# unexpected edit"
+        with ZipFile(bundle, "w") as z:
+            for k, b in entries.items():
+                z.writestr(k, b)
+        self.run_dir = self.dir / "worker"
+        self.assertIn("Damaged worker file", self.call("--plan", plan, "--stages", "data", ok=False))
+        self.assertFalse((self.run_dir / "aa").exists())
 
     def test_generating_masks_exposes_the_same_minimum(self):
         import numpy as np

@@ -1,6 +1,7 @@
 """Multi-seed pattern classification. Each worker requires one visible GPU."""
 
 import argparse
+from crisp_qwen.evaluation.common.replay import save_array as save_logits
 import gc
 import math
 import time
@@ -21,7 +22,7 @@ from crisp_qwen.evaluation.zju.engine import (
     pretrained,
 )
 from crisp_qwen.core.queue import add_worker_selection, run_queue
-from crisp_qwen.core.io import atomic_json, atomic_target, read, require
+from crisp_qwen.core.io import atomic_json, read, require
 from crisp_qwen.core.tensors import atomic_save, deterministic
 from crisp_qwen.core.hashing import digest
 from crisp_qwen.data.zju.cohort_ids import CLASSES
@@ -241,11 +242,6 @@ def export_classifier(net, dest, history, selector, test, rows, signature):
         {name: results[name]["correct"] for name in test_groups(rows)},
         flush=True,
     )
-
-
-def save_logits(path, scores):
-    with atomic_target(path) as tmp, tmp.open("wb") as f:
-        np.save(f, scores, allow_pickle=False)
 
 
 def main():

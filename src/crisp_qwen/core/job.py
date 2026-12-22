@@ -44,3 +44,23 @@ class Job:
                 paths.append(repo)
         env["PYTHONPATH"] = os.pathsep.join(map(str, paths))
         return [exe, "-B", str(script), *map(str, self.args)], cwd, env
+
+
+def flags(**options):
+    """Construct argv directly. A list is one multi-value flag, never a shell expression."""
+    parts = []
+    for name, value in options.items():
+        if value is None or value is False:
+            continue
+        parts.append("--" + name.replace("_", "-"))
+        if value is not True:
+            parts.extend(value if isinstance(value, list) else [value])
+    return tuple(parts)
+
+
+def path_option(value, env, dry):
+    from crisp_qwen.core.io import require
+
+    raw = value or os.environ.get(env)
+    require(raw or dry, f"Missing path. Set {env} or use a CLI override")
+    return str(Path(raw).expanduser().resolve()) if raw else "$" + env

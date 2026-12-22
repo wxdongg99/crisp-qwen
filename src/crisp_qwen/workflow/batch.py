@@ -1,6 +1,7 @@
 """Deterministic, disjoint category assignments for local and multi-host benchmark runs."""
 
 from pathlib import Path
+from crisp_qwen.core.hashing import checksum as checksum
 from crisp_qwen.core.io import atomic_json, locked, read, require
 from crisp_qwen.core.reports import aggregate as aggregate, markdown as markdown, flat, runtime_id
 from crisp_qwen.data.spec import component, profile
@@ -8,18 +9,19 @@ from crisp_qwen.data.spec import component, profile
 
 def categories(args):
     spec = profile(args.dataset or "zju")
-    require(spec["layout"] != "zju" and not args.category, "Select a product dataset with --categories")
+    from crisp_qwen.workflow.registry import resolve
+
+    dataset = resolve(spec).dataset
+    require(
+        hasattr(dataset, "discover") and not args.category, "Select a product dataset with --categories"
+    )
     names = [n for word in args.categories for n in word.split(",")]
     if names == ["all"]:
         import os
 
         base = args.root or os.environ.get(spec["root_env"])
         require(base, "Set the dataset root for category discovery")
-        names = sorted(
-            p.name
-            for p in Path(base).iterdir()
-            if (p / "test").is_dir() and (p / "ground_truth").is_dir()
-        )
+        names = dataset.discover(Path(base))
     require(
         names and "all" not in names and len(set(map(component, names))) == len(names),
         "Invalid category list",
@@ -44,13 +46,6 @@ def partition(root, names, worker, dry):
             else:
                 atomic_json(path, plan)
     return assignments[i]
-
-
-def checksum(payload):
-    import hashlib
-    import json
-
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
 
 def write_bundle(path, payload):
@@ -196,6 +191,7 @@ def export_dispatch(args, names, plans):
         workers=count,
         assignments=[names[i::count] for i in range(count)],
         code=runtime_id(sample.code),
+        snapshot_id=sample.snapshot_id,
         groups={p.category: p.labels for p in plans},
         paired=bool(args.conditions_from),
     )
@@ -206,12 +202,15 @@ def export_dispatch(args, names, plans):
             read(target).get("sha256") == checksum(payload),
             "Dispatch already exists with different settings",
         )
+    from crisp_qwen.workflow.snapshot import export
+
+    export(args.run)
     write_bundle(target, payload)
     print(f"Wrote {target} for {count} workers")
 
 
 def apply_dispatch(args):
-    from crisp_qwen.workflow.executors.local import revisions
+    from crisp_qwen.workflow.provenance import revisions
 
     source = read(args.plan)
     payload = source["payload"]

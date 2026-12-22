@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass, field
 
 from crisp_qwen.core.tensors import atomic_save
-from crisp_qwen.core.io import atomic_target, require
+from crisp_qwen.core.io import require
 
 
 def cpu_state(net):
@@ -57,8 +57,7 @@ class Winner:
         )
 
     def publish(self, root):
-        import numpy as np
+        from crisp_qwen.evaluation.common.replay import save_array
 
         atomic_save(self.weights, root / "best.pt")
-        with atomic_target(root / "selected.npy") as tmp, tmp.open("wb") as f:
-            np.save(f, self.outputs.numpy(), allow_pickle=False)
+        save_array(root / "selected.npy", self.outputs.numpy())

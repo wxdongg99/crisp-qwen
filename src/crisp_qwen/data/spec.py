@@ -19,6 +19,8 @@ def component(name):
 
 def profile(name):
     path = Path(name)
+    if path.suffix == ".json" and (ROOT / "profile.json").is_file():
+        path = ROOT / "profile.json"
     spec = read(path if path.suffix == ".json" else PROFILES / (component(name) + ".json"))
     component(spec["name"])
     require(spec["size"] == 256, "The Qwen edit model currently requires a 256 x 256 canvas")
@@ -33,11 +35,9 @@ def profile(name):
             spec == read(PROFILES / "zju.json"),
             "Use the frozen ZJU protocol or an AnomalyDiffusion profile",
         )
-    else:
+    elif component(spec["layout"]) == "anomalydiffusion":
         require(
-            spec["layout"] == "anomalydiffusion"
-            and spec["background"] == "category"
-            and spec["resize"] in ("stretch", "pad"),
+            spec["background"] == "category" and spec["resize"] in ("stretch", "pad"),
             "Invalid dataset policies",
         )
         require(re.fullmatch(r"[\w-]*", spec["mask_suffix"]) is not None, "Invalid GT suffix")

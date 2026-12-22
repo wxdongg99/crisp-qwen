@@ -12,7 +12,7 @@ from crisp_qwen.generation.adapters.registry import INFERENCE
 from crisp_qwen.core.hashing import digest
 from crisp_qwen.core.guidance import guidance_kwargs
 from crisp_qwen.core.io import read, require
-from crisp_qwen.data.zju.bank import validate_rotation
+from crisp_qwen.data.zju.rotation import validate_rotation
 from crisp_qwen.generation.qwen.batches import pattern_batches
 from crisp_qwen.core.geometry import TARGET_TOKENS
 from crisp_qwen.data.zju.protocol import bank_plan

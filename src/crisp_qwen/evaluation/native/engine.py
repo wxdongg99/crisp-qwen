@@ -1,6 +1,6 @@
 """Paired new_crisp 30/200. Native preprocessing, model, sampler, loss, Adam and selection."""
 
-import hashlib
+from crisp_qwen.evaluation.common.replay import signature as signature
 import importlib.util
 import math
 import time
@@ -41,14 +41,6 @@ def model_for(t, classes, repo):
     m = net.DiscriminativeSubNetwork(in_channels=3, out_channels=2).cuda()
     m.apply(net.weights_init)
     return m
-
-
-def signature(m):
-    h = hashlib.sha256()
-    for k, v in m.state_dict().items():
-        h.update(k.encode())
-        h.update(v.detach().cpu().numpy().tobytes())
-    return h.hexdigest()
 
 
 def load_panel(c, name, t, src, samples):

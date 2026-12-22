@@ -1,6 +1,7 @@
 """Offline ResNet-34 classifier, with a fixed-shape CUDA training step."""
 
 import hashlib
+from crisp_qwen.evaluation.common.replay import signature as model_hash
 from pathlib import Path
 
 import numpy as np
@@ -48,14 +49,6 @@ def init_model(weights, seed):
     net.load_state_dict(weights, strict=True)
     net.fc = nn.Linear(net.fc.in_features, len(CLASSES))
     return net
-
-
-def model_hash(net):
-    h = hashlib.sha256()
-    for k, x in net.state_dict().items():
-        h.update(k.encode())
-        h.update(x.detach().cpu().numpy().tobytes())
-    return h.hexdigest()
 
 
 def layout(net):

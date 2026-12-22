@@ -8,9 +8,10 @@ from crisp_qwen.generation.adapters.compact import DELTA, save_delta
 from crisp_qwen.generation.adapters.base import Inference as Inference, cpu_weights
 from crisp_qwen.generation.adapters.lora import LoRA as LoRA
 from importlib import import_module
+from collections import UserDict
 
 
-class Adapters(dict):
+class Adapters(UserDict):
     """Resolve optional implementations only when the run requests that weight type."""
 
     def __getitem__(self, key):
@@ -35,7 +36,7 @@ class Compact(Inference):
 ADAPTERS = Adapters(
     lora=LoRA, lora_routed="routed:SharedPrivateLoRA", tail="dit:Tail", lora_tokens="embedding:TokenLoRA"
 )
-INFERENCE = Adapters(ADAPTERS, tokens="embedding:Tokens", qwen=Inference)
+INFERENCE = Adapters(ADAPTERS.data, tokens="embedding:Tokens", qwen=Inference)
 
 
 def storage(config):

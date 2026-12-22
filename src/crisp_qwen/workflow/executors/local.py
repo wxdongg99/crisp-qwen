@@ -1,7 +1,6 @@
 """Local process runner with stage barriers, isolated interpreters and signed outputs."""
 
 import os
-import hashlib
 import shlex
 import signal
 import subprocess
@@ -11,36 +10,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from crisp_qwen.workflow.gpu import Admission, kind
+from crisp_qwen.workflow.integrity import MANIFEST, validate
+from crisp_qwen.workflow.migrations import verify_receipt
 from crisp_qwen.core.io import ROOT, atomic_json, read, require
 from crisp_qwen.core.hashing import digest
-
-
-def revision(repo, patterns):
-    """Record commit and local edits. Also bind imported runtime modules outside Git checkouts."""
-    repo = Path(repo)
-
-    def git(*args):
-        proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
-        return proc.stdout.strip() if proc.returncode == 0 else None
-
-    commit = git("rev-parse", "HEAD") if (repo / ".git").exists() else None
-    paths = sorted({p for pattern in patterns for p in repo.glob(pattern) if p.is_file()})
-    checksum = hashlib.sha256()
-    for path in paths:
-        checksum.update(str(path.relative_to(repo)).encode() + b"\0" + digest(path).encode())
-    status = git("status", "--porcelain", "--untracked-files=normal") if commit else None
-    return dict(
-        commit=commit, dirty=bool(status) if status is not None else None, source_sha=checksum.hexdigest()
-    )
-
-
-def revisions():
-    info = {"qwen": revision(ROOT, ["scripts/**/*.py", "tools/experiment", "configs/**/*.json"])}
-    if os.environ.get("CRISP_REPO"):
-        info["crisp"] = revision(
-            os.environ["CRISP_REPO"], ["train-*.py", "unet_utils/*.py", "ldm/data/dataset_paths.py"]
-        )
-    return info
 
 
 @contextmanager
@@ -123,9 +96,7 @@ class Runner:
         if not self.dry and path.exists():
             saved = read(path)
             if "plan_sha" in saved:
-                require(
-                    saved["plan_sha"] == digest(self.root / "experiment.json"), "Changed experiment plan"
-                )
+                verify_receipt(self.root / "experiment.json", saved)
             require(saved["files"] == files(job.outputs), f"Changed outputs of {job.key}")
             print("verified", job.key, flush=True)
             return False
@@ -136,7 +107,7 @@ class Runner:
             require(self.resume, f"Interrupted job {job.key}. Add --resume to continue.")
         return True
 
-    def complete(self, job, command, allocation=None):
+    def complete(self, job, command, allocation=None, stage=None):
         info = dict(command=command, script_sha=digest(Path(command[2])), files=files(job.outputs))
         if allocation:
             self.admission.complete(allocation, job.outputs)
@@ -144,6 +115,13 @@ class Runner:
         plan = self.root / "experiment.json"
         if plan.is_file():
             info["plan_sha"] = digest(plan)
+            if MANIFEST.is_file():
+                info.update(snapshot_id=ROOT.name, stage=stage)
+                if stage == "report":
+                    from crisp_qwen.workflow.migrations import annotate
+
+                    annotate(self.root)
+                    info["files"] = files(job.outputs)
         atomic_json(self.record(job), info)
 
     def group(self, stage, jobs):
@@ -180,6 +158,8 @@ class Runner:
                     )
                     if self.dry:
                         continue
+                    if MANIFEST.is_file():
+                        validate(ROOT, os.environ["CRISP_SNAPSHOT"])
                     log = self.state / (job.key + ".log")
                     if log.exists():
                         log.rename(log.with_suffix(f".{time.time_ns()}.log"))
@@ -221,7 +201,7 @@ class Runner:
                     lease = leases.pop(gpu, None)
                     if lease:
                         lease[0].unlink(missing_ok=True)
-                    self.complete(job, cmd, lease[1] if lease else None)
+                    self.complete(job, cmd, lease[1] if lease else None, stage)
         finally:
             stop_groups([row[1] for row in running.values()])
             for path, _ in leases.values():

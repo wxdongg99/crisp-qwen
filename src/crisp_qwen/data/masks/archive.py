@@ -5,11 +5,40 @@ import hashlib
 import shutil
 from functools import lru_cache
 from pathlib import Path
-from PIL import Image, JpegImagePlugin
+from PIL import Image, JpegImagePlugin, features, __version__ as pillow_version
 import numpy as np
 from crisp_qwen.data.spec import component
 from crisp_qwen.core.hashing import digest
 from crisp_qwen.core.io import read, require
+
+
+def codec():
+    return dict(pillow=pillow_version, jpeg=features.version("jpg"))
+
+
+def same_jpeg(ori, base, sha, path, record):
+    if digest(path) == sha:
+        return True
+    # Missing provenance provides no evidence that changing the tolerance is safe.
+    if (
+        not isinstance(record, dict)
+        or not all(record.get(f) for f in codec())
+        or all(record[k] == v for k, v in codec().items())
+    ):
+        return False
+    buf = io.BytesIO()
+    base.save(buf, "JPEG")
+    with Image.open(buf) as local:
+        if (
+            local.size != ori.size
+            or local.quantization != ori.quantization
+            or JpegImagePlugin.get_sampling(ori) != JpegImagePlugin.get_sampling(local)
+        ):
+            return False
+        delta = np.abs(
+            np.array(local.convert("RGB"), dtype=np.int16) - np.array(ori.convert("RGB"), dtype=np.int16)
+        )
+        return delta.max() <= 8 and delta.mean() <= 1.0
 
 
 def find_archive(root, category, label):
@@ -82,7 +111,7 @@ def replay(archive, reference, unit, normal, masks, count, minimum, binary):
         base, jpeg_sha = normal_pixels(src, digest(src))
         with Image.open(files["ori"]) as ori:
             same = (
-                digest(files["ori"]) == jpeg_sha
+                same_jpeg(ori, base, jpeg_sha, files["ori"], slot.get("jpeg_codec"))
                 if ori.format == "JPEG"
                 else np.array_equal(ori.convert("RGB"), base)
             )

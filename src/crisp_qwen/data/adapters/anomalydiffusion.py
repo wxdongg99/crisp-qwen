@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from crisp_qwen.data.spec import component
+from crisp_qwen.data.masks.policy import RULE, minimum as check_minimum, select, threshold
 from crisp_qwen.core.io import atomic_json, read, require, staged_dir
 from crisp_qwen.core.hashing import digest, hash_bytes
 from crisp_qwen.core.images import fingerprint, mark
@@ -166,44 +167,37 @@ def area_stats(values):
 
 
 def select_masks(paths, policy, count, mode, min_mask_area=1):
-    require(mode in ("strict", "valid", "cycle") and count > 0, "Invalid mask policy")
-    require(1 <= min_mask_area < 256**2, "Invalid minimum mask area")
-    usable, skipped = [], []
-    for path in paths:
-        region = resize(binary(path, allow_empty=True), policy, mask=True)
-        area = int(np.count_nonzero(region))
-        if not min_mask_area <= area < 256**2:
-            require(
-                mode != "strict",
-                f"Empty, full or undersized mask: {path} ({area} pixels, minimum {min_mask_area}). Check the bank or choose --mask-policy valid or cycle.",
-            )
-            skipped.append(path.name)
-        else:
-            usable.append(path)
-        if len(usable) == count:
-            break
-    require(
-        usable and (len(usable) == count or mode == "cycle"),
-        f"{len(usable)} valid masks for {count} conditions in {paths[0].parent}",
+    stream = (
+        (p.name, int(np.count_nonzero(resize(binary(p, allow_empty=True), policy, mask=True))), p)
+        for p in paths
     )
-    return [usable[i % len(usable)] for i in range(count)], dict(
-        policy=mode, invalid=skipped, distinct_files=len(usable), reused=count - len(usable)
+    return select(stream, count, mode, min_mask_area)
+
+
+def bank_slots(unit, normal, masks, policy, count, mode, minimum, archive, reference):
+    chosen, inventory = select_masks(masks, policy, count, mode, minimum)
+    stream = (
+        (src, path, rgb(src, policy), resize(binary(path), policy, mask=True), {})
+        for i, path in enumerate(chosen)
+        for src in [normal[i % len(normal)]]
     )
+    return stream, inventory
+
+
+def replay_slots(unit, normal, masks, policy, count, mode, minimum, archive, reference):
+    from crisp_qwen.data.masks.archive import replay
+
+    return replay(archive, reference, unit, normal, masks, count, minimum, binary), dict(
+        policy="archive", invalid=[], minimum=minimum
+    )
+
+
+MASK_SOURCES = {"archive": replay_slots, "bank": bank_slots}
 
 
 def make_bank(unit, normal, masks, policy, count, data, mode, minimum, archive, reference):
-    if archive:
-        from crisp_qwen.data.masks.archive import replay
-
-        stream = replay(archive, reference, unit, normal, masks, count, minimum, binary)
-        inventory = dict(policy="archive", invalid=[])
-    else:
-        chosen, inventory = select_masks(masks, policy, count, mode, minimum)
-        stream = (
-            (src, path, rgb(src, policy), resize(binary(path), policy, mask=True), {})
-            for i, path in enumerate(chosen)
-            for src in [normal[i % len(normal)]]
-        )
+    provider = MASK_SOURCES["archive" if archive else "bank"]
+    stream, inventory = provider(unit, normal, masks, policy, count, mode, minimum, archive, reference)
     rows = []
     for i, (src, path, base, region, extra) in enumerate(stream):
         mask = np.asarray(region) > 0
@@ -265,7 +259,7 @@ def prepare(
     require(
         category != "all" and not set(labels) & {"mvtec-input", "cohort.json"}, "Reserved dataset name"
     )
-    require(1 <= min_mask_area < 256**2, "Invalid minimum mask area")
+    min_mask_area = check_minimum(min_mask_area)
     require(
         not conditions_from
         or (mask_policy == "strict" and not label_policy and spec["resize"] == "stretch"),
@@ -312,6 +306,7 @@ def prepare(
             require(len(set(r["rgb_sha256"] for r in rows)) == len(rows), f"Duplicate targets in {label}")
             for r in rows:
                 (use if r["split"] == "train" else unseen).add(r["rgb_sha256"])
+            areas = [r["area"] for r in rows if r["split"] == "train"]
             inventory[label] = make_bank(
                 unit,
                 normal,
@@ -320,11 +315,11 @@ def prepare(
                 count,
                 job / "data",
                 (label_policy or {}).get(label, mask_policy),
-                min_mask_area,
+                threshold(min_mask_area, areas),
                 conditions_from,
                 stage / "reference" / category / label,
             )
-            inventory[label]["real_area"] = area_stats([r["area"] for r in rows])
+            inventory[label]["real_area"] = area_stats(areas)
             print(
                 category,
                 label,
@@ -341,6 +336,8 @@ def prepare(
             stage / "cohort.json",
             dict(
                 mask_inventory=inventory,
+                area_reference="train",
+                area_rule=RULE,
                 min_mask_area=min_mask_area,
                 skipped=skipped or {},
                 mask_folder=str(bank),

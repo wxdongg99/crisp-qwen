@@ -16,8 +16,7 @@ from crisp_qwen.core.geometry import IMAGE_SIZE
 from crisp_qwen.data.spec import REAL_IDS, SPLITS
 
 
-def prompt_for(label):
-    return ZJU["prompt"].format(label=label, category=ZJU["category"])
+from crisp_qwen.data.zju.cohort_ids import prompt_for as prompt_for
 
 
 def normal_rgb(path, resample):

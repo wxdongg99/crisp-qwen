@@ -91,6 +91,8 @@ def markdown(metrics):
 
 def runtime_id(code):
     """An unrelated dirty file is recorded locally but need not match across machines."""
+    if "snapshot" in code:
+        return {"snapshot": code["snapshot"]}
     return {name: {k: v for k, v in entry.items() if k != "dirty"} for name, entry in code.items()}
 
 

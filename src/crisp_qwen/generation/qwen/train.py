@@ -281,7 +281,9 @@ def train(a, out, adapter, *, capture_stream=None):
     if not a.resume or "trainable_tensors" in read(out / "config.json"):
         settings.update(trainable_tensors=len(params))
     if a.optimizer == "muon":
-        from crisp_qwen.generation.adapters.muon import LoRAMuon
+        from importlib import import_module
+
+        LoRAMuon = import_module("crisp_qwen.generation.adapters.muon").LoRAMuon
 
         opt = LoRAMuon(trainable, lr=a.lr, weight_decay=1e-4)
     else:

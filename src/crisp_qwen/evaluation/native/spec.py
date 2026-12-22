@@ -66,3 +66,48 @@ def native_jobs(root, plan):
         )
     )
     return jobs
+
+
+def configure(config, args, *, current):
+    from crisp_qwen.evaluation.native.protocol import SEEDS
+    from crisp_qwen.core.io import require
+
+    spec = config["spec"]
+    if current:
+        config.setdefault("seeds", SEEDS)
+        require(
+            config["seeds"]
+            and len(set(config["seeds"])) == len(config["seeds"])
+            and all(0 <= s < 2**32 for s in config["seeds"]),
+            "Invalid or duplicate seed",
+        )
+    if "eval" in args.stages or "report" in args.stages:
+        require(
+            spec["splits"]["train_divisor"] == 3 and config["samples"] <= 500,
+            "Native CRISP evaluation uses the first third and up to 500 samples per defect. Use --stages prepare,train,render for export only.",
+        )
+        require(config.get("eval_epochs", 1) > 0, "Expected positive epochs")
+
+
+def initialize(state, plan, retry):
+    pass
+
+
+def evaluate(ctx):
+    if ctx.p.seeded:
+        yield from jobs(ctx.root, ctx.p)
+    else:
+        yield native_jobs(ctx.root, ctx.p)
+
+
+def report(self):
+    yield [
+        Job(
+            "report",
+            "crisp_evaluation.py",
+            (self.root,),
+            (self.root / "REPORT.md", self.root / "native.json")
+            + ((self.root / "native-seeds.csv",) if self.p.seeded else ()),
+            cpu=True,
+        )
+    ]

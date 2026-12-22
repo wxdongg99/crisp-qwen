@@ -14,11 +14,13 @@ from crisp_qwen.data.adapters.anomalydiffusion import (
     binary,
     images,
     labels_for,
+    matched,
     mask_folder,
     resize,
     EXTENSIONS,
 )
 from crisp_qwen.data.spec import profile
+from crisp_qwen.data.masks.policy import RULE, MODES, select, threshold, minimum
 from crisp_qwen.core.io import atomic_json, require, staged_dir
 from crisp_qwen.core.hashing import hash_bytes
 
@@ -40,9 +42,27 @@ def candidates(folder, archive, key):
             yield "zip", name, Path(name).suffix, archive.read(name)
 
 
+def decoded(source, archive, key, policy):
+    seen = set()
+    for kind, origin, suffix, content in candidates(source, archive, key):
+        mask = np.asarray(resize(binary(io.BytesIO(content), allow_empty=True), policy, mask=True)) > 0
+        pixels = hash_bytes(mask)
+        if kind == "zip" and pixels in seen:
+            continue
+        seen.add(pixels)
+        area = int(mask.sum())
+        yield origin, area, (kind, origin, suffix, content, pixels, area)
+
+
+def training_areas(directory, label, spec):
+    pairs = matched(directory, label, spec["mask_suffix"])
+    for _, path in pairs[: len(pairs) // spec["splits"]["train_divisor"]]:
+        yield int(np.count_nonzero(resize(binary(path), spec["resize"], mask=True)))
+
+
 def build(args):
     spec = profile(args.dataset)
-    require(0 < args.samples and 0 < args.min_mask_area < 256**2, "Invalid mask budget")
+    require(0 < args.samples and minimum(args.min_mask_area), "Invalid mask budget")
     stats = {}
     skipped = {}
     with staged_dir(args.out) as out, (
@@ -72,26 +92,16 @@ def build(args):
                     source = mask_folder(bank, spec, c) / label
                     folder = out / key
                     folder.mkdir(parents=True)
-                    count = extra = invalid = 0
+                    limit = threshold(args.min_mask_area, training_areas(directory, label, spec))
+                    chosen, inventory = select(
+                        decoded(source, archive, key, spec["resize"]),
+                        args.samples,
+                        args.mask_policy,
+                        limit,
+                    )
                     seen = set()
-                    for kind, origin, suffix, content in candidates(source, archive, key):
-                        mask = (
-                            np.asarray(
-                                resize(
-                                    binary(io.BytesIO(content), allow_empty=True),
-                                    spec["resize"],
-                                    mask=True,
-                                )
-                            )
-                            > 0
-                        )
-                        pixels = hash_bytes(mask)
-                        area = int(mask.sum())
-                        if area < args.min_mask_area or area == mask.size:
-                            invalid += 1
-                            continue
-                        if kind == "zip" and pixels in seen:
-                            continue
+                    extra = 0
+                    for count, (kind, origin, suffix, content, pixels, area) in enumerate(chosen):
                         name = f"{count:04d}{suffix.lower()}"
                         (folder / name).write_bytes(content)
                         writer.writerow(
@@ -108,13 +118,14 @@ def build(args):
                             ]
                         )
                         seen.add(pixels)
-                        count += 1
                         extra += int(kind == "zip")
-                        if count == args.samples:
-                            break
-                    require(count == args.samples, f"Only {count} usable masks for {key}")
                     stats[key] = dict(
-                        files=count, distinct=len(seen), supplements=extra, rejected=invalid
+                        files=len(chosen),
+                        distinct=len(seen),
+                        supplements=extra,
+                        rejected=len(inventory["invalid"]),
+                        reused=inventory["reused"],
+                        minimum=limit,
                     )
         require(stats, "No usable products")
         atomic_json(
@@ -123,6 +134,8 @@ def build(args):
                 skipped=skipped,
                 labels=stats,
                 minimum=args.min_mask_area,
+                policy=args.mask_policy,
+                area_rule=RULE,
                 supplement=str(args.supplement_zip) if archive else None,
             ),
         )
@@ -135,6 +148,7 @@ if __name__ == "__main__":
     for name in ("root", "masks", "out", "preferred", "supplement-zip"):
         parser.add_argument("--" + name, type=Path, required=name in ("root", "masks", "out"))
     parser.add_argument("--samples", type=int, default=500)
-    parser.add_argument("--min-mask-area", type=int, default=1)
+    parser.add_argument("--min-mask-area", type=minimum, default=1)
+    parser.add_argument("--mask-policy", choices=MODES, default="valid")
     parser.add_argument("--skip-unsupported", action="store_true")
     build(parser.parse_args())

@@ -1,0 +1,29 @@
+"""Stage barriers delegate job definitions to the selected components."""
+
+from crisp_qwen.workflow.registry import resolve
+
+
+class Experiment:
+    def __init__(self, runner, plan):
+        self.runner, self.p = runner, plan
+        self.root = runner.root
+        self.state = runner.state
+        self.units = self.root / "units"
+        self.dest = self.root / "sets" / plan.method
+        self.scores = self.root / "eval" / plan.method
+        parts = resolve(plan.spec)
+        self.jobs = parts.dataset.units(self.root, plan)
+        self.evaluator = parts.evaluator
+        generator = parts.generator(self)
+        self.stages = {
+            "data": lambda: parts.dataset.jobs(self),
+            "cache": generator.cache,
+            "train": generator.train,
+            "render": generator.render,
+            "eval": lambda: self.evaluator.evaluate(self),
+            "report": lambda: self.evaluator.report(self),
+        }
+
+    def process(self, stage):
+        for group in self.stages[stage]():
+            self.runner.group(stage, group)
