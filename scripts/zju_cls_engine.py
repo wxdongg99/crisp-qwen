@@ -8,6 +8,7 @@ import torch
 from torch import nn
 from torchvision.models import resnet34
 
+from eval_checkpoint import cpu_state
 from zju_cls_data import class_order, selection_labels, test_batches, winning_epoch
 from zju_common import atomic_save, digest, read, require
 from zju_protocol import CLASSES, SIZE, classification_plan, learning_rate
@@ -87,9 +88,7 @@ class BestEpoch:
         )
         if correct > self.correct:
             self.correct = correct
-            self.weights = {
-                k: x.detach().to(device="cpu", copy=True) for k, x in net.state_dict().items()
-            }
+            self.weights = cpu_state(net)
 
     def checkpoint(self, last, finished):
         # Intermediate last.pt is self-contained. Publish best.pt before the final last.pt.

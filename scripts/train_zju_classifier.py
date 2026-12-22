@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from eval_checkpoint import Checkpoints
 from zju_cls_data import class_metrics, test_groups, winning_epoch
 from zju_cls_engine import BestEpoch, Classifier, check_input, model_hash, normalized, predict, pretrained
 from zju_common import (
@@ -62,6 +63,7 @@ def restore_history(cl, last, signature, selector=None):
 def train_epochs(cl, last, signature, history, selector=None):
     plan = cl.plan
     method, seed = signature["method"], signature["seed"]
+    checkpoints = Checkpoints(last, plan["save_every"])
     for epoch in range(len(history), plan["epochs"]):
         stats = run_epoch(cl, epoch)
         if selector is not None:
@@ -82,11 +84,11 @@ def train_epochs(cl, last, signature, history, selector=None):
             )
         history.append(stats)
         count = stats["steps"]
-        if (epoch + 1) % plan["save_every"] == 0 or epoch in (0, plan["epochs"] - 1):
+        if epoch == 0 or checkpoints.due(epoch + 1, plan["epochs"]):
             selection = (
                 selector.checkpoint(last, epoch + 1 == plan["epochs"]) if selector is not None else {}
             )
-            atomic_save(
+            checkpoints.save(
                 dict(
                     signature=signature,
                     net=cl.net.state_dict(),
@@ -96,8 +98,7 @@ def train_epochs(cl, last, signature, history, selector=None):
                     cpu_rng=torch.get_rng_state(),
                     gpu_rng=torch.cuda.get_rng_state(),
                     **selection,
-                ),
-                last,
+                )
             )
         print(
             "epoch",

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from zju_common import atomic_json, locked, read, require
+from experiment_reports import aggregate as aggregate, markdown as markdown, flat, runtime_id
 from dataset_spec import component, profile
 
 
@@ -45,92 +46,6 @@ def partition(root, names, worker, dry):
     return assignments[i]
 
 
-def aggregate(rows):
-    """Average categories within each seed first. Single-class products contribute localization only."""
-    from statistics import mean, stdev
-    from math import isfinite
-
-    require(rows, "Empty evaluation")
-    by_key = {(r["method"], r["category"], r["seed"]): r for r in rows}
-    names = list(dict.fromkeys(r["method"] for r in rows))
-    products = sorted({r["category"] for r in rows})
-    seeds = sorted({r["seed"] for r in rows})
-    require(
-        len(rows) == len(by_key) == len(names) * len(products) * len(seeds),
-        "Incomplete or duplicate seed/arm panel",
-    )
-    for cat in products:
-        cols = by_key[names[0], cat, seeds[0]]["selected"].keys()
-        require(
-            cols
-            and all(
-                by_key[m, cat, s][table].keys() == cols
-                for m in names
-                for s in seeds
-                for table in ("selected", "final")
-            ),
-            "Metric coverage changed",
-        )
-
-    def summarize(values):
-        require(all(isfinite(x) for x in values), "Invalid metric")
-        return dict(
-            mean=mean(values),
-            sd=stdev(values) if len(seeds) > 1 else None,
-            per_seed=dict(zip(map(str, seeds), values)),
-        )
-
-    result = {}
-    for name in names:
-        result[name] = {}
-        for phase in ("selected", "final"):
-            scores = {}
-            for key in sorted({k for r in rows for k in r[phase]}):
-                included = [cat for cat in products if key in by_key[name, cat, seeds[0]][phase]]
-                macro = [mean(by_key[name, cat, s][phase][key] for cat in included) for s in seeds]
-                scores[key] = dict(categories=len(included), **summarize(macro))
-            result[name][phase] = scores
-    if "crisp" in names and len(names) == 2:
-        candidate = next(k for k in names if k != "crisp")
-        delta = {}
-        for phase in ("selected", "final"):
-            delta[phase] = {}
-            for metric, r in result[candidate][phase].items():
-                ref = result["crisp"][phase][metric]["per_seed"]
-                delta[phase][metric] = dict(
-                    categories=r["categories"],
-                    **summarize([v - ref[s] for s, v in r["per_seed"].items()]),
-                )
-        result[f"{candidate} − crisp"] = delta
-    return result
-
-
-def markdown(metrics):
-    from crisp_eval.protocol import METRICS
-
-    lines = [
-        "单位为 %，差值为百分点。先按品类等权，再报告跨种子均值与样本标准差。单类品类不参加分类。",
-        "",
-        "|方法|轮次|Top-1|AUROC-I|AP-I|AUROC-P|AP-P|PRO|",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
-    ]
-    for name, phases in metrics.items():
-        for phase, values in phases.items():
-            cells = []
-            for key in ("accuracy", *METRICS):
-                if key not in values:
-                    cells.append("—")
-                    continue
-                x = values[key]
-                cells.append(
-                    f"{100 * x['mean']:.2f}" + (f" ± {100 * x['sd']:.2f}" if x["sd"] is not None else "")
-                )
-            lines.append(
-                "|" + "|".join([name, "原生选轮" if phase == "selected" else "末轮", *cells]) + "|"
-            )
-    return "\n".join(lines)
-
-
 def checksum(payload):
     import hashlib
     import json
@@ -142,7 +57,7 @@ def write_bundle(path, payload):
     atomic_json(path, dict(payload=payload, sha256=checksum(payload)))
 
 
-def package(root, index):
+def package(root, index, *, failures=None):
     """An explicit, portable worker result. Original predictions stay on the producing machine."""
     from zju_common import digest
 
@@ -151,6 +66,8 @@ def package(root, index):
     rows = []
     protocol = None
     for name in batch["assignments"][index]:
+        if name in (failures or {}):
+            continue
         path = root / name
         receipt = read(path / "workflow/report.json")
         for file in ("native.json", "native-seeds.csv", "REPORT.md"):
@@ -169,13 +86,14 @@ def package(root, index):
         rows.extend(data["rows"])
         runs[name] = digest(path / "native.json")
     dest = root / f"worker-{index}.json"
-    write_bundle(dest, dict(batch, index=index, protocol=protocol, runs=runs, rows=rows))
+    write_bundle(
+        dest, dict(batch, index=index, protocol=protocol, runs=runs, rows=rows, failures=failures or {})
+    )
     return dest
 
 
-def collect(root, files):
+def collect(root, files, *, allow_partial=False):
     from zju_common import atomic_text, write_csv
-    from crisp_eval.workflow import flat
 
     runs = {}
     rows = []
@@ -199,10 +117,14 @@ def collect(root, files):
         idx = item["index"]
         require(idx in range(len(parts)) and idx not in indices, "Repeated or unknown worker")
         indices.add(idx)
+        failed = set(item.get("failures", {}))
+        require(failed.issubset(parts[idx]), "Wrong failure partition")
         require(
-            set(item["runs"]) == set(parts[idx]) == {r["category"] for r in item["rows"]},
+            set(item["runs"]) == set(parts[idx]) - failed == {r["category"] for r in item["rows"]},
             "Worker returned wrong categories",
         )
+        if failed and not item["runs"]:
+            continue
         require(
             protocol is None or protocol == item["protocol"],
             "Workers used different evaluation protocols or code",
@@ -210,7 +132,12 @@ def collect(root, files):
         protocol = item["protocol"]
         runs.update(item["runs"])
         rows.extend(item["rows"])
-    require(layout and len(indices) == len(layout), "Missing workers")
+    missing = sorted({n for part in layout or [] for n in part} - runs.keys())
+    require(
+        layout and (allow_partial or (not missing and len(indices) == len(layout))),
+        f"Missing workers or categories: {missing}",
+    )
+    require(rows and protocol, "No successful categories to collect")
     expected = {protocol["method"]} | ({"crisp"} if protocol["paired"] else set())
     require(
         {r["method"] for r in rows} == expected and {r["seed"] for r in rows} == set(protocol["seeds"]),
@@ -219,19 +146,21 @@ def collect(root, files):
     rows.sort(key=lambda r: (r["category"], r["method"], r["seed"]))
     metrics = aggregate(rows)
     root.mkdir(parents=True, exist_ok=True)
-    prior = root / "summary.json"
+    prefix = "partial-" if missing else ""
+    prior = root / (prefix + "summary.json")
     if prior.is_file():
         require(read(prior)["runs"] == runs, "Refusing to replace a different collection")
     flat_rows = [flat(r) for r in rows]
     columns = list(dict.fromkeys(k for r in flat_rows for k in r))
-    write_csv(root / "summary-seeds.csv", [{k: r.get(k) for k in columns} for r in flat_rows])
+    write_csv(root / (prefix + "summary-seeds.csv"), [{k: r.get(k) for k in columns} for r in flat_rows])
     atomic_text(
-        root / "SUMMARY.md",
+        root / (prefix + "SUMMARY.md"),
         f"# {protocol['dataset']} · {len(runs)} 个品类\n\n"
+        + (f"**部分结果** 缺少品类 {missing}。\n\n" if missing else "")
         + markdown(metrics)
-        + "\n\n原生选轮使用测评数据，结果属于选轮集成绩。逐品类与逐种子结果见 summary-seeds.csv。\n",
+        + "\n\n原生选轮使用测评数据，结果属于选轮集成绩。逐品类与逐种子结果见对应的逐种子 CSV。\n",
     )
-    atomic_json(prior, dict(protocol=protocol, runs=runs, metrics=metrics))
+    atomic_json(prior, dict(protocol=protocol, runs=runs, metrics=metrics, missing=missing))
 
 
 PORTABLE = (
@@ -252,11 +181,6 @@ PORTABLE = (
     "eval_epochs",
     "labels",
 )
-
-
-def runtime_id(code):
-    """An unrelated dirty file is recorded locally but need not match across machines."""
-    return {name: {k: v for k, v in entry.items() if k != "dirty"} for name, entry in code.items()}
 
 
 def export_dispatch(args, names, plans):

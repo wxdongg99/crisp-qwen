@@ -109,51 +109,6 @@ def measure(net, inputs, traces, step):
         }
 
 
-def support_inputs(panel, meta, arm, pipe, prompts):
-    """One original mask per training source, even when the dataset repeats or augments it."""
-    import numpy as np
-    import torch
-    from PIL import Image
-    from dataset_spec import component
-    from t2i_validation import fixed_input
-    from zju_common import digest, hash_bytes, read
-
-    path = panel / (arm + ".json")
-    require(digest(path) == meta["targets"][arm], "Changed training index")
-    targets = {}
-    for r in read(path)["rows"]:
-        if r["pixels"] == meta["rows"][r["source"]]["pixels"]:
-            targets.setdefault(r["source"], r)
-    cache = {}
-    for key, group in meta["groups"].items():
-        batches = []
-        for idx in group["support"]:
-            r = targets[idx]
-            original = meta["rows"][idx]
-            require(
-                original["role"] == "support" and original["group"] == r["group"] == key,
-                "Unexpected training source",
-            )
-            file = panel / arm / component(r["file"])
-            require(digest(file) == r["sha"], "Training example changed")
-            with Image.open(file) as im:
-                mask = np.asarray(im.convert("L")) > 0
-            require(
-                mask.shape == (256, 256) and hash_bytes(mask) == r["pixels"], "Mismatched support pixels"
-            )
-            tokens, _, times, sigmas = fixed_input(pipe, mask, idx)
-            grid = int(tokens.shape[1] ** 0.5)
-            active = (
-                torch.from_numpy(mask)
-                .reshape(grid, 256 // grid, grid, 256 // grid)
-                .any(dim=(1, 3))
-                .flatten()
-            )
-            batches.append((tokens.cpu(), active, times.cpu(), sigmas.cpu()))
-        cache[key] = (prompts[key].cpu(), batches)
-    return cache
-
-
 def votes(previous, current, rule, threshold=None):
     """Single causal transition. A step-zero reference is required before either endpoint."""
     if rule == "decline":

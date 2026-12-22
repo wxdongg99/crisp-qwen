@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from experiment_gpu import Admission, kind
 from zju_common import ROOT, atomic_json, digest, read, require
 
 
@@ -105,6 +106,7 @@ class Job:
     def command(self, gpu):
         env = dict(
             os.environ,
+            CUDA_DEVICE_ORDER="PCI_BUS_ID",
             CUDA_VISIBLE_DEVICES="" if self.cpu else str(gpu),
             PYTHONUNBUFFERED="1",
             HF_HUB_OFFLINE="1",
@@ -146,7 +148,9 @@ def files(paths):
 
 
 class Runner:
-    def __init__(self, root, gpus, stages, dry, resume=False):
+    def __init__(self, root, gpus, stages, dry, resume=False, *, wait=0):
+        self.wait = wait * 60
+        self.admission = Admission(root / "workflow")
         self.resume = resume
         self.root, self.gpus, self.stages, self.dry = root, gpus, stages, dry
         self.state = root / "workflow"
@@ -172,8 +176,11 @@ class Runner:
             require(self.resume, f"Interrupted job {job.key}. Add --resume to continue.")
         return True
 
-    def complete(self, job, command):
+    def complete(self, job, command, allocation=None):
         info = dict(command=command, script_sha=digest(Path(command[2])), files=files(job.outputs))
+        if allocation:
+            self.admission.complete(allocation, job.outputs)
+            info["gpu"] = allocation
         plan = self.root / "experiment.json"
         if plan.is_file():
             info["plan_sha"] = digest(plan)
@@ -187,13 +194,22 @@ class Runner:
     def _group(self, stage, jobs, check):
         pending = [j for j in jobs if self.pending(stage, j)]
         running = {}
+        leases = {}
+        waiting = None
         try:
             while pending or running:
                 for gpu in self.gpus:
                     check()
                     if not pending or gpu in running:
                         continue
-                    job = pending.pop(0)
+                    job = pending[0]
+                    if not (job.cpu or self.dry or stage == "data"):
+                        lease = self.admission.reserve(gpu, kind(stage, job.key))
+                        if not lease:
+                            continue
+                        leases[gpu] = lease
+                    waiting = None
+                    pending.pop(0)
                     cmd, cwd, env = job.command(gpu)
                     if job.resume and job.resume.exists():
                         require(self.resume or self.dry, f"Found partial {job.key}. Add --resume.")
@@ -219,16 +235,34 @@ class Runner:
                     running[gpu] = (job, proc, log, cmd)
                 if running:
                     time.sleep(0.2)
+                elif pending and not self.dry:
+                    if waiting is None:
+                        waiting = time.monotonic()
+                        print(self.admission.status, flush=True)
+                    if time.monotonic() - waiting >= self.wait:
+                        raise RuntimeError(
+                            self.admission.status + ". Select another GPU or use --wait-for-gpu MINUTES."
+                        )
+                    time.sleep(min(1, self.wait))
                 check()
                 for gpu, (job, proc, log, cmd) in list(running.items()):
                     code = proc.poll()
                     if code is None:
                         continue
                     if code:
-                        raise RuntimeError(
-                            f"{job.key} exited {code}. See {log}\n{log.read_text(errors='replace')[-1200:]}"
+                        error = log.read_text(errors="replace")
+                        reason = (
+                            "GPU out of memory. Retry with --resume on a free GPU. "
+                            if "out of memory" in error.lower() or "OutOfMemoryError" in error
+                            else ""
                         )
+                        raise RuntimeError(f"{reason}{job.key} exited {code}. See {log}\n{error[-1200:]}")
                     del running[gpu]
-                    self.complete(job, cmd)
+                    lease = leases.pop(gpu, None)
+                    if lease:
+                        lease[0].unlink(missing_ok=True)
+                    self.complete(job, cmd, lease[1] if lease else None)
         finally:
             stop_groups([row[1] for row in running.values()])
+            for path, _ in leases.values():
+                path.unlink(missing_ok=True)

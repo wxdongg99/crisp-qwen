@@ -87,6 +87,10 @@ def options(args, saved, *, retry=False):
                 "gpus",
                 "categories",
                 "worker",
+                "wait_for_gpu",
+                "keep_going",
+                "allow_partial",
+                "refresh_code",
                 "collect",
                 "export_workers",
                 "plan",
@@ -436,7 +440,7 @@ def run(args, expected=None):
     plan = options(args, previous, retry=retry)
     if expected is not None:
         require(plan.labels == expected, "Worker labels differ from the dispatch")
-    runner = Runner(args.run, args.gpus, args.stages, args.dry_run, args.resume)
+    runner = Runner(args.run, args.gpus, args.stages, args.dry_run, args.resume, wait=args.wait_for_gpu)
     workflow = Experiment(runner, plan)
     if not args.dry_run:
         if previous is None:
@@ -476,6 +480,9 @@ def main():
     p.add_argument("--plan", type=Path, help="Use dispatch.json with --worker INDEX/COUNT")
     p.add_argument("--stages", default="prepare,train,render,eval,report", help="prepare = data,cache")
     p.add_argument("--gpus", default="0")
+    p.add_argument("--wait-for-gpu", type=float, default=0, metavar="MINUTES")
+    p.add_argument("--keep-going", action="store_true")
+    p.add_argument("--allow-partial", action="store_true")
     p.add_argument(
         "--dry-run", action="store_true", help="Show commands without creating files or loading weights"
     )
@@ -516,11 +523,13 @@ def main():
     if a.dataset and a.dataset.endswith(".json"):
         a.dataset = str(Path(a.dataset).resolve())
     a.stages = select_stages(a.stages)
+    require(math.isfinite(a.wait_for_gpu) and a.wait_for_gpu >= 0, "Invalid GPU wait time")
     a.gpus = a.gpus.split(",")
     require(
         all(g.isdecimal() for g in a.gpus) and len(set(map(int, a.gpus))) == len(a.gpus),
         "Invalid GPU IDs",
     )
+    a.gpus = [str(int(g)) for g in a.gpus]
     expected = {}
     if a.plan:
         from experiment_batch import apply_dispatch
@@ -536,7 +545,7 @@ def main():
             "--collect only needs --run and worker files",
         )
         with locked(a.run / ".batch.lock"):
-            collect(a.run, a.collect)
+            collect(a.run, a.collect, allow_partial=a.allow_partial)
         return
     if a.categories:
         from experiment_batch import categories, partition, package, collect
@@ -552,19 +561,36 @@ def main():
                 plans.append(options(item, None))
             export_dispatch(a, names, plans)
             return
+        failures = {}
         for name in partition(a.run, names, a.worker, a.dry_run):
             item = argparse.Namespace(**vars(a))
             item.run = a.run / name
             item.category = name
             if "data" in item.stages and not (item.run / "experiment.json").exists():
                 item.resume = False
-            execute(item, expected.get(name))
+            try:
+                execute(item, expected.get(name))
+            except (ValueError, RuntimeError, OSError) as exc:
+                if not a.keep_going or a.dry_run:
+                    raise
+                failures[name] = str(exc)
+                atomic_json(
+                    a.run
+                    / (
+                        "batch-failures-" + a.worker.split("/")[0] + ".json"
+                        if a.worker != "0/1"
+                        else "batch-failures.json"
+                    ),
+                    failures,
+                )
         if "report" in a.stages and not a.dry_run:
             index, count = map(int, a.worker.split("/"))
-            path = package(a.run, index)
+            path = package(a.run, index, failures=failures)
             print(f"Worker bundle {path}")
-            if count == 1:
-                collect(a.run, [path])
+            if count == 1 and (not failures or a.allow_partial):
+                collect(a.run, [path], allow_partial=a.allow_partial)
+        if failures:
+            raise RuntimeError(f"Failed categories: {list(failures)}. See batch-failures*.json")
     else:
         require(a.worker == "0/1", "--worker needs --categories")
         execute(a)

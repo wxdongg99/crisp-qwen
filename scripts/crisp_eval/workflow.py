@@ -6,6 +6,7 @@ import hashlib
 import json
 
 from crisp_eval.protocol import EPOCHS, METRICS, selection, check_pair
+from experiment_reports import flat as flat
 from experiment_runner import Job
 from zju_common import read, require, digest, staged_dir, atomic_json, atomic_text, write_csv
 
@@ -253,15 +254,8 @@ def rows_for(root, p):
     return result
 
 
-def flat(row):
-    info = {k: v for k, v in row.items() if k not in ("selected", "final", "epochs")}
-    for kind in ("epochs", "selected", "final"):
-        info.update({f"{kind}_{k}": v for k, v in row[kind].items()})
-    return info
-
-
 def report(root, p):
-    from experiment_batch import aggregate, markdown, runtime_id
+    from experiment_reports import aggregate, markdown, runtime_id
 
     rows = rows_for(root, p)
     cohort = read(root / "units/cohort.json")

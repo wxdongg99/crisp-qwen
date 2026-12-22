@@ -10,6 +10,7 @@ import numpy as np
 import torch
 from PIL import Image
 
+from eval_checkpoint import Checkpoints
 from zju_common import (
     add_worker_selection,
     atomic_json,
@@ -246,6 +247,7 @@ def train_epochs(plan, dest, net, signature, batches, parity):
     sch = torch.optim.lr_scheduler.MultiStepLR(opt, plan["lr_milestones"], gamma=plan["gamma"])
     identify(dest, "localization", signature)
     last = dest / "last.pt"
+    checkpoints = Checkpoints(last, 1)
     losses, rates, completed = restore_detector(last, signature, plan, net, opt, sch)
     print("start", scale, seed, "epoch", completed, signature["full_init"][:10], parity, flush=True)
     for epoch in range(completed, plan["epochs"]):
@@ -255,7 +257,7 @@ def train_epochs(plan, dest, net, signature, batches, parity):
         values = run_epoch(net, opt, x, y, indices[epoch])
         losses.extend(values)
         finish_epoch(plan, opt, sch, epoch + 1)
-        atomic_save(
+        checkpoints.save(
             dict(
                 signature=signature,
                 model=net.state_dict(),
@@ -266,8 +268,7 @@ def train_epochs(plan, dest, net, signature, batches, parity):
                 epoch=epoch + 1,
                 cpu_rng=torch.get_rng_state(),
                 gpu_rng=torch.cuda.get_rng_state(),
-            ),
-            last,
+            )
         )
         print(
             "checkpoint",

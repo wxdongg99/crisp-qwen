@@ -8,7 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from zju_common import atomic_json, atomic_save, digest, hash_bytes, read, require
+from zju_common import atomic_json, digest, hash_bytes, read, require
+from eval_checkpoint import Checkpoints, Winner
 from zju_full_detector import check_loss, gpu_focal
 
 from crisp_eval.panel import schedule, seed_all
@@ -189,20 +190,33 @@ def train(t, c, name, seed, *, root, src, repo, epochs, samples, legacy=False):
     val_graph = []
     start = 0
     history = []
-    best = -1
-    winner = None
+    best = Winner()
+    checkpoints = Checkpoints(root / "last.pt", 10 if t == "cls" else 50)
     if (root / "last.pt").is_file():
         saved = torch.load(root / "last.pt", map_location="cpu", weights_only=False)
-        require(saved["run"] == control, "Resume changed")
-        m.load_state_dict(saved["net"])
-        opt.load_state_dict(saved["opt"])
-        sch.load_state_dict(saved["sch"])
-        history = saved["history"]
-        winner = saved["winner"]
-        best = winner["selection"]
-        start = len(history)
-        del saved
-        print("restore", start)
+        if "best_net" not in saved:
+            # Old cursors cannot certify an external best after an interruption.
+            # Recompute from the sealed initialization, preserving the old cursor.
+            require(dict(saved["run"], engine=control["engine"]) == control, "Resume changed")
+            backup = root / "last.legacy.pt"
+            require(not backup.exists(), "Previous migration already exists")
+            checkpoints.path.rename(backup)
+            print(
+                "Legacy checkpoint lacks winning weights. Restarting this seed from epoch 1.", flush=True
+            )
+            del saved
+        else:
+            require(saved["run"] == control, "Resume changed")
+            m.load_state_dict(saved["net"])
+            opt.load_state_dict(saved["opt"])
+            sch.load_state_dict(saved["sch"])
+            history = saved["history"]
+            best.restore(saved)
+            start = len(history)
+            torch.set_rng_state(saved["cpu_rng"])
+            torch.cuda.set_rng_state(saved["gpu_rng"])
+            del saved
+            print("restore", start)
     for ep in range(start, epochs):
         begin = time.monotonic()
         m.train()
@@ -228,11 +242,7 @@ def train(t, c, name, seed, *, root, src, repo, epochs, samples, legacy=False):
         require(math.isfinite(select), "bad test scores")
         row = dict(epoch=ep + 1, lr=lr, train_loss=mean, metrics=stats, selection=select)
         history.append(row)
-        if select > best:
-            best = select
-            winner = row
-            atomic_save(m.state_dict(), root / "best.pt")
-            np.save(root / "selected.npy", pred.cpu().numpy())
+        best.observe(m, row, pred)
         if ep == 0 or (ep + 1) % 5 == 0 or ep + 1 == epochs:
             print(
                 "epoch",
@@ -244,26 +254,29 @@ def train(t, c, name, seed, *, root, src, repo, epochs, samples, legacy=False):
                 "selection",
                 round(select, 5),
                 "best",
-                winner["epoch"],
-                round(best, 5),
+                best.row["epoch"],
+                round(best.row["selection"], 5),
                 "sec",
                 round(time.monotonic() - begin, 2),
                 "MiB",
                 int(torch.cuda.max_memory_allocated() / 2**20),
                 flush=True,
             )
-        if (ep + 1) % (10 if t == "cls" else 50) == 0 and ep + 1 < epochs:
-            atomic_save(
+        if checkpoints.due(ep + 1, epochs):
+            checkpoints.save(
                 dict(
                     net=m.state_dict(),
                     opt=opt.state_dict(),
                     sch=sch.state_dict(),
                     history=history,
-                    winner=winner,
+                    cpu_rng=torch.get_rng_state(),
+                    gpu_rng=torch.cuda.get_rng_state(),
                     run=control,
-                ),
-                root / "last.pt",
+                    **best.state(),
+                )
             )
+    winner = best.row
+    best.publish(root)
     saved = torch.load(root / "best.pt", map_location="cpu", weights_only=True)
     m.load_state_dict(saved)
     repeat = predict(val_graph, m, t, test)
