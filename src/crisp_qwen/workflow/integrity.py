@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from pathlib import Path
 from crisp_qwen.core.io import ROOT, read, require
 from crisp_qwen.core.hashing import digest
 
@@ -37,3 +38,37 @@ def validate(tree, expected=None):
     changed = differing(meta["files"], actual)
     require(not changed, f"Changed snapshot files: {changed[:5]}")
     return meta
+
+
+def output_map(root, receipt):
+    """New receipts use paths under the run. Read old absolute keys only at the original root."""
+    entries = receipt["files"]
+    require(entries, "Empty output receipt")
+    if receipt.get("file_base") == "run":
+        require(
+            all(not Path(k).is_absolute() and ".." not in Path(k).parts for k in entries),
+            "Unsafe output path",
+        )
+        return entries
+    try:
+        return {str(Path(k).relative_to(root)): v for k, v in entries.items()}
+    except ValueError as exc:
+        raise ValueError(
+            "Legacy receipt has absolute paths outside this run. Was the run directory moved?"
+        ) from exc
+
+
+def version_tree(root, key):
+    """A child may own its tree or share its parent's named immutable version."""
+    require(
+        isinstance(key, str) and len(key) == 64 and all(c in "0123456789abcdef" for c in key),
+        "Invalid snapshot ID",
+    )
+    tree = root / VERSIONS / key
+    parent = root.parent / VERSIONS / key
+    if not tree.is_dir() or (root / "code").resolve() == parent:
+        batch = root.parent / "batch.json"
+        if batch.is_file() and root.name in read(batch)["categories"]:
+            tree = parent
+    require(tree.is_dir() and not tree.is_symlink(), f"Missing frozen code for this run: {key}")
+    return tree

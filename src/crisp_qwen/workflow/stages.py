@@ -17,17 +17,16 @@ class Experiment:
         self.evaluator = parts.evaluator
         generator = parts.generator(self)
         self.stages = {
-            "data": lambda: parts.dataset.jobs(self),
-            "cache": generator.cache,
-            "train": generator.train,
-            "render": generator.render,
-            "eval": lambda: self.evaluator.evaluate(self),
-            "report": lambda: self.evaluator.report(self),
+            "data": tuple(parts.dataset.jobs(self)),
+            "cache": tuple(generator.cache()),
+            "train": tuple(generator.train()),
+            "render": tuple(generator.render()),
+            "eval": tuple(self.evaluator.evaluate(self)),
+            "report": tuple(self.evaluator.report(self)),
         }
-
         declared = {name + ".py" for name in parts.scripts}
         for groups in self.stages.values():
-            for group in groups():
+            for group in groups:
                 for job in group:
                     require(
                         job.runtime == "native" or job.script in declared,
@@ -35,5 +34,5 @@ class Experiment:
                     )
 
     def process(self, stage):
-        for group in self.stages[stage]():
+        for group in self.stages[stage]:
             self.runner.group(stage, group)

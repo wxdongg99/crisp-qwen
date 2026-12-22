@@ -9,7 +9,7 @@ import json
 from crisp_qwen.evaluation.native.protocol import EPOCHS, selection, check_pair
 from crisp_qwen.core.metrics import METRICS
 from crisp_qwen.core.reports import flat as flat
-from crisp_qwen.core.io import read, require, staged_dir, atomic_json, atomic_text, write_csv
+from crisp_qwen.core.io import locked, read, require, staged_dir, atomic_json, atomic_text, write_csv
 from crisp_qwen.core.hashing import digest
 
 
@@ -154,10 +154,15 @@ def validate_result(folder, source, p, method, task, seed):
 
 
 def fit(root, p, task, seed):
+    require(task in tasks(p) and seed in p.seeds, "Unplanned evaluation")
+    with locked(root / "eval" / p.method / task / f"{seed}.lock"):
+        _fit(root, p, task, seed)
+
+
+def _fit(root, p, task, seed):
     import torch
     from crisp_qwen.evaluation.native.engine import train
 
-    require(task in tasks(p) and seed in p.seeds, "Unplanned evaluation")
     parent = root / "eval" / p.method
     previous = None
     for method in methods(p):

@@ -6,6 +6,8 @@ from crisp_qwen.core.io import ROOT, atomic_json, locked, read, require
 from crisp_qwen.core.reports import aggregate as aggregate, markdown as markdown, flat, runtime_id
 from crisp_qwen.data.spec import component, profile
 from crisp_qwen.workflow.settings import PORTABLE
+from crisp_qwen.workflow.integrity import output_map, INTERNAL
+from crisp_qwen.workflow.comparability import comparable, provenance, version_table
 
 
 def categories(args):
@@ -24,7 +26,9 @@ def categories(args):
         require(base, "Set the dataset root for category discovery")
         names = dataset.discover(Path(base), spec)
     require(
-        names and "all" not in names and len(set(map(component, names))) == len(names),
+        names
+        and not (set(names) & (INTERNAL | {"all", "batch.json", "workflow", "experiment.json"}))
+        and len(set(map(component, names))) == len(names),
         "Invalid category list",
     )
     return names
@@ -53,12 +57,13 @@ def write_bundle(path, payload):
     atomic_json(path, dict(payload=payload, sha256=checksum(payload)))
 
 
-def package(root, index, *, failures=None):
+def package(root, index, *, failures=None, allow_mixed=False):
     """An explicit, portable worker result. Original predictions stay on the producing machine."""
     from crisp_qwen.core.hashing import digest
 
     batch = read(root / "batch.json")
     runs = {}
+    versions = {}
     rows = []
     protocol = None
     for name in batch["assignments"][index]:
@@ -68,7 +73,7 @@ def package(root, index, *, failures=None):
         receipt = read(path / "workflow/report.json")
         for file in ("native.json", "native-seeds.csv", "REPORT.md"):
             require(
-                receipt["files"].get(str(path / file)) == digest(path / file), "Unsigned category report"
+                output_map(path, receipt).get(file) == digest(path / file), "Unsigned category report"
             )
         data = read(path / "native.json")
         require(
@@ -77,21 +82,44 @@ def package(root, index, *, failures=None):
             and data["seeds_sha"] == digest(path / "native-seeds.csv"),
             "Mismatched category report",
         )
-        require(protocol is None or protocol == data["protocol"], "Different protocols in one worker")
-        protocol = data["protocol"]
+        plan = read(path / "experiment.json")
+        current = data["protocol"]
+        if plan.get("version") == 3:
+            require(current["code"] == runtime_id(plan["code"]), "Report code differs from plan")
+            versions[name] = provenance(path)
+            current = dict(
+                current,
+                batch=plan["batch"],
+                skip_unsupported=bool(plan.get("skip_unsupported")),
+                label_policy=plan.get("label_policy", {}),
+                jpeg_codec=plan["jpeg_codec"],
+            )
+        current = comparable(current, versions, allow_mixed)
+        require(protocol is None or protocol == current, "Different protocols or snapshots in one worker")
+        protocol = current
         rows.extend(data["rows"])
         runs[name] = digest(path / "native.json")
     dest = root / f"worker-{index}.json"
     write_bundle(
-        dest, dict(batch, index=index, protocol=protocol, runs=runs, rows=rows, failures=failures or {})
+        dest,
+        dict(
+            batch,
+            index=index,
+            protocol=protocol,
+            runs=runs,
+            rows=rows,
+            failures=failures or {},
+            versions=versions,
+        ),
     )
     return dest
 
 
-def collect(root, files, *, allow_partial=False):
+def collect(root, files, *, allow_partial=False, allow_mixed=False):
     from crisp_qwen.core.io import atomic_text, write_csv
 
     runs = {}
+    versions = {}
     rows = []
     protocol = None
     indices = set()
@@ -121,11 +149,15 @@ def collect(root, files, *, allow_partial=False):
         )
         if failed and not item["runs"]:
             continue
+        incoming = item.get("versions", {})
+        require(not incoming or set(incoming) == set(item["runs"]), "Missing category snapshots")
+        require(not runs or bool(incoming) == bool(versions), "Cannot mix legacy and versioned bundles")
+        versions.update(incoming)
+        current = comparable(item["protocol"], versions, allow_mixed)
         require(
-            protocol is None or protocol == item["protocol"],
-            "Workers used different evaluation protocols or code",
+            protocol is None or protocol == current, "Workers used different evaluation protocols or code"
         )
-        protocol = item["protocol"]
+        protocol = current
         runs.update(item["runs"])
         rows.extend(item["rows"])
     missing = sorted({n for part in layout or [] for n in part} - runs.keys())
@@ -154,9 +186,12 @@ def collect(root, files, *, allow_partial=False):
         f"# {protocol['dataset']} · {len(runs)} 个品类\n\n"
         + (f"**部分结果** 缺少品类 {missing}。\n\n" if missing else "")
         + markdown(metrics)
+        + version_table(versions)
         + "\n\n原生选轮使用测评数据，结果属于选轮集成绩。逐品类与逐种子结果见对应的逐种子 CSV。\n",
     )
-    atomic_json(prior, dict(protocol=protocol, runs=runs, metrics=metrics, missing=missing))
+    atomic_json(
+        prior, dict(protocol=protocol, runs=runs, metrics=metrics, missing=missing, versions=versions)
+    )
 
 
 def export_dispatch(args, names, plans):
@@ -201,11 +236,16 @@ def apply_dispatch(args):
         "The dispatch already names its categories",
     )
     bundled = "profile.json" if (ROOT / "profile.json").is_file() else payload["spec"]["name"]
+    if args.dataset and args.dataset.endswith(".json") and Path(args.dataset).is_file():
+        require(read(args.dataset) == payload["spec"], "Explicit dataset differs from dispatch")
     args.dataset = args.dataset or bundled
     require(profile(args.dataset) == payload["spec"], "Dataset profile changed")
     require(runtime_id(revisions()) == payload["code"], "Code differs from the exported job plan")
     require(args.worker.split("/")[-1] == str(payload["workers"]), "Use the worker count in the dispatch")
     require(bool(args.conditions_from) == payload["paired"], "Use the same archive mode on all hosts")
+    require(
+        set(payload["settings"]) == set(PORTABLE), "Dispatch options differ from the registered settings"
+    )
     for key in PORTABLE:
         value = payload["settings"][key]
         require(

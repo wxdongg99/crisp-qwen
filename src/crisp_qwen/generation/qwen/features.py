@@ -12,7 +12,7 @@ from safetensors import safe_open
 
 from crisp_qwen.generation.qwen.compat import pack_latents
 from crisp_qwen.core.hashing import digest
-from crisp_qwen.core.io import read, require
+from crisp_qwen.core.io import read, require, locked
 from crisp_qwen.core.tensors import save_features
 from crisp_qwen.generation.qwen.continuation import frozen_prefix, splice
 from crisp_qwen.generation.qwen.views import validate_manifest
@@ -73,6 +73,12 @@ def align_clean(root, config, raw, masks, bank, model, vae):
 
 @torch.no_grad()
 def build(args):
+    path = args.output
+    with locked(path.with_name(path.name + ".lock")):
+        return _build(args)
+
+
+def _build(args):
     torch.manual_seed(23)
     src = args.inputs
     config = json.loads((src / "views.json").read_text())

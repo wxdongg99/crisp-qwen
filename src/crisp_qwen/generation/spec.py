@@ -7,7 +7,7 @@ EDITOR = ("zju_lfp", "cache_zju_lfp", "train_zju_lfp", "verify_lfp_training", "z
 
 
 class Independent:
-    dataset_module = "adapters.product"
+    unit_format = "product"
     scripts = (*EDITOR, "anomaly_data")
 
     def __init__(self, ctx):
@@ -80,7 +80,7 @@ class Independent:
 
 
 class Routed(Independent):
-    dataset_module = "adapters.fabric"
+    unit_format = "fabric"
     scripts = (*EDITOR, "zju_sets")
 
     def targets(self):

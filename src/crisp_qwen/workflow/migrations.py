@@ -1,6 +1,6 @@
 """Read historical plans without changing them. Keep old receipts tied to the exact plan bytes."""
 
-from crisp_qwen.workflow.integrity import VERSIONS, differing, validate
+from crisp_qwen.workflow.integrity import differing, validate, version_tree
 
 from datetime import datetime, timezone
 from crisp_qwen.core.io import ROOT, read, require, atomic_text
@@ -25,24 +25,22 @@ def authenticate(config, saved, metadata, args, retry):
         config["version"] = 3
         config["jpeg_codec"] = codec()
         config["snapshot_id"] = frozen
-        config["code"] = metadata
+        config["code"] = saved["code"] if saved and saved.get("snapshot_id") == frozen else metadata
         config.setdefault("code_history", [])
         if saved and args.refresh_code:
             require(saved.get("version") == 3, "Cannot refresh a legacy plan")
-            before = args.run / VERSIONS / saved["snapshot_id"]
-
-            old, new = validate(before)["files"], validate(ROOT)["files"]
-            require(
-                dict(config, code=saved["code"], snapshot_id=saved["snapshot_id"]) == saved,
-                "Refresh cannot change experiment settings",
-            )
-            if before != ROOT:
+            require(not saved.get("dispatch_sha"), "Cannot refresh a dispatched experiment")
+            before = version_tree(args.run, saved["snapshot_id"])
+            old, new = validate(before, saved["snapshot_id"])["files"], validate(ROOT)["files"]
+            changed = differing(dict(config, code=saved["code"], snapshot_id=saved["snapshot_id"]), saved)
+            require(not changed, f"Refresh cannot change experiment settings: {changed}")
+            if before.name != ROOT.name:
                 config["code_history"] = saved["code_history"] + [
                     dict(
                         previous=before.name,
                         current=frozen,
                         previous_sha=digest(args.run / "experiment.json"),
-                        changed=sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k)),
+                        changed=differing(old, new),
                         stages=list(args.stages),
                         at=datetime.now(timezone.utc).isoformat(),
                     )

@@ -7,6 +7,7 @@ from crisp_qwen.core.job import Job
 from crisp_qwen.data.spec import component
 from crisp_qwen.data.adapters.anomalydiffusion import folders, labels_for, images, mask_provider
 
+UNIT_FORMAT = "product"
 SCRIPTS = ("anomaly_data",)
 
 

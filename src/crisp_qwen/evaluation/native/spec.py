@@ -2,7 +2,7 @@
 
 from crisp_qwen.core.job import Job
 
-dataset_module = "adapters.product"
+unit_format = "product"
 SCRIPTS = ("crisp_evaluation",)
 
 

@@ -14,6 +14,7 @@ from crisp_qwen.core.io import ROOT, atomic_json, atomic_target, locked, read, r
 
 from crisp_qwen.workflow.integrity import (
     VERSIONS,
+    version_tree,
     MANIFEST,
     INTERNAL as INTERNAL,
     fingerprint,
@@ -117,16 +118,18 @@ def build(root, spec, projection, profile_path=None):
 
 def pin(root, dest):
     link = root / (".code-" + uuid4().hex)
-    link.symlink_to(dest.relative_to(root), target_is_directory=True)
+    link.symlink_to(os.path.relpath(dest, root), target_is_directory=True)
     link.replace(root / "code")
 
 
-def share(batch, run):
-    """Each category links to the batch snapshot, so it can also be resumed or refreshed alone."""
-    if not (run / "code").exists():
-        run.mkdir(parents=True, exist_ok=True)
-        tree = Path("..") / VERSIONS / (batch / "code").resolve().name
-        (run / "code").symlink_to(tree, target_is_directory=True)
+def pinned(root, plan):
+    """Locate a legacy child without a link, but never substitute the batch's latest version."""
+    tree = version_tree(root, plan["snapshot_id"])
+    link = root / "code"
+    if link.exists() or link.is_symlink():
+        require(link.is_symlink() and link.resolve() == tree.resolve(), "Wrong frozen code link")
+    validate(tree, plan["snapshot_id"])
+    return tree
 
 
 def export(root):
@@ -165,7 +168,7 @@ def unpack(root, bundle, expected):
     return dest
 
 
-def launch(tree, expected=None):
+def invocation(tree, argv, expected=None):
     tree = tree.resolve()
     validate(tree, expected)
     env = dict(
@@ -177,9 +180,12 @@ def launch(tree, expected=None):
     )
     env.setdefault("QWEN_MODEL", str(ROOT / "models/Qwen-Image-2.1"))
     env.setdefault("TEXTURE_FIX_VAE", str(ROOT / "models/texture-fix-vae-for-qwen-image-2.1"))
-    os.execve(
-        sys.executable, [sys.executable, "-B", str(tree / "scripts/experiment.py"), *sys.argv[1:]], env
-    )
+    return [sys.executable, "-B", str(tree / "scripts/experiment.py"), *argv], env
+
+
+def launch(tree, expected=None):
+    cmd, env = invocation(tree, sys.argv[1:], expected)
+    os.execve(sys.executable, cmd, env)
 
 
 def bootstrap(args):
@@ -205,15 +211,24 @@ def bootstrap(args):
     if args.refresh_code:
         require(
             args.resume
-            and previous
-            and previous.get("version") == 3
-            and not (args.dry_run or args.plan or args.categories),
-            "Refresh requires a single v3 run and --resume",
+            and not (args.dry_run or args.plan or args.collect or args.export_workers)
+            and (
+                bool(args.categories)
+                and (root / "batch.json").is_file()
+                or previous
+                and previous.get("version") == 3
+                and not previous.get("dispatch_sha")
+            ),
+            "Refresh requires an existing local v3 run or batch and --resume",
         )
     elif (root / "code").is_dir():
         launch(root / "code", expected or (previous or {}).get("snapshot_id"))
     elif previous:
-        require(previous.get("version", 1) < 3, "Missing frozen code for this run")
+        if previous.get("version", 1) == 3:
+            tree = pinned(root, previous)
+            if not args.dry_run:
+                pin(root, tree)
+            launch(tree, previous["snapshot_id"])
         return
     if args.dry_run:
         return
@@ -230,11 +245,15 @@ def bootstrap(args):
         else:
             dataset = args.dataset or (previous or {}).get("dataset", "zju")
             projection = args.projection or (previous or {}).get("projection", "area")
+            if (
+                args.refresh_code
+                and not args.dataset
+                and dataset.endswith(".json")
+                and not Path(dataset).exists()
+            ):
+                dataset = str(pinned(root, previous) / "profile.json")
             dest = build(
-                root,
-                profile(dataset),
-                projection,
-                dataset if dataset.endswith(".json") else None,
+                root, profile(dataset), projection, dataset if dataset.endswith(".json") else None
             )
         if not args.refresh_code and dest != root / "code":
             pin(root, dest)

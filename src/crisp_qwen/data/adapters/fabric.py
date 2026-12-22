@@ -5,6 +5,7 @@ from crisp_qwen.core.job import flags, Job, path_option
 from crisp_qwen.data.zju.cohort_ids import CLASSES
 from crisp_qwen.data.zju.protocol import bank_plan, DEFAULT_BANK
 
+UNIT_FORMAT = "fabric"
 SCRIPTS = ("zju_pairs", "zju_maskbank", "zju_probe_data", "check_zju_cohort")
 
 

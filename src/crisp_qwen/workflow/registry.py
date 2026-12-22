@@ -3,24 +3,56 @@
 from dataclasses import dataclass, replace
 from importlib import import_module
 from functools import cached_property
+from typing import Protocol, Type
 from crisp_qwen.generation.spec import Independent, Routed
 from crisp_qwen.workflow.executors.local import Runner
 from crisp_qwen.core.io import require
 
 
+class Dataset(Protocol):
+    SCRIPTS: tuple
+
+    def units(self, root, plan): ...
+    def jobs(self, ctx): ...
+    def configure(self, config, args, *, initial, current): ...
+
+
+class Generator(Protocol):
+    scripts: tuple
+
+    def cache(self): ...
+    def train(self): ...
+    def render(self): ...
+
+
+class Evaluator(Protocol):
+    SCRIPTS: tuple
+
+    def configure(self, config, args, *, current): ...
+    def initialize(self, state, plan, retry): ...
+    def evaluate(self, ctx): ...
+    def report(self, ctx): ...
+
+
+class Executor(Protocol):
+    def group(self, stage, jobs): ...
+    def pending(self, stage, job): ...
+    def record(self, job): ...
+
+
 @dataclass(frozen=True)
 class Components:
     dataset_module: str
-    generator: type
+    generator: Type[Generator]
     evaluator_module: str
-    executor: type = Runner
+    executor: Type[Executor] = Runner
 
     @cached_property
-    def dataset(self):
+    def dataset(self) -> Dataset:
         return import_module("crisp_qwen.data." + self.dataset_module)
 
     @cached_property
-    def evaluator(self):
+    def evaluator(self) -> Evaluator:
         return import_module("crisp_qwen.evaluation." + self.evaluator_module + ".spec")
 
     @property
@@ -70,9 +102,9 @@ def resolve(spec):
         evaluator_module=evaluator or parts.evaluator_module,
     )
     for impl in (selected.generator, selected.evaluator):
-        required = getattr(impl, "dataset_module", selected.dataset_module)
+        required = getattr(impl, "unit_format", None)
         require(
-            required == selected.dataset_module,
+            required is None or required == getattr(selected.dataset, "UNIT_FORMAT", None),
             f"{impl.__name__} requires {required}, incompatible with {spec['layout']}",
         )
     return selected

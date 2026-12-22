@@ -17,7 +17,11 @@ def launch(module):
         parser.add_argument("--run", type=Path)
         parser.add_argument("--refresh-code", action="store_true")
         parser.add_argument("--collect", nargs="+")
-        options, _ = parser.parse_known_args()
+        options, rest = parser.parse_known_args()
+        if any(
+            arg.startswith("--ref") and "--refresh-code".startswith(arg.split("=")[0]) for arg in rest
+        ):
+            parser.error("unrecognized arguments: use the full --refresh-code option")
         if (
             options.run
             and not options.refresh_code

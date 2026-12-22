@@ -9,8 +9,9 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from crisp_qwen.workflow.executors.lifetime import guarded
 from crisp_qwen.workflow.gpu import Admission, Busy, kind
-from crisp_qwen.workflow.integrity import MANIFEST, differing, validate
+from crisp_qwen.workflow.integrity import MANIFEST, differing, validate, output_map
 from crisp_qwen.workflow.migrations import verify_receipt
 from crisp_qwen.core.io import ROOT, atomic_json, read, require
 from crisp_qwen.core.hashing import digest
@@ -65,7 +66,7 @@ def stop_groups(processes):
         proc.wait()
 
 
-def files(paths):
+def files(paths, root):
     """Sign immutable outputs, including the contents behind image symlinks."""
     result = {}
     for path in paths:
@@ -74,7 +75,7 @@ def files(paths):
         for f in entries:
             if f.is_dir() or f.name.endswith(".lock"):
                 continue
-            result[str(f)] = digest(f)
+            result[str(f.relative_to(root))] = digest(f)
             n += 1
         require(n, f"Missing outputs: {path}")
     return result
@@ -98,10 +99,8 @@ class Runner:
             saved = read(path)
             if "plan_sha" in saved:
                 verify_receipt(self.root / "experiment.json", saved)
-            now = files(job.outputs)
-            changed = differing(saved["files"], now)
-            moved = " Was the run directory moved?" if saved["files"].keys().isdisjoint(now) else ""
-            require(not changed, f"Changed outputs of {job.key}: {changed[:3]}.{moved}")
+            changed = differing(output_map(self.root, saved), files(job.outputs, self.root))
+            require(not changed, f"Changed outputs of {job.key}: {changed[:3]}")
             print("verified", job.key, flush=True)
             return False
         if stage not in self.stages:
@@ -112,7 +111,12 @@ class Runner:
         return True
 
     def complete(self, job, command, allocation=None, stage=None):
-        info = dict(command=command, script_sha=digest(Path(command[2])), files=files(job.outputs))
+        info = dict(
+            command=command,
+            script_sha=digest(Path(command[2])),
+            file_base="run",
+            files=files(job.outputs, self.root),
+        )
         if allocation:
             self.admission.complete(allocation, job.outputs)
             info["gpu"] = allocation
@@ -125,13 +129,46 @@ class Runner:
                     from crisp_qwen.workflow.migrations import annotate
 
                     annotate(self.root)
-                    info["files"] = files(job.outputs)
+                    info["files"] = files(job.outputs, self.root)
         atomic_json(self.record(job), info)
 
     def group(self, stage, jobs):
         """Wait for all children of a group before starting dependent work."""
         with shutdown_signals() as check:
             self._group(stage, jobs, check)
+
+    def _launch(self, stage, job, gpu, retry, reserved):
+        cmd, cwd, env = job.command(gpu)
+        if job.resume and job.resume.exists():
+            require(
+                self.resume or self.dry or retry,
+                f"Found partial {job.key}. Add --resume.",
+            )
+            cmd.append("--resume")
+        print(
+            f"[{stage}] {job.key} CUDA_VISIBLE_DEVICES={env['CUDA_VISIBLE_DEVICES']} {shlex.join(cmd)}",
+            flush=True,
+        )
+        if self.dry:
+            return None
+        if MANIFEST.is_file():
+            validate(ROOT, os.environ["CRISP_SNAPSHOT"])
+        log = self.state / (job.key + ".log")
+        if log.exists():
+            log.rename(log.with_suffix(f".{time.time_ns()}.log"))
+        if reserved:
+            env["CRISP_PEAK_FILE"] = str(log.with_suffix(".peak"))
+            log.with_suffix(".peak").unlink(missing_ok=True)
+        with log.open("x") as handle:
+            proc = subprocess.Popen(
+                guarded(cmd),
+                cwd=cwd,
+                env=env,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        return job, proc, log, cmd
 
     def _group(self, stage, jobs, check):
         pending = [j for j in jobs if self.pending(stage, j)]
@@ -158,37 +195,9 @@ class Runner:
                         leases[gpu] = lease
                     waiting = None
                     pending.pop(0)
-                    cmd, cwd, env = job.command(gpu)
-                    if job.resume and job.resume.exists():
-                        require(
-                            self.resume or self.dry or job.key in retried,
-                            f"Found partial {job.key}. Add --resume.",
-                        )
-                        cmd.append("--resume")
-                    print(
-                        f"[{stage}] {job.key} CUDA_VISIBLE_DEVICES={env['CUDA_VISIBLE_DEVICES']} {shlex.join(cmd)}",
-                        flush=True,
-                    )
-                    if self.dry:
-                        continue
-                    if MANIFEST.is_file():
-                        validate(ROOT, os.environ["CRISP_SNAPSHOT"])
-                    log = self.state / (job.key + ".log")
-                    if log.exists():
-                        log.rename(log.with_suffix(f".{time.time_ns()}.log"))
-                    if gpu in leases:
-                        env["CRISP_PEAK_FILE"] = str(log.with_suffix(".peak"))
-                        log.with_suffix(".peak").unlink(missing_ok=True)
-                    with log.open("x") as handle:
-                        proc = subprocess.Popen(
-                            cmd,
-                            cwd=cwd,
-                            env=env,
-                            stdout=handle,
-                            stderr=subprocess.STDOUT,
-                            start_new_session=True,
-                        )
-                    running[gpu] = (job, proc, log, cmd)
+                    proc = self._launch(stage, job, gpu, job.key in retried, gpu in leases)
+                    if proc:
+                        running[gpu] = proc
                 if running:
                     time.sleep(0.2)
                 elif pending and not self.dry:
@@ -201,44 +210,40 @@ class Runner:
                         )
                     time.sleep(min(1, self.wait))
                 check()
-                for gpu, (job, proc, log, cmd) in list(running.items()):
+                for gpu, (_, proc, _, _) in list(running.items()):
                     code = proc.poll()
                     if code is None:
                         continue
-                    if code:
-                        error = log.read_text(errors="replace")
-                        reason = (
-                            "GPU out of memory. Retry with --resume on a free GPU. "
-                            if "out of memory" in error.lower() or "OutOfMemoryError" in error
-                            else ""
-                        )
-                        if (
-                            reason
-                            and self.retry_oom
-                            and job.resume
-                            and job.key not in retried
-                            and gpu in leases
-                        ):
-                            stop_groups([proc])
-                            del running[gpu]
-                            self.admission.release(leases.pop(gpu)[0])
-                            pending.append(job)
-                            retried.add(job.key)
-                            print(f"{job.key}: OOM, rechecking GPU before one retry", flush=True)
-                            continue
-                        raise RuntimeError(f"{reason}{job.key} exited {code}. See {log}\n{error[-1200:]}")
-                    del running[gpu]
-                    lease = leases.pop(gpu, None)
-                    if lease:
-                        self.admission.release(lease[0])
-                        peak = log.with_suffix(".peak")
-                        if peak.is_file():
-                            lease[1].update(
-                                peak_mib=float(peak.read_text()), retries=int(job.key in retried)
-                            )
-                            peak.unlink()
-                    self.complete(job, cmd, lease[1] if lease else None, stage)
+                    self._finish(stage, gpu, code, running, pending, leases, retried)
         finally:
             stop_groups([row[1] for row in running.values()])
             for path, _ in leases.values():
                 self.admission.release(path)
+
+    def _finish(self, stage, gpu, code, running, pending, leases, retried):
+        job, proc, log, cmd = running[gpu]
+        if code:
+            error = log.read_text(errors="replace")
+            reason = (
+                "GPU out of memory. Retry with --resume on a free GPU. "
+                if "out of memory" in error.lower() or "OutOfMemoryError" in error
+                else ""
+            )
+            if reason and self.retry_oom and job.resume and job.key not in retried and gpu in leases:
+                stop_groups([proc])
+                del running[gpu]
+                self.admission.release(leases.pop(gpu)[0])
+                pending.append(job)
+                retried.add(job.key)
+                print(f"{job.key}: OOM, rechecking GPU before one retry", flush=True)
+                return
+            raise RuntimeError(f"{reason}{job.key} exited {code}. See {log}\n{error[-1200:]}")
+        del running[gpu]
+        lease = leases.pop(gpu, None)
+        if lease:
+            self.admission.release(lease[0])
+            peak = log.with_suffix(".peak")
+            if peak.is_file():
+                lease[1].update(peak_mib=float(peak.read_text()), retries=int(job.key in retried))
+                peak.unlink()
+        self.complete(job, cmd, lease[1] if lease else None, stage)

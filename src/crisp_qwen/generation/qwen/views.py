@@ -28,7 +28,7 @@ from crisp_qwen.generation.qwen.augment import (
     protect_support,
 )
 from crisp_qwen.core.hashing import digest as digest
-from crisp_qwen.core.io import read, require, staged_dir
+from crisp_qwen.core.io import read, require, locked, staged_dir
 from crisp_qwen.data.zju.cohort_ids import prompt_for
 from crisp_qwen.data.zju.cohort_ids import CLASSES
 from crisp_qwen.core.io import CONFIGS
@@ -255,6 +255,12 @@ def augmentation_device(mode, requested):
 
 
 def build(args):
+    path = args.out
+    with locked(path.with_name(path.name + ".lock")):
+        return _build(args)
+
+
+def _build(args):
     budget = args.steps_per_pattern if args.augmentation in DYNAMIC else None
     probability = args.augment_probability
     if probability is None:

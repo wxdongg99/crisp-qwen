@@ -10,11 +10,19 @@ from PIL import Image
 
 from crisp_qwen.core.hashing import digest
 from crisp_qwen.core.images import fingerprint
-from crisp_qwen.core.io import atomic_json, read
+from crisp_qwen.core.io import CONFIGS, atomic_json, read
 from crisp_qwen.core.records import ImageRun, image_path
 from crisp_qwen.data.adapters.anomalydiffusion import prepare, export
 from crisp_qwen.data.spec import profile
 from crisp_qwen.evaluation.native.workflow import conditions, pack, report
+
+
+def check_schema(name, obj):
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:
+        return
+    Draft202012Validator(read(CONFIGS / "schemas" / (name + ".json"))).validate(obj)
 
 
 class ProductPipeline(unittest.TestCase):
@@ -97,6 +105,7 @@ class ProductPipeline(unittest.TestCase):
             output = root / "sets" / p.method
             export(units, output, "cfg-3")
             self.assertEqual(len(read(output / "manifest.json")), 2)
+            check_schema("export-v1", read(output / "manifest.json"))
             for i, row in enumerate(rows):
                 with Image.open(output / f"widget/scratch/image/{i:04d}.png") as im:
                     self.assertEqual(fingerprint(im), row["base_sha"])
@@ -143,6 +152,7 @@ class ProductPipeline(unittest.TestCase):
             )
             report(root, p)
             row = read(root / "native.json")["rows"][0]
+            check_schema("result-v1", row)
             self.assertEqual(
                 (row["epochs"]["loc"], row["selected"]["pro"], row["final"]["pro"]), (1, 0.75, 0.5)
             )

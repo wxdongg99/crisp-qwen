@@ -45,6 +45,7 @@ RUNTIME = (
     "keep_going",
     "retry_oom",
     "allow_partial",
+    "allow_mixed_generation",
     "refresh_code",
     "collect",
     "export_workers",

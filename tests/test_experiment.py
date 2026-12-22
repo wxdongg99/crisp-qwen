@@ -139,6 +139,9 @@ class ExperimentCLI(unittest.TestCase):
         path = self.dir / "case.json"
         path.write_text(json.dumps(spec))
         self.call("--dataset", path, "--categories", "all", "--stages", "data")
+        from tests.test_product_pipeline import check_schema
+
+        check_schema("experiment-v3", read(self.run_dir / "part/experiment.json"))
         unit = read(self.run_dir / "part/units/cut/data/unit.json")
         self.assertIn("surface scratch", unit["caption"])
         self.assertEqual(read(self.run_dir / "part/experiment.json")["labels"], ["cut"])
@@ -268,8 +271,13 @@ class ExperimentCLI(unittest.TestCase):
                 self.assertIn(f"fit-{task}-{seed}", result)
         self.assertFalse(self.run_dir.exists())
 
-    def test_sigterm_and_hangup_clear_the_whole_job_group(self):
-        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    def test_controller_death_clears_the_whole_job_group(self):
+        for sig in (
+            signal.SIGTERM,
+            signal.SIGHUP,
+            signal.SIGINT,
+            *([signal.SIGKILL] if sys.platform == "linux" else []),
+        ):
             with self.subTest(signal=sig):
                 folder = self.dir / str(int(sig))
                 folder.mkdir()
@@ -330,6 +338,57 @@ class ExperimentCLI(unittest.TestCase):
         copy.chmod(0o600)
         copy.write_text("a=3")
         self.assertIn("snapshot", self.call(*args, ok=False).lower())
+
+    def test_category_and_batch_refresh_keep_receipts_and_history(self):
+        self.make("aa")
+        self.make("bb")
+        helper = self.dir / "crisp/unet_utils/data_loader.py"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("a=1")
+        self.call("--categories", "all", "--stages", "data")
+        batch = self.run_dir
+        a, b = batch / "aa", batch / "bb"
+        self.assertEqual((a / "code").resolve(), (batch / "code").resolve())
+        self.assertFalse(os.path.isabs(os.readlink(a / "code")))
+        before = read(a / "workflow/source.json")
+        self.assertTrue(all(not Path(k).is_absolute() for k in before["files"]))
+        (a / "code").unlink()  # simulate a v3 batch written without per-category links
+        self.run_dir = a
+        self.call("--resume", "--stages", "data")
+        self.assertTrue((a / "code").is_symlink())
+        helper.write_text("a=2")
+        self.call("--resume", "--refresh-code", "--stages", "data")
+        self.assertNotEqual((a / "code").resolve(), (b / "code").resolve())
+        self.assertEqual(read(a / "workflow/source.json"), before)
+        self.run_dir = batch
+        self.call("--resume", "--stages", "data")
+        self.call("--resume", "--stages", "data", "--refresh-code")
+        self.call("--resume", "--stages", "data")
+        for item in (a, b):
+            plan = read(item / "experiment.json")
+            self.assertEqual(len(plan["code_history"]), 1)
+            self.assertEqual(plan["snapshot_id"], (batch / "code").resolve().name)
+        self.assertIn("steps", self.call("--resume", "--stages", "data", "--steps", "1", ok=False))
+
+    def test_move_batch_and_check_signed_files(self):
+        self.make()
+        self.call("--categories", "all", "--stages", "data")
+        self.run_dir = self.run_dir.rename(self.dir / "moved")
+        self.call("--resume", "--stages", "data")
+        self.run_dir = self.run_dir / "part"
+        self.call("--resume", "--stages", "data")
+        (self.run_dir / "units/cohort.json").write_text("{}")
+        self.assertIn("units/cohort.json", self.call("--resume", "--stages", "data", ok=False))
+
+    def test_invalid_refresh_keeps_frozen_tree(self):
+        self.make()
+        self.call("--categories", "all", "--stages", "data")
+        path = self.run_dir / "part"
+        before = read(path / "experiment.json")
+        self.call("--resume", "--stages", "data", "--steps", "1", "--refresh-code", ok=False)
+        self.assertEqual(before, read(path / "experiment.json"))
+        self.assertEqual((path / "code").resolve().name, before["snapshot_id"])
+        self.assertEqual((self.run_dir / "code").resolve().name, before["snapshot_id"])
 
     def test_explicit_refresh_preserves_verified_receipts(self):
         self.make()

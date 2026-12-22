@@ -36,7 +36,7 @@ class Plan:
         return deepcopy(dict(self._identity))
 
 
-def options(args, saved, *, retry=False):
+def options(args, saved, *, retry=False, checking=False):
     """Resolve defaults once. A restarted run must preserve its dataset and generation plan."""
     saved = migrate(saved)
     defaults = dict(read(CONFIGS / "generation.json"), dataset="zju", shards=len(args.gpus))
@@ -54,7 +54,7 @@ def options(args, saved, *, retry=False):
             config.pop("masks", None)
         if config.pop("skipped", None) and not args.labels:
             config.pop("labels", None)
-    metadata = revisions()
+    metadata = saved["code"] if checking and saved.get("version") == 3 else revisions()
     config.update(identity(args))
     spec = profile(config["dataset"])
     require(valid_name(config["method"]) and config["method"] != "bank", "Use a non-reserved method name")
