@@ -1,0 +1,37 @@
+product,method,full,passed,n_used,shortlist
+capsule,layer_lead,596,208,832,
+capsule,layer_lead_six,596,208,6,level/b25_k_125 level/b21_q_375 level/early_o_875 speed/b21_v_625 level/b19_v_375 level/b25_v_125
+capsule,layer_corrected,596,0,0,
+capsule,all_lead,617,218,872,
+capsule,all_lead_six,617,218,6,level/b25_k_125 level/b21_q_375 level/early_o_875 speed/b21_v_625 level/b19_v_375 level/ba_rank_k
+capsule,all_corrected,617,0,0,
+chewinggum,layer_lead,596,200,800,
+chewinggum,layer_lead_six,596,200,6,level/b20_v_375 level/b12_k_625 level/b02_q_875 level/b00_o_375 level/b02_v_125 magnitude/b23_q_125
+chewinggum,layer_corrected,596,0,0,
+chewinggum,all_lead,617,207,828,
+chewinggum,all_lead_six,617,207,6,level/b20_v_375 level/b12_k_625 level/b02_q_875 level/b00_o_375 level/b02_v_125 magnitude/b23_q_125
+chewinggum,all_corrected,617,0,0,
+grid,layer_lead,596,270,1080,
+grid,layer_lead_six,596,270,6,level/b00_q_875 level/b25_v_375 level/b25_o_625 level/b24_k_125 level/b08_o_125 level/b24_k_375
+grid,layer_corrected,596,0,0,
+grid,all_lead,617,283,1132,
+grid,all_lead_six,617,283,6,level/b00_q_875 level/b25_v_375 level/b25_o_625 level/b24_k_125 level/b08_o_125 level/b24_k_375
+grid,all_corrected,617,0,0,
+leather,layer_lead,596,202,808,
+leather,layer_lead_six,596,202,6,level/b02_k_875 level/b22_v_625 level/b24_k_625 level/b02_q_875 level/b24_o_375 level/b18_q_125
+leather,layer_corrected,596,0,0,
+leather,all_lead,617,213,852,
+leather,all_lead_six,617,213,6,level/b02_k_875 level/b22_v_625 level/b24_k_625 level/b02_q_875 level/b24_o_375 level/b18_q_125
+leather,all_corrected,617,0,0,
+pcb1,layer_lead,596,269,1076,
+pcb1,layer_lead_six,596,269,6,level/b04_k_375 level/b02_k_875 level/b26_q_375 level/b17_o_125 level/b05_v_375 level/b25_o_625
+pcb1,layer_corrected,596,0,0,
+pcb1,all_lead,617,279,1116,
+pcb1,all_lead_six,617,279,6,level/b04_k_375 level/b02_k_875 level/b26_q_375 level/b17_o_125 level/b05_v_375 level/b25_o_625
+pcb1,all_corrected,617,0,0,
+screw,layer_lead,596,242,968,
+screw,layer_lead_six,596,242,6,level/b13_k_875 level/b12_k_625 level/b13_v_125 level/mid_k_125 level/b05_v_125 level/b24_k_125
+screw,layer_corrected,596,0,0,
+screw,all_lead,617,250,1000,
+screw,all_lead_six,617,250,6,level/b13_k_875 level/b12_k_625 level/b13_v_125 level/mid_k_125 level/b05_v_125 level/b24_k_125
+screw,all_corrected,617,0,0,

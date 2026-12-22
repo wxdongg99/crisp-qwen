@@ -1,0 +1,9 @@
+{
+  "panel": "0685eaa2fca5a102dc30a3fd4fbf1e77d7efb8d5c4289a712a6d21ad383f4308",
+  "model": "bee182ba3f9d8f7ff87299998dfdbc2462f355a00bd61b4c4b66e6421a23f44d",
+  "files": {
+    "features.csv": "0ea2f841fc3a72f8b63bbe2c387ec3dd2bd61f31de778bd2eaf2b050fe19d3a0",
+    "probabilities.csv": "c2e56d900f36100d38d27fb5f2f13fa6f2ec341ab82182d642578c1cdb2a69f6",
+    "stops.json": "f0bf09da135736e189b3ec260bc47ae89c80570acf0e110854a013e5309396b9"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "sha": {
+    "capsule/crack": "cae943aeffeff82312a1b94a0e8cbc0634dc3972c15f0308739e48ab89b8707a",
+    "capsule/faulty_imprint": "a38c089e9a4c54370e6a1368a72ff56e2872fe2275b87318c5e69193c0282b99",
+    "capsule/poke": "d83b1c859671013362fb114d5f7b68c8b0ce38afbd261393707cdf92f28640c1",
+    "capsule/scratch": "442313f866d4cb73a4bc43eee98572214776c78674dc02d30d9b3aa9ca99583a",
+    "capsule/squeeze": "3ea5a628702af5149ef21a255a1a6b71e1995b56dd7239fba88a709a358a64b9",
+    "chewinggum/chunk_of_gum_missing": "9020f9523ee80a71c69861e93c547c6e100277efc5d7aee530a297b1a18fd0f0",
+    "chewinggum/corner_missing": "ae7d06a536697d859d599d83524698ab7e7ef1fe49959b3d051e501913dfa63e",
+    "chewinggum/scratches": "e99a3554235dae1df7801f406a1e536d4f171fa816ebb38c904331126294b458",
+    "chewinggum/similar_colour_spot": "74af53cf8a6a7b22916e7ae7248ca42e00beb37d30eea3a7b89eea5e34ec9ff5",
+    "grid/bent": "567cb626168425be6ac36bfa1b588e80d1b859bc0452290541aeb21ede455f91",
+    "grid/broken": "8c7ce12c0f5b5b8a19f4ec0841cceda2aad6ee68054fe15a6af2b51e2fe307a0",
+    "grid/glue": "e4bd44c64376041dbf9fb00400c1d452e1e3a31c4f80af56296fa703e40d1ead",
+    "grid/metal_contamination": "01fcff4ecb4b78832d569a92220997f5fd828cb0f2ad9352506b21b31ed718b1",
+    "grid/thread": "805550ca0f0c067793f504655038799525628cfa7027914cd5ec709004625231",
+    "leather/color": "89a0a644aff6809f13a3f732025373ed7e0139bad277242e63c463a85b3803a5",
+    "leather/cut": "afbd4e6f62c2b5fcce7534e307ff19657cb1829fa2fc874efbdb49544dcac367",
+    "leather/fold": "e152c14ff8ae09264f65968ca0ebeaf987a03b912b9bd66a8ef4ce19c26ecae7",
+    "leather/glue": "bd87677f2e2754e734e84051779cb2add0cf352b702d5d06ffb383c942e11512",
+    "leather/poke": "2ea67f5cc7a59da36af9ac9a0231b7c016f47976e2b2b39ac20fed29fd1e4506",
+    "pcb1/bent": "6e343db90b2eb606debbffd4e1936352f4aceb72dc477a16820ac0c1c5a07910",
+    "pcb1/melt": "f0c647da8675ebb9f0a8586b3057f69712aab85ed08c755287be09d79cd45c2d",
+    "pcb1/missing": "73b67b16c3309e6cdf8927bb4023c38a7b2de0ff9df1ac0288f613d5c7a58c0d",
+    "pcb1/scratch": "863f4b0a09c4a2f8e3403b5c8aaa144f717109a6be6453a1447203dc4b0cf8bb",
+    "screw/manipulated_front": "c9f691ffd4b255d2f91d9ca16cd7ebc52754924ac5ddb6702e9fd7dc75b8c66f",
+    "screw/scratch_head": "0aedaf0b42ba6a168f5d5d7807ce64e1733b1e95ee502dd5ce71fe394f4db023",
+    "screw/scratch_neck": "0dfd0ec31420484e792cb9f7df9f6d204ac763d4ec8ba6679adce641d8c752ba",
+    "screw/thread_side": "4cd22285d84e04c28a7de41cfcd714913710b84a6a33786e31cecb626ecd0875",
+    "screw/thread_top": "8b99cc7adbaaa0f78c8dbd25b3d4a3ab690b1b3196696e744d7034f21e5ae137"
+  },
+  "seeds": [
+    600000,
+    610000,
+    620000,
+    630000
+  ],
+  "count": 12096,
+  "mean_relative_error": 0.0029633568219898155,
+  "max_relative_error": 0.016289653131459136
+}

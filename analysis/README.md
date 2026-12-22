@@ -1,5 +1,7 @@
 # ZJU 分析代码
 
+[验证损失与分层 LAR](../results/20261222-t2i-loss-lar/README.md)记录了按产品留出选步、逐层筛查和重新取噪声的复核。复算程序在 [research/t2i](../research/t2i)。
+
 [Grid 与 Leather 的掩膜选步实验](../results/20261222-mvtec-t2i-classification/README.md)包含[掩膜配对](../research/t2i/t2i_matched.py)、[缺陷图核验与五种子分类](../research/t2i/t2i_classify.py)、[独立复算](../research/t2i/t2i_ab_report.py)和[离线图对页面](../research/t2i/t2i_ab_view.py)。
 
 [vae](vae) 是持续维护的重建与纹理诊断代码，包含重建、指标、绘图、报告和同潜变量解码回放。它参加正常的代码审查、CPU 契约测试和格式检查。SHA256SUMS 只冻结 archive 中的历史脚本。

@@ -3,6 +3,7 @@
 
 历史结果保留当时的指标和参考命令。旧入口见[复现版本](../historical/README.md)。
 
+- [分层 LAR、验证最低点与噪声复核](20261222-t2i-loss-lar/README.md)
 - [形状匹配率持续上升时，能提前看出多样性转降吗？](20261222-t2i-warning/README.md)
 - [延长趋势窗口能减少误报吗？](20261222-t2i-trends/README.md)
 - [MVTec · 掩膜选步与缺陷分类](20261222-mvtec-t2i-classification/README.md)

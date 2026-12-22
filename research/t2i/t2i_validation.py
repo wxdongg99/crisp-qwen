@@ -65,7 +65,7 @@ def references(panel):
     return meta, raw, ids
 
 
-def fixed_input(pipe, mask, index):
+def fixed_input(pipe, mask, index, *, noise_seed=NOISE_SEED):
     """Encode once with dedicated generators. Four paired noisy inputs per reference."""
     import torch
     from crisp_qwen.generation.qwen.compat import pack_latents
@@ -86,7 +86,7 @@ def fixed_input(pipe, mask, index):
     z = pipe.vae.encode(rgba).latent_dist.sample(generator=rng(POSTERIOR_SEED))
     z = (z - channels(config.latents_mean)) * (1.0 / channels(config.latents_std))
     z = z.bfloat16().expand(len(TIMES), -1, -1, -1, -1)
-    noise = torch.randn(z.shape, dtype=z.dtype, device="cuda", generator=rng(NOISE_SEED))
+    noise = torch.randn(z.shape, dtype=z.dtype, device="cuda", generator=rng(noise_seed))
     times = pipe.scheduler.timesteps[list(TIMES)].cuda()
     sigma = pipe.scheduler.sigmas[list(TIMES)].to("cuda", z.dtype)[:, None, None, None, None]
     tokens = pack_latents(pipe, (1.0 - sigma) * z + sigma * noise)

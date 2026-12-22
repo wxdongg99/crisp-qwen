@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRISP · LAR 与验证损失最低点</title>
+<style>
+:root{--ink:#183242;--muted:#506878;--line:#dae4e6;--a:#006e65;--p:#6747ac;--b:#b04b1e;--bg:#f3f6f6}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.55 system-ui,"Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:var(--bg)}
+nav,main{max-width:1330px;padding:0 24px;margin:auto}
+header,section{background:white;border-bottom:1px solid var(--line)}
+nav,.flex{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+nav{padding-block:14px;font-size:14px}nav b{color:var(--a);letter-spacing:2px;margin-right:1em}a{color:var(--a);text-decoration:none}
+nav span{margin-left:auto;color:var(--muted)}main{padding-bottom:40px}
+h1{font-size:clamp(24px,2.5vw,33px);margin:24px 0 2px;line-height:1.35}
+p{color:var(--muted);margin:6px 0}h2{font-size:20px;margin:0}h2 i{color:var(--a);font-size:14px;font-style:normal;margin-right:10px}
+section{border:1px solid var(--line);border-radius:15px;margin:15px 0;padding:19px 21px}
+.space{justify-content:space-between}.a{color:var(--a)}.p{color:var(--p)}.b{color:var(--b)}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}
+.card{border-radius:12px;background:white;padding:13px 18px;border:1px solid var(--line)}
+.card strong{font-size:26px;line-height:1.32;display:block;margin:2px 0}
+small,.small{color:var(--muted);font-size:13px}.controls{margin:13px 0 6px}
+button,select,input{font:inherit;color:var(--ink);max-width:100%}button,select{background:white;border:1px solid #c2d1d6;border-radius:7px;padding:6px 11px;cursor:pointer;font-size:14px}
+button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}
+button:hover,select:hover{border-color:var(--a)}input[type=range]{accent-color:var(--a);flex:1;min-width:60px}
+.tabs{display:flex;gap:5px;flex-wrap:wrap}.legend{font-size:13px;margin:10px 0 0}
+.note{padding:9px 13px;margin:10px 0 0;background:#f0f7f6;border-left:3px solid var(--a);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0}
+.grid div{padding:10px 13px;background:#f5f7fa;border-radius:9px}.grid b{font-size:19px;display:block}
+#lines{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
+#slider{min-width:110px;text-align:center}.scroll{overflow:auto;margin:9px 0}
+table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:14px;text-align:right}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line)}th{background:#f1f6f6;font-size:13px;color:#49616f;position:sticky;top:0;z-index:1}
+th:first-child,td:first-child{text-align:left}td button{border:0;background:none;padding:0;font-weight:600}
+tr[data-key]{cursor:pointer}tr[data-key]:hover,tr.active{background:#e8f5f1}
+tr.active td:first-child{color:var(--a)}#matrix{display:grid;grid-template-columns:60px repeat(32,1fr);gap:3px;min-width:830px;align-items:center;font-size:12px;text-align:center}
+#matrix button{height:36px;padding:0;border-radius:4px;border:0;font-size:11px;color:#143441}
+#matrix button.sel{box-shadow:inset 0 0 0 2px #142c38}#matrix button:hover{outline:2px solid #142c38}
+#matrix .band{padding:5px 0;background:#edf2f4;font-weight:600;border-radius:6px}
+#matrix .band:nth-child(3){background:#e1edeb}.box{max-height:385px}
+.bold{font-weight:650}summary{font-weight:650;cursor:pointer}.block{margin-top:16px}
+#sensor{width:295px}#feature{font-weight:700}.tag{padding:4px 9px;border-radius:6px;background:#f4f5f5;font-size:13px}
+@media(max-width:760px){nav,main{padding-inline:10px}nav{gap:10px;font-size:12px}nav span{display:none}section{padding:14px 12px}h2{font-size:18px}.cards{gap:7px}.card{padding:9px;font-size:13px}.card strong{font-size:19px}.card small{font-size:12px}.grid{grid-template-columns:1fr 1fr}.grid b{font-size:16px}.flex{gap:7px}button,select{font-size:13px;padding:6px 8px}.legend{font-size:12px}#sensor{width:100%}table{font-size:13px}td,th{padding:7px}}
+</style>
+<header><nav><b>CRISP / T2I</b><a href="#position">最低点</a><a href="#layers">32 层</a><a href="#forecast">预测</a><a href="#samples">逐类结果</a><span>2026.12.22 · 训练探针研究</span></nav></header>
+<main>
+<h1>分层 LAR 能提前找到验证损失最低点吗？</h1>
+<p>6 个产品，28 种缺陷。每次留出整个产品，只用其余五个产品的历史损失拟合。另看四条每 10 步重跑的轨迹。</p>
+<div class="cards" id="tiles"></div>
+<section id="position">
+<div class="flex space"><h2><i>01</i>最低点附近发生了什么</h2><div class="tabs" id="mode"></div></div>
+<div class="flex controls"><select id="group" aria-label="缺陷"></select>
+<select id="sensor" aria-label="信号"></select>
+<select id="sigma" aria-label="噪声时刻"><option>0.875</option><option>0.625</option><option>0.375</option><option>0.125</option></select>
+<button id="best">回到协议最低点</button><button id="wide">最早存档起算</button></div>
+<div class="flex legend"><span class="p">● 四档验证 MSE</span><span class="a" id="freshLegend">● 三组新噪声的均值</span><span class="b">┊ 筛选后 LAR 首次预警</span><span>灰区为原协议范围外</span></div>
+<svg xmlns="http://www.w3.org/2000/svg" id="lines" role="img" aria-label="验证损失、单档噪声、训练探针和最低点稳定性"></svg>
+<div class="flex"><button id="prev">←</button><input id="bar" type="range" aria-label="训练步"><button id="next">→</button><b id="slider"></b></div>
+<div class="grid" id="values"></div><div id="detail" class="note"></div>
+<p class="small">单档值来自逐图回放，可能略有数值差异。最下方柱高表示 3 张验证图有放回抽取 3 次的 27 种顺序组合中，多少次选中了该点。四档噪声与全部时刻按图成组保留。柱高不代表独立实验的置信度。</p>
+</section>
+<section id="layers">
+<div class="flex space"><h2><i>02</i>沿 32 层检查信号</h2><div id="proj" class="tabs"></div></div>
+<div class="flex space controls"><select id="axis" aria-label="关联目标">
+<option value="lead">指标变化 → 下一个区间的 loss 变化</option><option value="lead_abs">变化幅度 → 下一个区间的 loss 变化</option>
+<option value="change">指标变化与同期 loss 变化</option><option value="level">指标值与同期 loss 水平</option></select>
+<small>全部 28 类 · <b class="a">负相关</b>　0　<b class="b">正相关</b> · 格内数字为 r × 100</small></div>
+<div class="scroll"><div id="matrix"></div></div>
+<div class="flex space"><span class="small">点击格子联动上方曲线。块编号从 0 开始，Q、K、V、O 分开计算。</span><a href="#position">查看所选信号 ↑</a></div>
+<div id="feature" class="note"></div>
+<div class="flex block"><button id="discover">看中层 V · σ 0.625</button><span class="small">同噪声下与损失水平关联较强，领先关系较弱。下方按总损失筛查。</span></div>
+<details class="block"><summary>浏览全部 617 项指标及排除原因 · 323 项弱关联，19 项方向不稳</summary>
+<div class="flex controls"><select id="filter"><option value="all">全部指标</option><option value="defer">暂缓使用 · 134 项</option><option value="weak">弱关联</option><option value="unstable">方向不稳</option><option value="candidate">待复核</option></select>
+<small>按当前关联目标的绝对值排序。点击指标名可切换曲线。</small></div>
+<div class="scroll box"><table><thead><tr><th>训练探针</th><th>水平 r</th><th>同期 Δ</th><th>领先 Δ</th><th>领先 |Δ|</th><th>领先同号</th><th>入选折数</th><th>筛查</th></tr></thead><tbody id="effects"></tbody></table></div>
+</details>
+<p class="small">在每个缺陷内计算时间秩，扣除同产品同一步的平均秩，再对六个产品的相关系数等权平均。弱关联表示有符号和绝对变化的领先 |r| 均低于 0.10。方向不稳表示没有达到 4/6 产品同号。暂缓使用项须同时全组弱关联、六折均未入选。缺乏剩余变化时显示 “—”。全表只用于诊断，每折实际筛选都只使用训练产品。</p>
+</section>
+<section id="forecast">
+<div class="flex space"><h2><i>03</i>同一批权重，换一个选步办法</h2>
+<div class="tabs" id="targets"></div></div>
+<p id="explain"></p>
+<div class="scroll"><table><thead><tr><th>方法</th><th>精确命中</th><th>±100 步</th><th>过早 / 过晚</th><th>平均绝对误差</th><th>平均超额损失</th><th>距最优 ≤ 1%</th></tr></thead><tbody id="compare"></tbody></table></div>
+<p class="small">超额损失为每类选中权重的 MSE 除以该类可选最低 MSE 再减 1，按缺陷等权。越低越好。验证指标选步需要看到全部候选，训练探针则只用当时及之前的特征。</p>
+</section>
+<section id="noise"><div class="flex space"><h2><i>04</i>多测几组噪声能省下多少误差？</h2><div id="hold" class="tabs"></div></div>
+<p>轮流留出一组噪声做复核。其余三组中选一、二或三组，将四档 MSE 平均后选最低步。每种预算穷举组合，先在缺陷内平均，再对 28 类等权。</p>
+<div class="scroll"><table><thead><tr><th>选步预算</th><th>精确命中率</th><th>平均绝对误差</th><th>平均超额损失</th><th style="width:30%">越短越好 · 0 到 10%</th></tr></thead><tbody id="budget"></tbody></table></div>
+<div class="note" id="budgetNote"></div>
+</section>
+<section id="samples"><h2><i>05</i>逐缺陷对照</h2><p>点击某行回到轨迹。稳定次数统计原最低点在 27 种重采样中的复现次数。</p>
+<div class="scroll box"><table><thead><tr><th>产品 / 缺陷</th><th>原最低步</th><th>新噪声最低步</th><th>σ 0.875 最低步</th><th>分层 LAR</th><th>误差</th><th>稳定次数</th><th>全程最低步</th></tr></thead><tbody id="cases"></tbody></table></div>
+<details class="block"><summary>范围与复核方法</summary>
+<p>主评估范围是 200 到 1,000 步，每 100 步一次。预测使用此前检查点，步数基线取其余产品的最低点中位数。模型估计是否已经到达最低点，首次分数达到 0.5 时停止，没有触发则停在 1,000 步。每类独立训练一次。</p>
+<p>分层 LAR 度量 LoRA 更新投影与固定训练掩膜特征的对齐程度。时序相关性不等同于预测能力。扫描信号经过 3,999 次产品内整条曲线置换校正。密集重跑和历史模型有不同的权重，不合并计数。</p>
+<p>新噪声仅改变高斯噪声的随机数，保持验证图、VAE 后验采样、提示词、噪声时刻与 LoRA 权重不变。相同图像仍可能带来相关性。原始损失以训练时的记录为准。</p></details></section></main>
+<script>
+const d=__BUNDLE__,$=id=>document.getElementById(id),f=(x,k=3)=>x==null?'—':Number(x).toFixed(k),signed=x=>(x>0?'+':'')+f(x),minstep=(arr,t=100)=>200+arr.indexOf(Math.min(...arr))*t
+const names={total:'全层 LAR',early:'浅层 LAR',mid:'中层 LAR',late:'深层 LAR',mid_k_875:'中层 K · σ 0.875',mid_v_625:'中层 V · σ 0.625',late_k:'深层 K',late_v:'深层 V',ba_rank:'ΔW 有效秩',norm:'ΔW Frobenius 范数',cos:'四档等权余弦',pooled:'合并余弦',lar:'输出头 LAR',fg_lar:'前景头 LAR',rank:'速度特征有效秩',clean_rank:'去噪潜变量有效秩',first:'第一奇异值能量占比'}
+const methods={fixed500:'固定 500 步',fixed1000:'固定 1,000 步',age:'仅用历史步数分布',age_regret:'历史超额损失最小的固定步',prior_joint:'旧联合规则',band_raw:'按层段汇总 LAR',layer_raw:'全部分层 LAR',layer_screen:'分层 LAR · 折内筛至 6 项',layer_lead:'仅保留领先候选的分层 LAR',layer_lead_six:'领先候选再筛至 6 项',layer_corrected:'仅保留校正通过项',other_raw:'其余探针（剔除 LAR）',all_raw:'全部探针',all_screen:'全部探针 · 折内筛至 6 项',archived_min:'原四档最低 loss',original_875:'原 σ 0.875 最低 loss',new_875:'新 σ 0.875 最低 loss（共享噪声）'}
+const groups={weak:'弱关联',unstable:'方向不稳',candidate:'待复核'},modes={original:'28 类 · 每 100 步',replay:'4 类重跑 · 每 10 步'}
+let mode='original',key='grid/glue',sensor='mid_k_875',proj='k',metric='lead',focus=400,goal='original'
+const get=()=>d.curves[mode][key], sig=()=>$('sigma').value.slice(2),pos=name=>d.names.indexOf(name)
+function describe(id){
+ if(names[id])return names[id]
+ return id.replace(/^b(\d+)_/,'块 $1 · ').replace('early_','浅层 ').replace('mid_','中层 ').replace('late_','深层 ').replace('total_','全层 ').replace('ba_rank_','ΔW 秩 ').replace('clean_','去噪秩 ').replace('cos_','余弦 ').replace(/_?(875|625|375|125)$/,' · σ 0.$1')
+}
+function buttons(id,options,value,action){
+ $(id).replaceChildren(...Object.entries(options).map(([k,v])=>{let b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',value===k);b.onclick=()=>action(k);return b}))
+}
+function summary(){
+ const a=d.main.find(v=>v.method==='layer_screen'),b=d.main.find(v=>v.method==='fixed500'),h=d.audit.find(v=>v.method==='original_875')
+ const card=(t,n,c,sub)=>'<div class="card">'+t+'<strong class="'+c+'">'+n+'</strong><small>'+sub+'</small></div>'
+ $('tiles').innerHTML=card('分层 LAR · ±100 步',a.within100+' / 28','b','筛选后平均绝对误差 '+f(a.mae,1)+' 步')+card('固定 500 · ±100 步',b.within100+' / 28','a','平均绝对误差 '+f(b.mae,1)+' 步')+card('高噪声 · 精确重合',d.noise.filter(r=>r.panel==='original'&&r.sigma===875&&r.target==='total'&&r.gap===0).length+' → '+h.exact,'p','同组噪声 → 三组新噪声，分母 28')
+}
+function init(){
+ buttons('mode',modes,mode,m=>{mode=m;if(!d.curves[m][key])key='grid/glue';init()})
+ $('group').replaceChildren(...Object.keys(d.curves[mode]).map(g=>new Option(g,g)))
+ $('group').value=key
+ const a=get()
+ focus=a.meta.step
+ $('bar').min=a.step;$('bar').max=1000;$('bar').step=a.step
+ $('freshLegend').hidden=mode==='replay'
+ $('wide').textContent='从 '+a.step+' 步起算的最低点'
+ $('wide').disabled=false
+ sync()
+}
+function chart(){
+ const a=get(),range=a.full,n=a.loss.length,idx=focus/a.step-1,off=200/a.step-1
+ const slim=innerWidth<720,width=slim?460:1200,left=slim?95:160,right=slim?16:32,span=width-left-right
+ const x=i=>left+i*span/(n-1),i0=a.meta.step/a.step-1,j0=a.stops.layer_screen/a.step-1
+ const css=['#6747ac','#007669','#b04b1e','#274b72'],line=(u,v,s,t,c,extra='')=>'<line x1="'+u+'" y1="'+v+'" x2="'+s+'" y2="'+t+'" stroke="'+c+'" '+extra+'/>'
+ const txt=(u,v,z,c='#456172',size=13,align='start',w=500)=>'<text x="'+u+'" y="'+v+'" text-anchor="'+align+'" fill="'+c+'" font-size="'+size+'" font-weight="'+w+'">'+z+'</text>'
+ const bg='<rect x="'+left+'" width="'+(x(off)-left)+'" y="24" height="337" fill="#eff2f4"/>'
+ let plot=bg,labels=''
+ for(let k=0;k<n;k++){
+   if(n>12&&(k+1)%10!==0&&k!==0)continue
+   if(slim&&n>12&&(k+1)%20!==0&&k!==0)continue
+   plot+=line(x(k),26,x(k),362,'#e0e8e9','stroke-dasharray="2 5"')
+   labels+=txt(x(k),380,(k+1)*a.step,'#4d6675',slim?12:13,'middle')
+ }
+ function field(base,series,title,format){
+   const raw=series.flatMap(s=>s[0]).filter(x=>x!=null)
+   let lo=Math.min(...raw),hi=Math.max(...raw),y=v=>base+71-64*(v-lo)/(hi-lo||1)
+   plot+=line(left,base+39,width-right,base+39,'#e1e9ed')
+   labels+=txt(2,base+20,title,'#183242',slim?13:14,'start',650)
+   if(!slim)labels+=txt(left-10,base+9,format(hi),'#637d8b',11,'end')+txt(left-10,base+73,format(lo),'#637d8b',11,'end')
+   for(const [arr,start,c,j] of series){
+     const points=arr.map((v,k)=>v==null?'':x(k+start)+','+y(v)).join(' ')
+     const v=arr[idx-start]
+     plot+='<polyline points="'+points+'" stroke-width="2" fill="none" stroke="'+c+'" stroke-linecap="round" stroke-linejoin="round"/>'
+     if(v!=null)plot+='<circle fill="'+c+'" stroke="white" stroke-width="1.2" r="4.7" cx="'+x(idx)+'" cy="'+y(v)+'"/>'
+     labels+=txt(2,base+43+19*j,format(v),c,slim?14:16,'start',650)
+   }
+ }
+ const pair=[[a.loss,0,css[0],0]]
+ if(a.fresh.length)pair.push([a.fresh,off,css[1],1])
+ const fmt=v=>f(v,5)
+ field(28,pair,'验证 MSE',fmt)
+ const sub=a.noise[sig()]
+ field(116,[[sub,0,css[3],0]],'σ 0.'+sig(),fmt)
+ field(204,[[a.x[pos(sensor)],0,css[2],0]],'训练探针',v=>f(v,sensor==='norm'?2:6))
+ labels+=txt(2,314,'重采样次数','#183242',slim?13:14,'start',650)+txt(2,339,(a.ref[idx-off]?.votes??'—')+' / 27',css[1],15,'start',650)
+ for(let k=0;k<a.ref.length;k++){
+   const v=a.ref[k].votes,bw=Math.min(34,span/(n-1)*.64),h=v*62/27
+   plot+='<rect rx="1" x="'+(x(k+off)-bw/2)+'" y="'+(357-h)+'" width="'+bw+'" height="'+h+'" fill="#279789" fill-opacity=".74"/>'
+ }
+ plot+=line(left,357,width-right,357,'#cbd7db')+line(x(j0),25,x(j0),358,css[2],'stroke-width="1.6" stroke-dasharray="6 4"')+line(x(i0),25,x(i0),358,css[0],'stroke-width="1.6"')+line(x(idx),25,x(idx),358,'#364e5e','stroke-dasharray="2 3"')
+ const mark=(ix,text,color,dy)=>txt(Math.max(left+28,Math.min(width-right-28,x(ix))),dy,text,color,slim?12:14,'middle',700)
+ labels+=mark(i0,'最低 '+a.meta.step,css[0],15)+mark(j0,'预测 '+a.stops.layer_screen,css[2],Math.abs(x(j0)-x(i0))<96?32:15)
+ $('lines').setAttribute('viewBox','0 0 '+width+' 389');$('lines').innerHTML=plot+labels
+ $('lines').onpointermove=e=>{if(e.pointerType==='touch')return;let box=e.currentTarget.getBoundingClientRect(),u=(e.clientX-box.left)*width/box.width;if(u>=left-4&&u<=width-right+5) move((Math.round((u-left)/span*(n-1))+1)*a.step)}
+ const tile=(title,value,cls)=>'<div><small>'+title+'</small><b class="'+cls+'">'+value+'</b></div>'
+ const gap=a.stops.layer_screen-a.meta.step
+ $('values').innerHTML=tile('原协议最低点',a.meta.step+' 步','p')+tile('分层 LAR 预测误差',(gap>0?'+':'')+gap+' 步','b')+tile('全程最低点',range.minimum_step+' 步','')+tile(a.fresh.length?'新噪声最低点':'距最低 loss 1% 内',a.fresh.length?minstep(a.fresh)+' 步':a.meta.near+' 处','a')
+ $('detail').textContent='当前探针为 '+describe(sensor)+'。原最低点复现 '+a.meta.exact+'/27 次，逐次去掉一张验证图的选步为 '+a.meta.lomo.replaceAll(' ','、')+'。'+(range.extra_pct>0?'纳入 200 步前的记录会改变最低点，原协议最低 MSE 比全程最低高 '+f(range.extra_pct,2)+'%。':'纳入更早存档，最低点不变。')+(mode==='replay'?' 预测仍按百步检查，十步轨迹用于复核。':'')
+}
+function move(t){const a=get();focus=Math.min(1000,Math.max(a.step,t));$('bar').value=focus;$('slider').textContent='第 '+focus+' 步';chart()}
+function choose(id){
+ sensor=id
+ const v=id.match(/_(q|k|v|o)(?:_(875|625|375|125))?$/)
+ if(v)proj=v[1];if(/_(875|625|375|125)$/.test(id))$('sigma').value='0.'+id.slice(-3)
+ sync()
+}
+function heat(){
+ buttons('proj',{q:'Q',k:'K',v:'V',o:'O'},proj,v=>{proj=v;heat()})
+ let t='<small>区段</small>'
+ for(let [text,n]of [['浅层 0–9',10],['中层 10–21',12],['深层 22–31',10]])t+='<div class="band" style="grid-column:span '+n+'">'+text+'</div>'
+ t+='<small>σ / 块</small>'+Array.from({length:32},(_,j)=>'<span>'+j+'</span>').join('')
+ for(let level of ['875','625','375','125']){
+  t+='<b>0.'+level+'</b>'
+  for(let i=0;i<32;i++){
+   const name='b'+String(i).padStart(2,'0')+'_'+proj+'_'+level, r=d.effects[pos(name)][metric],s=Math.min(.96,Math.abs(r)/.40)
+   const color=r==null?'#eff2f3':r>=0?'rgba(232,111,53,'+s+')':'rgba(31,169,149,'+s+')'
+   t+='<button class="'+(name===sensor?'sel':'')+'" title="'+describe(name)+' · r '+f(r)+'" style="background:'+color+'" data-s="'+name+'">'+(r===null?'—':Math.round(r*100))+'</button>'
+  }
+ }
+ $('matrix').innerHTML=t
+ for(let el of $('matrix').querySelectorAll('button'))el.onclick=()=>choose(el.dataset.s)
+ const row=d.effects[pos(sensor)],a=d.events.find(v=>v.name===sensor)
+ $('feature').textContent=describe(sensor)+'　'+groups[row.lead_gate]+'　｜　当前 r '+f(row[metric])+'，有符号变化领先 r '+f(row.lead)+'，校正 p '+f(row.lead_p)+'。在 '+a.n+' 个内部最低点，'+a.peak+' 次出现局部高峰，'+a.trough+' 次出现局部低谷。'
+ if($('filter').closest('details').open)listEffects()
+}
+function tr(id,values,handler,active=false){
+ const r=document.createElement('tr')
+ if(id){r.dataset.key=id;r.className=active?'active':'';r.onclick=handler}
+ r.innerHTML=values.map((v,i)=>'<td>'+(id&&i===0?'<button>'+v+'</button>':v)+'</td>').join('')
+ return r
+}
+$('discover').onclick=()=>{choose('mid_v_625');$('position').scrollIntoView()}
+function listEffects(){
+ const h=$('filter').value
+ const rows=d.effects.filter(r=>h==='all'||h===r.lead_gate||(h==='defer'&&r.lead_gate==='weak'&&r.folds===0)).sort((a,b)=>Math.abs(b[metric])-Math.abs(a[metric]))
+ $('effects').replaceChildren(...rows.map(r=>tr(r.name,[describe(r.name),f(r.level),f(r.change),f(r.lead),f(r.lead_abs),r.lead_signs+'/6',r.folds+'/6',groups[r.lead_gate]],()=>choose(r.name),r.name===sensor)))
+}
+function compare(){
+ buttons('targets',{original:'原始验证',fresh:'三组新噪声'},goal,t=>{goal=t;compare()})
+ const rows=goal==='original'?[...d.main,...d.pruned]:d.audit
+ $('explain').textContent=goal==='original'?'原始九个候选步，实际部署无需访问被留出产品的验证损失。领先筛选为补充实验。':'仍用原有预测，目标改为三组新噪声平均 MSE 的最低点。原验证选步使用相同图片、另一组噪声。'
+ $('compare').replaceChildren(...Object.entries(methods).filter(([k])=>rows.some(r=>r.method===k)).map(([k,t])=>{
+  const v=rows.find(o=>o.method===k)
+  const r=tr(null,[t,v.exact+'/28',v.within100+'/28',v.early+' / '+v.late,f(v.mae,1)+' 步',f(v.excess_pct,2)+'%',v.within1pct+'/28'])
+  if(k==='fixed500'||k==='layer_screen'||k==='archived_min')r.className='active'
+  return r
+ }))
+}
+function table(){
+ const list=Object.entries(d.curves.original)
+ $('cases').replaceChildren(...list.map(([k,x])=>{
+ const s=x.stops.layer_screen
+ return tr(k,[k,x.meta.step,minstep(x.fresh),minstep(x.ref.map(r=>r.loss_875)),s,s-x.meta.step,x.meta.exact+'/27',x.full.minimum_step],()=>{mode='original';key=k;init();$('position').scrollIntoView()},mode==='original'&&k===key)
+ }))
+}
+function sync(){
+ $('sensor').value=sensor;move(focus);heat();table()
+}
+$('sensor').replaceChildren(...[...new Set([...Object.keys(names),...d.names])].map(n=>new Option(describe(n),n)))
+$('group').onchange=e=>{key=e.target.value;init()}
+$('sensor').onchange=e=>choose(e.target.value)
+$('sigma').onchange=()=>{if(/_(875|625|375|125)$/.test(sensor))choose(sensor.slice(0,-3)+sig());else chart()}
+$('prev').onclick=()=>move(focus-get().step);$('next').onclick=()=>move(focus+get().step)
+$('best').onclick=()=>move(get().meta.step);$('wide').onclick=()=>move(get().full.minimum_step)
+$('bar').oninput=e=>move(Number(e.target.value));$('axis').onchange=e=>{metric=e.target.value;heat()}
+$('filter').onchange=listEffects
+$('filter').closest('details').ontoggle=e=>{if(e.target.open)listEffects()}
+addEventListener('resize',chart)
+function budget(held){
+ buttons('hold',{noise:'换噪声',noise_and_image:'换噪声并留一张图'},held,budget)
+ const all=[0,1,2,3].map(n=>{
+ const rows=d.budgets.filter(r=>r.held_out===held&&r.seeds===n)
+ const avg=k=>rows.reduce((s,r)=>s+r[k],0)/rows.length
+ const cost=avg('excess_pct')
+ return tr(null,[n?n+' 组':'固定 500 步',f(avg('hit_pct'),2)+'%',f(avg('mae'),1)+' 步',f(cost,2)+'%','<div style="background:#edf1f3;height:11px;border-radius:3px"><div style="border-radius:3px;height:11px;width:'+Math.min(100,10*cost)+'%;background:'+(n?'#10887d':'#849ba5')+'"></div></div>'])
+ })
+ $('budget').replaceChildren(...all)
+ $('budgetNote').textContent=held==='noise'?'选步和复核使用相同三张验证图。两组噪声已取得大部分改善。':'选步只看两张图，用第三张图和未见噪声复核。增加噪声重复未降低平均超额损失。两种任务的评测目标不同，请在各自面板内比较。'
+}
+summary();init();compare();budget('noise')
+</script>
+</html>
