@@ -1,0 +1,386 @@
+{
+  "0": {
+    "file": "22f470a6d88eee4ea317ad837b746b9348783c16773f964a24733e5bced548c8",
+    "result": "d584e4a59a6e880808d1f65a224a391c34e9ccd0307555d5d9ae2e9d869ed2a9",
+    "group": "grid/glue",
+    "series": "dense",
+    "device": "NVIDIA L20X",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "1": {
+    "file": "4f390f96f43a12e17026541cd7a47749f619b69109408a06152b57d689d42bed",
+    "result": "eb730bd2b74b65b2718d0e0ce0f64c523522de3575d19e6a90a79ef6bebb3ff0",
+    "group": "leather/cut",
+    "series": "dense",
+    "device": "NVIDIA L20X",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "2": {
+    "file": "433caecd6fcf867741949ce1101dde030e0aa8c6eb42151b6e5a456a5bc6a852",
+    "result": "4da1dfb7aa3eae6287422de18c87827b2c64787e02eb1c9d20a5566b3b912c3f",
+    "group": "capsule/poke",
+    "series": "dense",
+    "device": "NVIDIA L20X",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "3": {
+    "file": "26924494cb9d79caebc9ed7aab1286737a23ade2be94afba62a1d132de6ee5c7",
+    "result": "20dba2e979469213916ead945720778bada21feac517cef649b0ea0bd96bab26",
+    "group": "pcb1/melt",
+    "series": "dense",
+    "device": "NVIDIA L20X",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "4": {
+    "file": "c1f724b11427e9ac08f9bf704eaa60aa0f06c81ca1a385c28cb936cb42a50d34",
+    "result": "e3f9c1e71cd534155a9daa84c181fe0545f605df9c7d0ffa4be7aba6027286f9",
+    "group": "grid/bent",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "5": {
+    "file": "0e003b6dd06ae4b810b5a67f9519484f8df736c9840e08d953c3c54ce16f8a51",
+    "result": "bb18be66ac26202c6b50f21a95195aa7f5251a4b24bdbbcb6c970f6e4b9aefbb",
+    "group": "grid/broken",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "6": {
+    "file": "e26526fd53783c66f749dab1e3b55f364b5a6050c3cf80c5345aef6a6e643edb",
+    "result": "2ab71449efba9ac5c6ab68f8de92b874e7986d43222c6e3f87521dfefcd4e338",
+    "group": "grid/glue",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "7": {
+    "file": "8087b70965ca2fae6ee3404f696293a096fe2fcd9b1942d07ce0723dcf7ce095",
+    "result": "fe4fc60aa3524612ebf1452c7bc39cac984341edac5723f6fd2e820a459c9395",
+    "group": "grid/metal_contamination",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "8": {
+    "file": "dc6dbdd87125b5f2f75b7640fb6c976330a579e702fb890fc7b34e9b91d8f7ff",
+    "result": "45bf87567c46bdf85199f169ba50a4ea8f94ea9c25ddb91ab711a1ab946186b4",
+    "group": "grid/thread",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "9": {
+    "file": "371cd584eb3579083d2c94303da25fc3f6e8cf27581294f53c4a87ef327727ab",
+    "result": "95ca63b5b12a2e7a44315a1caffa9272f9033949d2e12ff5645bf05a802d7ab9",
+    "group": "leather/color",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "10": {
+    "file": "0134e604cf88db1f8e0e25fd23e1827635432ad2180863914ab975e69eb9903c",
+    "result": "1d0af28d2d1f7ea91069d63c3af81f412544fa721d51d75a56d6d484fcd7b744",
+    "group": "leather/cut",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "11": {
+    "file": "54d0ed1972ec50237e1fd38e9039c50bad45235a52597563647205d4576aa8a9",
+    "result": "228eac710d53066d340846e3e2cfd3406bab2aa4c8b2caeed16414c7e89cc45e",
+    "group": "leather/fold",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "12": {
+    "file": "c6a136a48ddf4dbb537fffad4d022b1d2fc558fbaed510b2225048c5a655132b",
+    "result": "4e48364cde034b518d333624df1cb131899e41dfb9d15cfb77ffe0b7d2e8df73",
+    "group": "leather/glue",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "13": {
+    "file": "c2d7e2e83cc558344c186f1ce25e0249862eed5190773a545bca9139b63be53f",
+    "result": "34acdfe5e483ad0e817004c5d0b37cfde5c29cc767dffcb7dbc5027dfd4468ed",
+    "group": "leather/poke",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "14": {
+    "file": "15d40bbe0046f56cbc66a3912967d1a998cf92c05c6fbc1f6582a8ce399a6577",
+    "result": "689931bddf9092f94758cce1f3af94a1c280a46227dbd2fe94412b27231da5eb",
+    "group": "capsule/crack",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "15": {
+    "file": "b906f5b515c323ab86fbb1acffe5de40ae474b853ef8aa6b3e8e8f84fc2e8384",
+    "result": "dd33c22fc833bd0f38c92c8a2895d5da618191db6760eeb3fc823366eb6ba87c",
+    "group": "capsule/faulty_imprint",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "16": {
+    "file": "c97bfefec30f61e49bc161e7ef6e302438901a54255fc2b0c7ddca956c3dc116",
+    "result": "8ee111cb7ad95626fec83ec8bb42426504cefe5775b81e5f693d8b72b1324e4a",
+    "group": "capsule/poke",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "17": {
+    "file": "d1998cdd357d64bbd59fe7774b25f38c7cf5cb55ec09fd00e60dcd450f2250d4",
+    "result": "316bfad8ebf17f8d7b97e014c177821e25219a1772b53c592c349049ea05cad1",
+    "group": "capsule/scratch",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "18": {
+    "file": "7fb322716fb03fc224b9a4fda008666d48d75e78b2aefb788a61ecab560b0814",
+    "result": "d0f0e777c5629045524cb23b78770521ef25e588053e2354fdab6f3c5124fe99",
+    "group": "capsule/squeeze",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "19": {
+    "file": "8ae34d0d5aa584ce1f5449a7db936401492e0d61818f46a0346f18b928f6133e",
+    "result": "f93af275131c31ae4eefd72a4441389ef304443307dd594fd23df57fe88f7a41",
+    "group": "screw/manipulated_front",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "20": {
+    "file": "9cbea33c9a51b9f678fef494da335dc0ef0b095ffcd12e66acac14b99b5f8bfe",
+    "result": "22e8ae7410c772bc7aedb1422ea40a085246f4ddc0da8f66a260f6b8130de583",
+    "group": "screw/scratch_head",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "21": {
+    "file": "5ccb60d3ca6ae377284d0bab39fdabc40dacfa45945a5a1eb218bb8ee7cbf7d7",
+    "result": "c5b7f963c64106db1c270d2dea90b570b21ec97973cc4e6d5c1cc8ddcb2e4d87",
+    "group": "screw/scratch_neck",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "22": {
+    "file": "4ba26a0e893506f5d034b73db5599c0b2332f21415c185570651cee60e924f18",
+    "result": "216847074c98f400586d6455a57ab6435adadcb0bdc0dfd4e18d9b490d74b8da",
+    "group": "screw/thread_side",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "23": {
+    "file": "d9fbd3f8a4310c6394420311cdbbfd4dfd3723743c41ecae74475aca9bd3ad50",
+    "result": "7aed9b7ba479af6b868c872738bd5e373b36e89ca88657130f4dd9e88e348ef4",
+    "group": "screw/thread_top",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "24": {
+    "file": "30dbe85f48992d39b8a38afe754dc3851329cc0400608bade4f7ea39d46998a3",
+    "result": "c297626662f9e7b64aacd6099a3c94fb837389d2033882246814ec5bd5370639",
+    "group": "chewinggum/chunk_of_gum_missing",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "25": {
+    "file": "118a6d1edc99b367870d6992709fbd63eb9802e769676417547b87417833a282",
+    "result": "219158f874fa6ca027365cea29ad971b16cd4fa0e5836e6a2aa73b005c67f2cb",
+    "group": "chewinggum/corner_missing",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "26": {
+    "file": "4c7e7f298a5ed0c79d8782c62bf7728f1a7b237cc0ab3b54027f3b297e3627da",
+    "result": "501e1bc0dca9933d9c7072c441931204fe5730b11a9fff11e86d6f9f55a86607",
+    "group": "chewinggum/scratches",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "27": {
+    "file": "0eeba702a04011407d2da21319194de6864cdc1b415bc278619f16da0a5f7df0",
+    "result": "aeab9d64a2965c984283a986440e608b1c6bf5e4c50d5452b72a5aadcb26bdcf",
+    "group": "chewinggum/similar_colour_spot",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "28": {
+    "file": "5b596ed622c4bc07ed51db8e16d5343a17378f11a748ef4b8b2950a9443d6abe",
+    "result": "77bb6c640d9dd3957d640fdcdc23db71d388f42d495930e0280df52b59a0c6f8",
+    "group": "pcb1/bent",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "29": {
+    "file": "efe1b00f5630724baf18207f2b53da058ef8a77dd22253d909b6cb9b486eb312",
+    "result": "555eee0b5a397fa0c839395ae7c92236169eb1ef4bb53fe2f45ac310b16dcb0f",
+    "group": "pcb1/melt",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "30": {
+    "file": "42f064ca9d2d489e82e61232817b4bc1e44154761ec260c36c02720240afa0e4",
+    "result": "9577dfb9d782d8fa6671d94cc2cdf8d8c9fef0d2c94562b51976bb42cea37efa",
+    "group": "pcb1/missing",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  },
+  "31": {
+    "file": "5c89f3f7af8f52f43a8e2383d611cb557b3b9277638039a99cfc2c0b48dacfbd",
+    "result": "738f3490302ce7a096ab6f9eb7e6ebfb4a3087a398a1725d60815abcacabe7d2",
+    "group": "pcb1/scratch",
+    "series": "original",
+    "device": "NVIDIA GeForce RTX 4090",
+    "vae": {
+      "kind": "texture-fix",
+      "weights_sha": "9c4a3e6b970fe82e99fae227b70529646427333c4378a51b2e853c93f492a6a8",
+      "config_sha": "9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2"
+    }
+  }
+}

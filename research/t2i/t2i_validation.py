@@ -65,12 +65,10 @@ def references(panel):
     return meta, raw, ids
 
 
-def fixed_input(pipe, mask, index, *, noise_seed=NOISE_SEED):
-    """Encode once with dedicated generators. Four paired noisy inputs per reference."""
+def reference_latent(pipe, mask, index):
+    """Same image-specific posterior for archived validation and spatial diagnostics."""
     import torch
-    from crisp_qwen.generation.qwen.compat import pack_latents
 
-    require(len(pipe.scheduler.timesteps) == 1000, "Unexpected flow scheduler")
     x = torch.from_numpy(mask).cuda().view(1, 1, 256, 256).float()
     rgba = (
         torch.cat([x.expand(-1, 3, -1, -1), torch.ones_like(x)], 1).mul(2).sub(1).bfloat16().unsqueeze(2)
@@ -80,13 +78,21 @@ def fixed_input(pipe, mask, index, *, noise_seed=NOISE_SEED):
     def channels(values):
         return torch.tensor(values, device="cuda").view(1, config.z_dim, 1, 1, 1)
 
-    def rng(seed):
-        return torch.Generator(device="cuda").manual_seed(seed + index)
+    rng = torch.Generator(device="cuda").manual_seed(POSTERIOR_SEED + index)
+    z = pipe.vae.encode(rgba).latent_dist.sample(generator=rng)
+    return ((z - channels(config.latents_mean)) * (1.0 / channels(config.latents_std))).bfloat16()
 
-    z = pipe.vae.encode(rgba).latent_dist.sample(generator=rng(POSTERIOR_SEED))
-    z = (z - channels(config.latents_mean)) * (1.0 / channels(config.latents_std))
-    z = z.bfloat16().expand(len(TIMES), -1, -1, -1, -1)
-    noise = torch.randn(z.shape, dtype=z.dtype, device="cuda", generator=rng(noise_seed))
+
+def fixed_input(pipe, mask, index, *, noise_seed=NOISE_SEED):
+    """Encode once with dedicated generators. Four paired noisy inputs per reference."""
+    import torch
+    from crisp_qwen.generation.qwen.compat import pack_latents
+
+    require(len(pipe.scheduler.timesteps) == 1000, "Unexpected flow scheduler")
+    rng = torch.Generator(device="cuda").manual_seed(noise_seed + index)
+    z = reference_latent(pipe, mask, index)
+    z = z.expand(len(TIMES), -1, -1, -1, -1)
+    noise = torch.randn(z.shape, dtype=z.dtype, device="cuda", generator=rng)
     times = pipe.scheduler.timesteps[list(TIMES)].cuda()
     sigma = pipe.scheduler.sigmas[list(TIMES)].to("cuda", z.dtype)[:, None, None, None, None]
     tokens = pack_latents(pipe, (1.0 - sigma) * z + sigma * noise)

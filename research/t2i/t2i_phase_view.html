@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen 掩膜研究 · 噪声、轮廓与预警</title>
+<style>
+:root{--ink:#142b38;--dim:#526673;--line:#d7e1e1;--a:#06675c;--bg:#f2f5f3;--warm:#ac4419;--surface:#fff}
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui,"Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+main,header>div,.ctrl{width:min(1190px,94%);margin:auto}header{background:#0f2d38;color:#fff;padding:25px 0 23px}header .tag{color:#99dbcd}header p{color:#d3e4e6;max-width:940px}
+h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(26px,3.2vw,38px);line-height:1.36;letter-spacing:.015em;margin:7px 0}
+h2{font-size:23px;letter-spacing:.01em}h3{font-size:16px;margin:12px 0 2px}p{max-width:1000px;color:var(--dim)}a{color:var(--a)}.muted,figcaption,small{color:var(--dim);font-size:13px}
+.tag,.num{font:600 12px/1.3 ui-monospace,monospace;letter-spacing:.11em;color:var(--a)}.num{font-size:15px;margin-right:10px}
+.bar{background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:4;box-shadow:0 3px 10px #1233}.ctrl,.line,.legend{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.ctrl{padding:11px 0}.line{justify-content:space-between}.legend{gap:10px 18px;margin:8px 0 0}
+select,button,input{font:inherit;color:inherit;max-width:100%;cursor:pointer;accent-color:var(--a)}
+select,button{background:var(--surface);border:1px solid #b7c7ca;border-radius:7px;padding:5px 10px;font-size:14px}
+button:hover,select:hover{border-color:var(--a)}button[aria-pressed=true]{color:white;background:var(--a);border-color:var(--a);font-weight:600}
+#step{flex:1;min-width:92px}#now{font-weight:700;min-width:67px}section{margin:18px 0;background:var(--surface);border:1px solid var(--line);padding:22px 25px;border-radius:14px}
+.flex2{display:grid;grid-template-columns:1fr 1fr;gap:24px;min-width:0}.flex2>*{min-width:0}.mark{border-left:3px solid var(--a);padding:8px 13px;background:#eff7f5;margin:12px 0 3px;font-size:14px}
+.draw{width:100%;position:relative;overflow:hidden;min-height:168px}.draw svg{display:block;touch-action:pan-y;cursor:crosshair}svg text{font-family:inherit}
+#gallery{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:18px 0 8px}
+figure{font-size:13px}figure img{display:block;width:100%;aspect-ratio:1;object-fit:contain;border-radius:5px;margin:4px 0;background:#080e14}figure[aria-current=true] img{box-shadow:0 0 0 3px var(--a)}figure b{display:block}
+table{font-size:14px;border-collapse:collapse;width:100%;line-height:1.6}th,td{white-space:nowrap;padding:7px 9px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:500;background:#f4f7f6}tr.cur{font-weight:650;background:#e6f5f1}
+.wrap{overflow-x:auto;margin-top:10px}summary{cursor:pointer;color:var(--a);font-weight:600}details{margin-top:12px}strong{color:var(--a)}
+#heat{display:grid;grid-template-columns:28px repeat(32,minmax(21px,1fr));gap:3px;min-width:805px;font:12px/25px ui-monospace,monospace;text-align:center}
+#heat button{padding:0;border:0;border-radius:3px;min-height:32px}#heat button[aria-pressed=true]{outline:2px solid #142b38;outline-offset:1px}
+.scale{display:inline-block;width:115px;height:10px;background:linear-gradient(90deg,#145ca3,#f2f5f3,#b6461b);border-radius:3px}
+.sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}.sub b{font-size:14px}footer{padding:2px 0 30px;color:var(--dim);font-size:13px}.dot{width:10px;height:10px;display:inline-block;border-radius:50%;margin-right:5px}
+@media(max-width:850px){.flex2{grid-template-columns:1fr;gap:5px}#gallery{grid-template-columns:repeat(3,1fr)}section{padding:16px}.ctrl{gap:6px}.bar{position:static}h2{font-size:20px}}
+@media(max-width:480px){section{padding:12px}#gallery{gap:6px}figure,figcaption{font-size:11px}.ctrl button{padding:5px 7px}.ctrl select{max-width:100%}#case{width:100%}}
+</style>
+<header><div><div class="tag">CRISP · QWEN IMAGE 2.1  /  T2I MASKS   +   2026.12.22</div>
+<h1>从噪声到轮廓，哪一档先反弹？</h1>
+<p>28 类四组噪声的验证记录中，t=625 最早见底的情况最多。中层 V 与同档损失同步，提前预警仍不稳定。切换到每 10 步重跑，可以看到同一层的信号怎样随训练变化。</p>
+</div></header>
+<div class="bar"><div class="ctrl"><select id="case" aria-label="轨迹及缺陷"></select><span id="ts" class="line"></span>
+<button id="prev" aria-label="上一步">‹</button><input type="range" id="step" min="0" aria-label="训练步数"><button id="next" aria-label="下一步">›</button><output id="now"></output><button id="best">到该档最低点</button></div></div>
+<main>
+<section><div class="line"><h2><span class="num">01</span>四条验证曲线</h2><select id="scale" aria-label="纵轴"><option value="relative">相对各档最低点的增幅</option><option value="raw">速度 MSE 原值</option></select></div>
+<p id="intro"></p><div class="legend" id="legend"></div><div class="draw" id="lossPlot"></div>
+<div class="muted">圆点为各档最低值。竖虚线为当前权重。点击曲线或拖动顶部滑块同步查看各图。选到密集轨迹 200 步以前会展开早期曲线。最低点在 200–1,000 步内回顾确定。</div>
+<div id="table" class="wrap"></div>
+<div class="mark" id="find"></div>
+<h3>28 类里谁最早出现变化？</h3><div class="wrap" id="summary"></div>
+<p class="muted">最早包括并列，故各列相加可超过 28。分歧指第 02 节的配对回放中训练误差下降且验证误差上升。未观察到分歧可能受训练预算限制。</p>
+<details><summary>比较 28 类与 4 条重跑的各档最低点</summary><div class="wrap" id="all"></div></details>
+</section>
+<section><h2><span class="num">02</span>同一张验证掩膜，同一份噪声</h2>
+<p>用模型的速度预测做一次去噪，再用 Texture-Fix 解码。前两格是原图和纯 VAE 往返。后四格都能看到部分真实信息，不能当作从零生成的效果。</p>
+<div id="gallery"></div><p class="muted" id="masknote"></p>
+<div class="flex2"><div><h3>同档的训练与验证误差</h3><div class="legend" id="gapLeg"></div><div class="draw" id="gapPlot"></div></div>
+<div><h3>空间频率误差 · 每个前景像素</h3><div class="legend" id="freqLeg"></div><div class="draw" id="freqPlot"></div></div></div>
+<div class="mark" id="shape"></div>
+<details><summary>所有噪声档的频率分解与控制</summary><div class="sub"><label>分界半径 <select id="cut"><option>8</option><option selected>16</option><option>32</option></select> 周期 / 图</label></div><div id="spec" class="wrap"></div><p class="muted">表中为 28 类在 500 步的中位数。对灰度重建减去真实二值图的残差做二维频谱分解，低于分界半径计作低频。误差下降相对同一档的未微调底模。低频也含前景面积与位置，高频也含噪声。</p></details>
+</section>
+<section><div class="line"><h2><span class="num">03</span>沿 32 层追踪 LAR</h2>
+<select id="op" aria-label="相关性类型"><option value="level">同期水平</option><option value="speed">同期速度</option><option value="accel">同期加速度</option><option value="lead_speed">速度 → 下一段 loss 变化</option><option value="lead_accel">加速度 → 下一段 loss 变化</option></select></div>
+<p>横轴为从 0 开始的块号，纵轴为注意力投影。每格为 28 类去除同期产品趋势后的相关系数。选择一格，查看该通道在当前缺陷中的原始证据。</p>
+<div class="wrap"><div id="heat"></div></div><div class="line muted"><span>−0.45　<span class="scale"></span>　+0.45　·　空白缺测记 ×</span><label>通道 <select id="channel"></select></label></div>
+<div id="sig" class="mark"></div>
+<div class="flex2"><div><h3 id="larTitle"></h3><div class="draw" id="larPlot"></div></div><div><h3 id="velTitle"></h3><div class="draw" id="velPlot"></div></div></div>
+<div class="muted" id="deriv"></div>
+</section>
+<section><h2><span class="num">04</span>预警能否减少误报？</h2><p id="alarm"></p><div class="wrap" id="alarmTable"></div>
+<div id="alarmText" class="mark"></div>
+<h3>核对完整生成的掩膜</h3><div class="draw" id="samplePlot"></div><div id="sampleLeg" class="legend"></div><p id="sampleNote" class="muted"></p>
+<h3>如果用细节拟合来触发停训</h3><div class="wrap" id="rules"></div><p class="muted">28 类候选从 200 步开始。按一组噪声选权重，用另外三组复核。空间规则比较相隔 100 步的两次观测，验证低频和高频误差都未下降 2%，且训练高频误差降低超过 2% 时触发。返回截至触发时验证 MSE 最低的权重。未触发则算到 1,000 步。</p>
+</section>
+<footer>按缺陷等权 · 四条密集曲线是独立重跑，未叠加到 28 类。每类仅 3 张验证掩膜。图中未对新产品或下游分类做外推。 <a href="report/signals.csv">相关性</a> · <a href="report/gaps.csv">训练与验证分歧</a> · <a href="report/choices.csv">选步记录</a></footer>
+</main>
+<script id="payload" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const a=JSON.parse(document.getElementById('payload').textContent), $=id=>document.getElementById(id);
+const colors=['#aa4313','#006d65','#7041a0','#225daa'], times=a.times;
+const f=(x,n=3)=>Number.isFinite(x)?x.toFixed(n):'—', pct=x=>Number.isFinite(x)?f(x*100,1)+'%':'—', val=x=>x===''||x==null?'—':x;
+const legend=(names,c=colors)=>names.map((x,i)=>'<span><i class="dot" style="background:'+c[i]+'"></i>'+x+'</span>').join('');
+const table=(heads,rows)=>'<table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr class="'+(r[0]===times[k]?'cur':'')+'">'+r.map(q=>'<td>'+val(q)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+const caseOpt=r=>(r.mode==='dense'?'每 10 步 · ':'每 100 步 · ')+r.name, denom=r=>r.mode==='dense'?30:100;
+let k=1,index=29,cur,active,assoc;
+const arr=(fn)=>cur.steps.map((s,i)=>fn(i,s)),isDense=()=>cur.mode==='dense';
+const marks=r=>a.timings.filter(v=>v.group===r.name&&v.panel===(r.mode==='dense'?'dense':'all4'));
+function draw(id,series,options={}){
+ const host=$(id),w=Math.floor(host.clientWidth),h=options.tall?228:174,p=55,right=18,top=13,bottom=27;
+ const xy=series.flat().filter(Number.isFinite);
+ if(!xy.length){host.textContent='没有可用记录';return}
+ let lo=Math.min(...xy),hi=Math.max(...xy);
+ if(options.zero)lo=Math.min(0,lo);
+ if(hi===lo){hi+=.01;lo-=.01}
+ const start=options.start??200, end=options.end??1000,xx=s=>p+(s-start)*(w-p-right)/(end-start), yy=v=>top+(hi-v)*(h-bottom-top)/(hi-lo);
+ let svg='<svg role="img" aria-label="'+options.label+'" width="'+w+'" height="'+h+'">';
+ const line=(x,y,x2,y2,style)=>'<line x1="'+x+'" x2="'+x2+'" y1="'+y+'" y2="'+y2+'" '+style+'/>';
+ const txt=(x,y,n,anchor='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" font-size="11" fill="#526673">'+n+'</text>';
+ for(let j=0;j<=4;j++){
+   let v=lo+(hi-lo)*j/4;
+   svg+=line(p,yy(v),w-right,yy(v),'stroke="#dfe7e7"')+txt(p-6,yy(v)+4,f(v,options.fmt??(Math.max(Math.abs(hi),Math.abs(lo))<.01?5:3)), 'end');
+ }
+ const nt=w<420?2:4;
+ for(let j=0;j<=nt;j++){let s=start+(end-start)*j/nt;svg+=txt(xx(s),h-6,s)}
+ if(lo<0&&hi>0)svg+=line(p,yy(0),w-right,yy(0),'stroke="#8d9ea2"');
+ const pos=cur.steps[index];
+ if(pos>=start&&pos<=end)svg+=line(xx(pos),top,xx(pos),h-bottom,'stroke="#455764" stroke-dasharray="4 3"');
+ series.forEach((values,j)=>{
+   let path='',flag=false;const c=(options.colors||colors)[j];
+   values.forEach((v,i)=>{const s=cur.steps[i];if(s<start||s>end||!Number.isFinite(v)){flag=false;return}
+     path+=(flag?'L':'M')+xx(s).toFixed(1)+' '+yy(v).toFixed(2)+' ';flag=true;});
+   svg+='<path fill="none" stroke="'+c+'" stroke-width="'+(options.focus===j?3.3:1.9)+'" stroke-linejoin="round" d="'+path+'"/>';
+   if(options.minima){const u=options.minima[j],z=values[cur.steps.indexOf(u)];if(Number.isFinite(z))svg+='<circle cx="'+xx(u)+'" cy="'+yy(z)+'" r="4.3" stroke="#fff" fill="'+c+'"/>'}
+   if(pos>=start&&pos<=end&&Number.isFinite(values[index]))svg+='<circle cx="'+xx(pos)+'" cy="'+yy(values[index])+'" r="3.5" stroke="'+c+'" stroke-width="2" fill="white"/>';
+ });
+ if(options.alerts)for(const r of options.alerts)if(r.lar>=.5){
+  const x=xx(r.step);svg+='<path d="M'+x+' 2l-5 8h10z" fill="'+(r.event?'#076e5d':'#ad4517')+'"/>';
+ }
+ host.innerHTML=svg+'</svg>';
+ host.onclick=e=>{const ratio=(e.clientX-host.getBoundingClientRect().left-p)/(w-right-p);move(Math.round((start+(end-start)*Math.max(0,Math.min(1,ratio)))/cur.h))};
+}
+function loss(){
+ const start=isDense()&&cur.steps[index]<200?0:200;
+ const rel=$('scale').value==='relative',q=times.map((t,j)=>arr((i,s)=>s<start||!cur.loss[i]?null:rel?100*(cur.loss[i][j]/active[j].mse-1):cur.loss[i][j]));
+ $('intro').textContent=cur.name+' · '+(isDense()?'独立重跑，每 10 步，3 图 × 1 组噪声。':'历史权重，每 100 步，3 图 × 4 组噪声。')+' 每张图跨检查点固定输入。'+(rel?' 纵轴为相对最低值增幅（%）。':'')+(start===0?' 200 步前的曲线只供观察。':'');
+ $('legend').innerHTML=legend(times.map((t,j)=>'t='+t+'　'+f(cur.loss[index]?.[j],5)));
+ draw('lossPlot',q,{label:'四档验证损失',start,tall:true,focus:k,minima:active.map(v=>v.minimum),zero:true,fmt:rel?1:4});
+ $('table').innerHTML=table(['噪声 t','最低步','最低 MSE','反弹开始','持续确认','终点高出','训练降、验证升¹'],active.map((v,j)=>{
+  const r=a.gaps.find(r=>r.panel===cur.mode&&r.group===cur.name&&r.t===v.t);
+  return [v.t,v.minimum,f(v.mse,5),v.onset,v.confirmed,f(v.end_pct,1)+'%',r.divergence]}));
+ $('find').textContent='反弹须在本档最低点后超出 2%，持续 '+denom(cur)+' 步。¹ 最后一列使用另一次同噪声配对回放，要求相对其自身验证最低点，训练误差降 2% 且验证误差升 2%，全段成立。空缺表示观察期内未满足。';
+}
+const dual=['#087c69','#ab4319'];
+function masks(){
+ const img=(src,title,caption,on=false)=>'<figure aria-current="'+on+'"><b>'+title+'</b><img alt="'+title+'" src="'+src+'"><figcaption>'+caption+'</figcaption></figure>';
+ $('gallery').innerHTML=img(cur.gt,'真实掩膜','首张验证图')+img(cur.vae,'VAE 重建','无加噪')+[3,2,1,0].map(j=>img(cur.images[index][j],'t = '+times[j], '组均 IoU '+pct(cur.val[index][j][1]),j===k)).join('');
+ $('masknote').textContent='掩膜均按 256 × 256 的原尺寸比例显示。示例仅取第一张，IoU 为三张均值，按灰度 > 0.90 二值化。第 0 步为冻结底模。此处新噪声在四档共用，与 01 的历史样本分开统计。';
+ const y=cur.val[index][k],u=cur.train[index][k];
+ $('gapLeg').innerHTML=legend(['训练 '+f(u[0],5),'验证 '+f(y[0],5)],dual);
+ const base=isDense()?10:100;
+ draw('gapPlot',[cur.train,cur.val].map(b=>arr((i,s)=>s>=200?b[i][k][0]:null)),{label:'训练与验证速度均方误差',colors:dual,fmt:4});
+ $('freqLeg').innerHTML=legend(['低频 '+f(y[6],4),'高频 '+f(y[7],4)],dual);
+ draw('freqPlot',[6,7].map(j=>arr((i,s)=>s>=200?cur.val[i][k][j]:null)),{label:'验证掩膜低频和高频误差',colors:dual,fmt:4,zero:true});
+ $('shape').textContent='t='+times[k]+' · '+cur.steps[index]+' 步，低频占残差能量 '+pct(y[6]/(y[6]+y[7]))+'，边缘 F1 为 '+pct(y[2])+'。将二值化阈值从 0.90 降至 0.50，IoU 从 '+pct(y[1])+' 变为 '+pct(y[3])+'。'+(index*base<200?'下方曲线从 200 步开始。':'');
+ $('spec').innerHTML=table(['t','低频占比','低频误差下降','高频误差下降','IoU','边缘 F1'],a.spectra.filter(z=>z.panel==='original'&&z.step===500&&z.cut===+$('cut').value).reverse().map(z=>[z.t,pct(z.share_low),f(z.low_gain_pct,1)+'%',f(z.high_gain_pct,1)+'%',pct(z.iou),pct(z.boundary)]));
+}
+function overview(){
+ const median=x=>{x.sort((a,b)=>a-b);return (x[13]+x[14])/2};
+ $('summary').innerHTML=table(['噪声 t','最低步中位数','最早见底','最早反弹','最早分歧','1000 步超额中位数'],[125,375,625,875].map(t=>{
+  const v=a.timings.filter(z=>z.t===t&&z.panel==='all4'),g=a.gaps.filter(z=>z.t===t&&z.panel==='original');
+  return [t,median(v.map(r=>r.minimum)),v.filter(r=>r.minimum_first).length,v.filter(r=>r.onset_first).length,g.filter(r=>r.first).length,f(median(v.map(r=>r.end_pct)),1)+'%']
+ }));
+}
+function color(r){
+ if(r==null)return '#e5eaee';
+ const u=Math.min(1,Math.abs(r)/.45),c=r>0?[182,70,27]:[20,92,163];
+ return 'rgb('+c.map((v,j)=>Math.round(v*u+[242,245,243][j]*(1-u))).join(',')+')';
+}
+function change(seq,order,h,log){
+ let v=seq.map((x,i)=>cur.steps[i]>=200&&Number.isFinite(x)?(log?Math.log(x):x):null);
+ for(let n=0;n<order;n++)v=v.map((x,i)=>x==null||v[i-h]==null?null:x-v[i-h]);
+ return v;
+}
+function warnings(){
+ return a.forecasts.filter(z=>z.group===cur.name&&z.h===denom(cur)&&z.t===times[k]);
+}
+function layers(){
+ const op=$('op').value,channel=$('channel').value,sel=a.channels.indexOf(channel);
+ const id=n=>times[k]+'|'+n+'|'+op, target=assoc[id(channel)];
+ let heat='<span></span>'+Array.from({length:32},(_,j)=>'<span>'+j+'</span>').join('');
+ for(const proj of 'qkvo'){
+  heat+='<b>'+proj.toUpperCase()+'</b>';
+  for(let j=0;j<32;j++){
+   const name='b'+('0'+j).slice(-2)+'_'+proj,s=assoc[id(name)],here=sel===a.channels.indexOf(name);
+   const text=name+' r = '+f(s.r);
+   heat+='<button aria-pressed="'+here+'" aria-label="'+text+'" title="'+text+'" data-channel="'+name+'" style="background:'+color(s.r)+';color:'+(Math.abs(s.r)>.29?'white':'#193039')+'">'+(s.r==null?'×':here?'●':'')+'</button>';
+  }
+ }
+ $('heat').innerHTML=heat;
+ const lead=op.startsWith('lead'),acc=op.includes('accel'),h=denom(cur)/cur.h;
+ const left=change(arr(i=>cur.lar[i]?.[k]?.[sel]),acc?2:op==='level'?0:1,h,false);
+ const right=change(arr(i=>cur.loss[i]?.[k]),op==='level'?0:acc&&!lead?2:1,h,op!=='level');
+ $('sig').innerHTML='<strong>'+channel+'　t='+times[k]+'</strong>　28 类 r = '+f(target.r)+'　校正 p = '+f(target.p,4)+'　同向产品 '+target.same+'/6　·　十步重跑 r 在 10 / 30 / 50 步间隔分别为 '+[target.dense10,target.dense30,target.dense50].map(x=>f(x)).join(' / ');
+ $('larTitle').textContent='训练探针 · '+channel+'　'+f(left[index],6);
+ $('velTitle').textContent=(lead?'验证 · 下一段 Δ log loss　':'验证 · '+(op==='level'?'MSE':acc?'Δ² log loss':'Δ log loss')+'　')+f(right[index+(lead?h:0)],6);
+ draw('larPlot',[left],{label:'LAR 通道与预警',colors:['#135680'],fmt:5,alerts:warnings()});
+ draw('velPlot',[right],{label:'同档验证误差变化',colors:[colors[k]],fmt:4});
+ $('deriv').textContent='曲线按训练步对齐，差分间隔 '+denom(cur)+' 步。'+(lead?'左侧当前值预测右侧下一段变化，右图曲线仍画在实际发生时间。':'')+' 三角形为留出本产品的多通道 LAR 预警，绿为命中，橙为误报。校正覆盖所有档位、层和检验。';
+}
+function audit(){
+ const h=denom(cur),t=times[k],forecast=warnings().find(v=>v.step===cur.steps[index]);
+ const label={age:'只用训练步数',lar:'步数 + LAR',loss:'步数 + 历史 loss',joint:'步数 + 历史 loss + LAR'};
+ $('alarm').textContent='在当前档 t='+t+'，只检查尚未超出历史最低点 2% 的窗口。若从未来 '+h+' 步到 '+(2*h)+' 步始终超出当前历史最低点 2%，计作一次事件。每次完整留出一个产品，用其余产品训练。';
+ const subset=a.alerts.filter(r=>r.t===t&&r.h===h);
+ $('alarmTable').innerHTML=table(['预警方法','窗口','实际事件','命中','误报','漏报','AUROC','Brier ↓'],subset.map(r=>[label[r.rule],r.n,r.positives,r.tp,r.fp,r.miss,f(r.auc),f(r.brier)]));
+ $('alarmText').textContent=forecast?'第 '+forecast.step+' 步的 LAR 分数为 '+f(forecast.lar)+'，'+(forecast.lar>=.5?'已发出预警':'未发出预警')+'。后续'+(forecast.event?'发生':'未发生')+'持续反弹。该折选入 '+forecast.chosen+'，v/ 表速度，a/ 表加速度。':'当前点不在可预警窗口内。分数达到 0.50 时报警。窗口相互重叠，不能按独立实验计数。';
+ const keys=isDense()?['main_match','check_match','main_diversity','check_diversity']:['shape','fresh'];
+ const labels=isDense()?['主组匹配','复核匹配','主组多样性','复核多样性']:['形状匹配','排除近似与复制后的匹配'];
+ const found=Object.fromEntries(a.sampled.filter(r=>r.panel===cur.mode&&r.group===cur.name).map(r=>[r.step,r]));
+ const vals=keys.map(key=>arr((i,s)=>found[s]?.[key]));
+ draw('samplePlot',vals,{start:isDense()?550:200,end:isDense()?750:1000,label:'完整采样形状匹配与多样性',zero:true});
+ $('sampleLeg').innerHTML=legend(labels.map((v,i)=>v+' '+(vals[i][index]!=null?pct(vals[i][index]):'—')));
+ $('sampleNote').textContent=isDense()?'仅 550–750 步有完整生成。主组 64、复核 32 个种子，统一长边为 256。点击图线可跳转。':'历史九个检查点的原始形状评价，未换成密集重跑的尺度归一化口径。';
+ const rule={fixed500:'固定 500',mse:'四档原始 MSE',relative:'按 200 步归一化',mse625:'只看 t=625',patience:'连续两次反弹',detail2:'细节拟合 2%',twice:'细节连续两段',detail5:'细节拟合 5%'};
+ $('rules').innerHTML=table(['模拟规则','触发类数','平均训练到','平均选中步','换噪声超额 ↓','形状匹配','去近似匹配'],Object.entries(rule).map(([key,name])=>{
+ const r=a.selection.find(z=>z.split==='noise'&&z.rule===key);return [name,['patience','detail2','twice','detail5'].includes(key)?r.triggers+'/28':'—',f(r.cost,0),f(r.selected,0),f(r.excess,2)+'%',pct(r.shape),pct(r.fresh)]}));
+}
+function move(n){
+ index=Math.max(0,Math.min(cur.steps.length-1,n));$('step').value=index;$('now').textContent=cur.steps[index]+' 步';
+ $('prev').disabled=index===0;$('next').disabled=index===cur.steps.length-1;
+ for(let b of $('ts').children)b.setAttribute('aria-pressed',+b.value===k);
+ loss();masks();layers();audit();overview();
+}
+function choose(){
+ cur=a.series[$('case').value];active=times.map(t=>marks(cur).find(x=>x.t===t));
+ $('step').max=cur.steps.length-1;
+ move(active[k].minimum/cur.h);
+}
+assoc=Object.fromEntries(a.signals.map(r=>[r.t+'|'+r.channel+'|'+r.op,r]));
+const keys=Object.keys(a.series).sort();
+$('case').innerHTML=keys.map(s=>'<option value="'+s+'">'+caseOpt(a.series[s])+'</option>').join('');
+$('case').value='dense|leather/cut';
+$('channel').innerHTML=a.channels.map(name=>'<option>'+name+'</option>').join('');$('channel').value='mid_v';
+$('ts').innerHTML=[3,2,1,0].map(j=>'<button value="'+j+'">t '+times[j]+'</button>').join('');
+$('ts').onclick=e=>{if(e.target.tagName==='BUTTON'){k=+e.target.value;move(index)}};
+$('case').onchange=choose;
+$('step').oninput=e=>move(+e.target.value);$('prev').onclick=()=>move(index-1);$('next').onclick=()=>move(index+1);
+$('best').onclick=()=>move(active[k].minimum/cur.h);
+$('op').onchange=layers;$('channel').onchange=layers;$('scale').onchange=loss;$('cut').onchange=masks;
+$('heat').onclick=e=>{if(e.target.dataset.channel){$('channel').value=e.target.dataset.channel;layers();}};
+$('all').innerHTML=table(['训练轨迹','t=125','t=375','t=625','t=875'],keys.map(key=>{
+ const r=a.series[key];return ['<button data-case="'+key+'">'+caseOpt(r)+'</button>',...[125,375,625,875].map(t=>marks(r).find(z=>z.t===t).minimum)]}));
+$('all').onclick=e=>{if(e.target.dataset.case){$('case').value=e.target.dataset.case;choose();$('all').parentElement.open=false;window.scrollTo(0,0)}};
+choose();window.addEventListener('resize',()=>move(index));
+</script></html>
