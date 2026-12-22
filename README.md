@@ -14,6 +14,8 @@ ZJU keeps its fixed splits and shared background pool. For MVTec or converted Vi
 
 Interrupted T2I mask runs now [resume from the last complete checkpoint](docs/T2I_MASKS.md#中断后继续训练) with `scripts/train_t2i_mask.py --out "$RUN/lora" --resume`. The checkpoint includes the independent training sampler.
 
+[10, 30 and 50-step trend comparisons](docs/T2I_TRENDS.md) separate advance warnings from retrospective loss and diversity reversals. Existing mask training budgets remain unchanged.
+
 [Mask diversity and advance warnings](docs/T2I_WARNING.md) evaluates one-step alerts on four ten-step trajectories. The long edge defaults to the original mask canvas. The viewer links normalized matching, diversity, layer alignment and held-out loss.
 
 [Ten-step mask diagnostics](docs/T2I_DENSE.md) separates size from shape, follows 32 blocks and compares original LoRA projections at 600 and 700 steps across four defects.

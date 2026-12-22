@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多看几步，能少报错吗？ · CRISP 趋势研究</title>
+<style>
+:root{--paper:#f3f6f5;--ink:#162f39;--light:#566e78;--edge:#dbe5e4;--teal:#007766;--blue:#315e9f;--purple:#7750b1;--orange:#b85027}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.58 Inter,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,footer,nav>div{max-width:1348px;margin:auto;padding:0 27px}h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,3.2vw,42px);line-height:1.23;margin:9px 0 12px;letter-spacing:-1px}h2{font-size:22px}h3{font-size:16px}
+a{color:var(--teal);text-underline-offset:4px}nav{background:white;border-bottom:1px solid var(--edge);position:sticky;top:0;z-index:10}nav>div,.row,.tools,.title,.legend,.tabs{display:flex;align-items:center;flex-wrap:wrap;gap:10px}nav>div{height:54px;gap:24px;overflow:auto;white-space:nowrap;flex-wrap:nowrap}nav a{color:#405b65;text-decoration:none;font-size:14px}nav small{margin-left:auto}.cap,nav b{font:bold 12px/1.4 ui-monospace,monospace;letter-spacing:1.6px;color:var(--teal)}.row,.title{justify-content:space-between}
+header{margin-top:23px}section{scroll-margin-top:64px}.title{margin:20px 0 11px}.id{font:700 15px monospace;padding-right:9px;color:var(--teal)}
+small,.sub,.card p{font-size:13px;color:var(--light)}.sub{font-weight:400}.card p{margin-top:7px}.card{border:1px solid var(--edge);border-radius:15px;background:white;padding:17px 21px;min-width:0}.gap{margin-top:13px}
+button,select{font:inherit;font-size:14px;cursor:pointer;border:1px solid #cbd9da;background:white;max-width:100%;color:var(--ink);padding:6px 11px;border-radius:8px}button:hover,button:focus,button.chosen{color:#006b5f;background:#eaf7f3;border-color:var(--teal)}.tabs{gap:5px}.tabs button.chosen{background:#133b45;border-color:#133b45;color:white}
+strong{color:var(--teal)}.stats,.cols,.three{display:grid;gap:13px;grid-template-columns:repeat(2,minmax(0,1fr))}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.stats{grid-template-columns:repeat(4,minmax(0,1fr));background:#36565e;gap:1px;border-radius:14px;overflow:hidden;margin-top:16px}.stats div{padding:13px 18px;background:#173641;color:#d6e8e4;font-size:13px}.stats b{display:block;font-weight:640;color:white;font-size:clamp(21px,2.1vw,30px);margin:1px 0}.stats em{font-style:normal;color:#82e4cb}.pill{font-size:12px;border:1px solid #cad8d7;border-radius:30px;padding:3px 11px;color:#42626c}
+.legend{font-size:12px;gap:14px;color:var(--light)}.sq{width:11px;height:11px;margin-right:5px;border-radius:3px;display:inline-block}.note{padding:11px 14px;border-radius:9px;background:#ebf5f1;color:#275b4e;font-size:14px;margin-top:12px}.warn{background:#fff3e8;color:#814626}
+#topChart{margin-top:8px}.bars{display:grid;grid-template-columns:70px minmax(0,1fr) 92px;align-items:center;gap:12px 13px;padding:15px 2px 7px}.bars>label{font-weight:600}.bars>span{font-size:13px;color:var(--light);text-align:right}
+.bar{display:flex;width:100%;height:28px;background:#f1f5f5;border-radius:5px;overflow:hidden}.bar b{height:100%;font-size:13px;color:white;display:flex;align-items:center;justify-content:center}.bar .faint{color:#687d84;background:#e3ebeb}.barTitle{display:flex;align-items:center;justify-content:space-between;margin-top:11px}.bars b.tiny{font-size:11px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:right;font-size:13px;white-space:nowrap}th,td{padding:8px 10px;border-bottom:1px solid #e3eae9}th{font-weight:550;background:#f1f6f5;color:#506973}th:first-child,td:first-child{text-align:left}tbody tr:hover td{background:#eff8f8}tr.pick td{background:#eaf6f3}td button{padding:2px 8px}.red{color:var(--orange)}.green{color:var(--teal)}
+details{padding-top:10px}summary{cursor:pointer;color:var(--teal);font-weight:600;font-size:14px}
+#trace svg{min-width:790px;width:100%;height:auto;display:block}svg polyline{fill:none;stroke-linejoin:round;stroke-linecap:round}svg text{font-size:12px;font-family:inherit;fill:var(--light)}svg .label{font-size:14px;font-weight:600;fill:#18353f}svg .v{font-size:18px;font-weight:bold}svg rect[data-when]{cursor:crosshair}.tip{position:fixed;display:none;z-index:20;pointer-events:none;max-width:340px;white-space:pre;padding:8px 13px;border-radius:8px;background:#142e38;color:#fff;font-size:13px}.legend>.before{color:#087a6e}.legend>.after{color:#b35324}.muted{font-size:13px;color:var(--light)}#examples{display:flex;gap:9px;align-items:start;overflow-x:auto;padding:3px}
+#examples button{flex:1 0 83px;max-width:166px;padding:4px}#examples small{font-size:12px}#examples b,#examples small{display:block}img{display:block;width:100%;aspect-ratio:1;image-rendering:pixelated}.frame{overflow:hidden;display:block;aspect-ratio:1;background:black;border-radius:5px;margin:5px 0}.navTime{font-size:18px;font-weight:650;color:var(--teal)}
+#centers{gap:5px;margin-top:10px}#centers button{font-size:13px;padding:4px 9px}#centers .turn{border-color:#319f8f}.ribbon{display:grid;gap:5px;grid-template-columns:98px repeat(var(--n),minmax(41px,1fr));align-items:center;min-width:fit-content}.ribbon button{min-height:30px;border:none;padding:4px 7px;font-size:13px;white-space:nowrap}.ribbon span{text-align:center;font-size:12px;color:var(--light)}.ribbon button.tp{color:white;background:#007969}.ribbon button.fp{color:#994720;background:#ffdfcb}.ribbon button.fn{color:#415d99;background:#dde8fa}.ribbon button.tn{background:#eef2f1;color:#81918f}#forecastNote{min-height:45px}.box{background:#f4f7f7;border-radius:9px;padding:12px 16px;min-width:0}.box b{font-size:18px}.small{font-size:13px;color:var(--light)}
+footer{padding-top:25px;padding-bottom:46px}li{margin:6px 0}input{accent-color:var(--teal);max-width:100%}
+@media(max-width:880px){.cols,.three{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.stats div{padding:11px}nav>div{gap:17px}main,footer,nav>div{padding-left:14px;padding-right:14px}.card{padding:14px}.tools{gap:6px}.bars{grid-template-columns:52px minmax(0,1fr) 70px;gap:10px 8px}.tabs button,button,select{font-size:13px}h2{font-size:19px}.barTitle{flex-wrap:wrap;gap:4px}nav small{display:none}.ribbon{grid-template-columns:66px repeat(var(--n),47px)}.sub{font-size:12px}}
+</style></head><body>
+<nav><div><b>CRISP / LAB</b><a href="#start">误报与漏报</a><a href="#turn">联合拐点</a><a href="#timing">逐次预警</a><a href="#gallery">掩膜对照</a><a href="#protocol">方法</a><small>2026 · 12 · 22</small></div></nav>
+<main id="start"><header><div class="row"><div class="cap">T2I MASK　/　10 · 30 · 50 STEPS</div><span class="pill">4 类 · 已有 9,472 次采样 · 256 px</span></div>
+<h1>回看更长，能减少误报吗？</h1><p>保持预测目标不变，比较同一批时刻。延长回看窗口没有稳定减少误报。30 步联合拐点值得复查，匹配率仍可能继续变化。</p></header>
+<div class="stats"><div>主组 · 掩膜趋势误报<b>7 <em>→</em> 10 <em>→</em> 8</b>依次回看 10、30、50 步</div><div>复核组 · 掩膜趋势误报<b>11 <em>→</em> 15 <em>→</em> 16</b>每个窗口检验 56 个时刻</div><div>30 / 50 步联合转折<b>13 <em>/</em> 8</b>三组中心点计数，部分重叠</div><div>匹配率前后持续稳定<b>0 <em>/</em> 21</b>按变化 5、振幅 10 个百分点</div></div>
+<section id="compare"><div class="row title"><h2><span class="id">01</span>减少误报，也要看漏掉多少次</h2>
+<div class="tools"><select id="panel" aria-label="样本组"><option value="main">主组 · 64 种子</option><option value="check">复核 · 32 种子</option><option value="branch">原 600 续跑 · 32 种子</option></select><select id="rule" aria-label="信号"><option value="masks">掩膜历史</option><option value="lar">分层 LAR</option><option value="combined">掩膜 + LAR</option></select></div></div>
+<div class="card">
+<div class="row"><div class="tabs" id="methods"><button data-method="trend" class="chosen">拟合趋势</button><button data-method="majority">多数确认</button><button data-method="all">连续全部确认</button></div><div class="tools"><button id="candidate">查看 LAR 三次取二</button><select id="target" aria-label="预警定义"><option value="onset">新出现的匹配升、多样性降</option><option value="strict">持续升、首次转降</option><option value="material">较大变化</option></select></div></div>
+<p id="scopeInfo"></p>
+<div id="topChart" class="cols"></div>
+<div class="scroll gap" id="reportTable"></div><div class="note" id="comparison"></div>
+<details><summary>为什么切换比较方式后，10 步基线也会变化？</summary><p>拟合趋势时，三个窗口都用相同的训练和核对日期，排除历史长度不足的早期点，之后重新拟合原来的逻辑回归。多数确认和连续确认直接复用上一轮已锁定的 10 步信号，只过滤警报，不重新拟合。每种比较方式内部的三行可以直接对照。</p></details>
+</div></section>
+<section id="turn"><div class="row title"><h2><span class="id">02</span>验证 loss 与多样性何时一起转向？</h2><div class="tools"><select id="group" aria-label="缺陷"></select><select id="curvePanel" aria-label="拐点样本组"><option value="main">主组</option><option value="check">复核组</option><option value="branch">原 600 续跑</option></select></div></div>
+<div class="card">
+<div class="row"><div class="tabs" id="widths"><button data-win="10">10 步</button><button data-win="30" class="chosen">30 步</button><button data-win="50">50 步</button></div>
+<div class="tools"><button id="prev">−10</button><span class="navTime" id="pivot"></span><button id="next">+10</button><button id="nextTurn">下个联合拐点</button></div></div>
+<div id="centers" class="tools"></div>
+<div class="row gap"><div class="legend"><span>● 逐 10 步实测</span><span class="before">━ 拐点前拟合</span><span class="after">━ 拐点后拟合</span><span>◇ 联合拐点</span></div><div class="tools"><label class="sub" for="band">平台判定</label><select id="band"><option value="5">变化 ≤ 5 pp · 振幅 ≤ 10 pp</option><option value="3">变化 ≤ 3 pp · 振幅 ≤ 6 pp</option><option value="10">变化 ≤ 10 pp · 振幅 ≤ 20 pp</option></select></div></div>
+<div class="scroll" id="trace"></div><div class="note" id="turnNote"></div>
+<div class="three gap" id="changes"></div>
+<p>绿色斜线和橙色斜线用各自区间的全部观测拟合，中间的实测点两边共用。虚线右端是最早可确认步数。浅色的区间用于回顾，不能提前拿来决定是否停训。pp 表示百分点。</p>
+<details><summary>查看全部联合拐点及重采样支持比例</summary><div id="turnTable" class="scroll gap"></div><p>只统计两段方向同时翻转的位置。相邻位置会共享观测。每次重采样都保留同一条时间线上相同的生成种子，验证掩膜按原图成组重采样。支持比例只描述当前有限样本的敏感性。</p></details>
+</div></section>
+<section id="timing"><div class="row title"><h2><span class="id">03</span>逐次看预警，提前量固定为 10 步</h2><div class="tools"><select id="tableGroup" aria-label="逐次预警缺陷"></select><select id="tablePanel" aria-label="逐次预警样本组"><option value="main">主组</option><option value="check">复核</option><option value="branch">原 600 续跑</option></select></div></div>
+<div class="card"><div class="row"><strong id="signal"></strong><div class="legend"><span><i class="sq" style="background:#007969"></i>命中</span><span><i class="sq" style="background:#ffdfcb"></i>误报</span><span><i class="sq" style="background:#dde8fa"></i>漏报</span><span><i class="sq" style="background:#eef2f1"></i>正确静默</span></div></div>
+<p>列为预警发出时间 t，核对目标为 t + 10。点击任一格查看该次变化。样本组和缺陷与上方联动。</p><div class="scroll gap" id="matrix"></div><div id="forecastNote" class="note"></div></div>
+</section>
+<section id="gallery"><div class="row title"><h2><span class="id">04</span>同种子的掩膜如何改变？</h2><div class="tools"><select id="maskSeed" aria-label="掩膜生成种子"></select><button id="other">换一张</button><select id="zoom" aria-label="显示方式"><option value="same">同倍率居中</option><option value="fit">统一轮廓长边</option><option value="raw">原始位置</option></select></div></div><div class="card"><div id="stripNote"></div><div id="examples" class="gap"></div><p>与第 02 节中心、窗口和样本组同步。下方标注前景像素数和单张归一化匹配得分。原始二值图已内嵌。</p></div></section>
+<section id="protocol"><div class="row title"><h2><span class="id">05</span>核验口径</h2></div>
+<div class="card"><ul>
+<li>主组和复核组共享四类完整重跑权重和验证损失，在 550–750 步使用不同的生成种子与设备。原 600 续跑单独统计 600–700 步。四类每 10 步采集，共 212 个观测。尺度归一化至原始画布长边 256 像素。</li>
+<li>三个趋势都用线性拟合。30 步用 4 点，50 步用 6 点。比较前后两个截至当时的斜率特征，每次留出一种缺陷，用其他三种的主组历史拟合模型，发报阈值为拟合组分数的第 75 百分位。分数未经概率校准。</li>
+<li>主目标是下一段出现匹配上升且多样性下降，且前一段没有同时出现。严格目标另要求前一段匹配已升且多样性未降。较大变化要求匹配至少升 5 个百分点且多样性至少降 0.02。所有预警在接入验证损失前冻结。</li>
+<li>匹配为与各同产品训练模板进行刚性对齐后的目标缺陷识别率，并列平分。多样性为有效样本两两对齐后的 1 − 平均最佳 IoU。验证损失为 3 张真实留出掩膜、每张 4 档噪声的平均速度 MSE。</li>
+<li>数据量较小，各位置与面板不能当作独立实验。这里只分析历史数据，无新增采样。后续 Grid 与 Leather 的 5,000 张分类对比尚未启动。</li>
+</ul></div></section>
+</main><footer><a href="README.md">研究笔记</a>　<a href="report/rates.csv">预警结果</a>　<a href="stability/uncertainty.csv">拐点与不确定性</a>　<a href="checks/ready.csv">下游输入清单</a></footer>
+<div class="tip" id="tip"></div>
+<script type="application/json" id="source">__PAYLOAD__</script>
+<script>
+'use strict';
+const $=x=>document.getElementById(x),D=JSON.parse($('source').textContent),keys=Object.keys(D.panels),widths=[10,30,50],modes=['main','check','branch'];
+const f=(x,d=2)=>x==null?'—':Number(x).toFixed(d),pct=(x,d=1)=>x==null?'—':f(x*100,d)+'%',sgn=(x,d=2)=>(x>0?'+':'')+f(x,d),avg=a=>a.reduce((a,b)=>a+b,0)/a.length;
+const fill=(id,v)=>$(id).innerHTML=v,table=(h,body)=>'<table><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>',tr=(v,active)=>'<tr class="'+(active?'pick':'')+'">'+v.map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+const green='#007769',orange='#c05528',blue='#3064a8',violet='#7952b1';
+let method='trend',w=30,anchor=630,g='leather/cut',panel='main',selStep=630,selWin=30;
+const curve=()=>D.panels[g][panel],rule=()=>$('rule').value,target=()=>$('target').value;
+const methods={trend:'拟合趋势',majority:'多数确认',all:'连续全部确认'},rules={masks:'掩膜历史',lar:'分层 LAR',combined:'掩膜 + LAR'};
+const selectRows=()=>D.decisions.filter(r=>r.mode===panel&&r.rule===rule()&&r.strategy===method);
+function rates(a){
+ const tp=a.filter(r=>r.alert&&r[target()]).length,events=a.filter(r=>r[target()]).length,fp=a.filter(r=>r.alert).length-tp;
+ return {tp,fp,fn:events-tp,n:a.length,events,tn:a.length-events-fp}
+}
+function options(){
+ $('panel').value=$('curvePanel').value=$('tablePanel').value=panel;
+ $('group').value=$('tableGroup').value=g;
+ document.querySelectorAll('[data-method]').forEach(b=>b.classList.toggle('chosen',b.dataset.method===method));
+ document.querySelectorAll('[data-win]').forEach(b=>b.classList.toggle('chosen',+b.dataset.win===w))
+}
+function compare(){
+ const a=selectRows(),counts=widths.map(k=>rates(a.filter(r=>r.window===k))),n=counts[0].n,p=counts[0].events;
+ const words=method==='trend'?'用窗口内全部观测拟合斜率，三种窗口均按共同时间点重新拟合。':method==='majority'?'固定上一轮的分数，最近 1、3、5 次分别至少 1、2、3 票才提醒。':'固定上一轮的分数，最近 1、3、5 次必须全部超过阈值才提醒。';
+ $('scopeInfo').textContent=words+' 本面板有 '+n+' 次相同的可核对时刻，其中 '+p+' 次为实际事件。';
+ function bars(field,title,c,den,tail){
+  let bars=counts.map((r,i)=>`<label>${widths[i]} 步</label><div class="bar"><b style="background:${c};width:${den?100*r[field]/den:0}%">${r[field]||''}</b></div><span>${r[field]} / ${den}</span>`).join('');
+  return `<div><div class="barTitle"><h3>${title}</h3><small>${tail}</small></div><div class="bars">${bars}</div></div>`
+ }
+ fill('topChart',bars('fp','误报次数 ↓',orange,n-p,'分母为未发生事件的时刻')+bars('tp','命中次数 ↑',green,p,'分母为实际事件数'));
+ fill('reportTable',table(['回看长度','提醒','命中','误报','漏报','误报率','精确率','召回率'],counts.map((r,i)=>tr([widths[i]+' 步',r.tp+r.fp,r.tp,r.fp,r.fn,pct(r.fp/(n-p)),r.tp+r.fp?pct(r.tp/(r.tp+r.fp)):'—',p?pct(r.tp/p):'—'],widths[i]===w)).join('')));
+ const result=counts.slice(1).map((r,i)=>`<b>${widths[i+1]} 步</b>　误报 ${sgn(r.fp-counts[0].fp,0)}，命中 ${sgn(r.tp-counts[0].tp,0)}`);
+ fill('comparison','相对同口径的 10 步　'+result.join('　｜　')+(method==='majority'&&rule()==='lar'?'。三次取二的检验使用相同的已锁定信号，仍有较多误报。':'。'));
+}
+
+function turns(){return D.turns.filter(r=>r.mode===panel&&r.group===g&&r.window===w)}
+function fit(data,k){
+ const p=data.length-1,mu=avg(data.map(x=>x[k])),xx=data.map((r,i)=>i-p/2),scale=xx.reduce((v,a,i)=>v+a*data[i][k],0)/xx.reduce((v,a)=>v+a*a,0);
+ return [mu-p/2*scale,mu+p/2*scale]
+}
+function draw(){
+ const rows=curve(),valid=turns(),N=rows.length,first=valid[0].step,last=valid.at(-1).step;
+ anchor=Math.max(first,Math.min(last,anchor));
+ const r=valid.find(x=>x.step===anchor),now=rows.find(x=>x.step===anchor);
+ const left=rows.filter(x=>x.step>=anchor-w&&x.step<=anchor),right=rows.filter(x=>x.step>=anchor&&x.step<=anchor+w);
+ const mark=$('band').value,stable='stable'+(mark==='5'?'':mark);
+ const moments=valid.filter(x=>x.joint);
+ fill('centers',valid.map(x=>`<button class="${x.step===anchor?'chosen ':''}${x.joint?'turn':''}" data-pivot="${x.step}">${x.joint?'◇ ':''}${x.step}</button>`).join(''));
+ $('pivot').textContent=anchor+' 步';$('nextTurn').disabled=!moments.length;$('prev').disabled=anchor===first;$('next').disabled=anchor===last;
+ let W=1180,H=407,l=206,e=1148,t=53,dy=106,h=86;
+ const x=s=>l+(s-rows[0].step)/(rows.at(-1).step-rows[0].step)*(e-l),gap=(e-l)/(N-1);
+ const text=(a,b,str,prop='')=>`<text x="${a}" y="${b}" ${prop}>${str}</text>`;
+ let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="验证损失、多样性与匹配率及前后窗口趋势"><rect x="${x(anchor-w)}" y="41" width="${x(anchor)-x(anchor-w)}" height="319" fill="#edf7f3"/><rect x="${x(anchor)}" y="41" width="${x(anchor+w)-x(anchor)}" height="319" fill="#fef3e9"/>`;
+ svg+=text(5,22,'中心点读数','style="font-weight:650;fill:#375667"')+text(x(anchor),21,'中心 '+anchor,'text-anchor="middle" style="font-weight:650;fill:#182e3c"')+text(x(r.known),38,'确认 '+r.known,'text-anchor="middle" style="font-weight:650;fill:#a74924"');
+ for(const item of rows){
+  const a=x(item.step);svg+=`<path d="M${a} 41 V360" stroke="#dbe3e4" stroke-dasharray="2 5"/>`;
+  svg+=text(a,H-24,item.step,'text-anchor="middle"');
+ }
+ for(const hit of moments)svg+=text(x(hit.step),H-8,'◆','text-anchor="middle" style="fill:#0b8d78"');
+ const metrics=[['loss','验证 loss · MSE',violet,v=>f(v,5)],['diversity','形状多样性',blue,v=>f(v,4)],['match','尺度归一化匹配率',green,v=>pct(v,2)]];
+ metrics.forEach(([k,title,c,fmt],j)=>{
+   const a=fit(left,k),b=fit(right,k),raw=rows.map(r=>r[k]),values=[...raw,...a,...b],mn=Math.min(...values),mx=Math.max(...values),top=t+dy*j;
+   const y=v=>top+h-3-(h-6)*(v-mn)/(mx-mn||1);
+   for(const v of [mn,mx])svg+=text(l-10,y(v)+4,fmt(v),'text-anchor="end"')+`<path d="M${l} ${y(v)} H${e}" stroke="#e2e8e9"/>`;
+   svg+=text(5,top+26,title,'class="label"')+text(5,top+55,fmt(now[k]),`class="v" style="fill:${c}"`);
+   svg+=`<polyline points="${rows.map(q=>x(q.step)+','+y(q[k])).join(' ')}" stroke="${c}" stroke-width="2.1" opacity=".65"/>`;
+   for(const [part,data,col]of [[a,left,green],[b,right,orange]])svg+=`<polyline points="${x(data[0].step)},${y(part[0])} ${x(data.at(-1).step)},${y(part[1])}" stroke="${col}" stroke-width="3.2"/>`;
+   for(const q of rows)svg+=`<circle cx="${x(q.step)}" cy="${y(q[k])}" r="${q.step===anchor?5:3.5}" stroke="white" stroke-width="1.25" fill="${c}"/>`
+ });
+ svg+=`<path d="M${x(anchor)} 27 V362" stroke="#213b4d" stroke-dasharray="4 3"/><path d="M${x(r.known)} 41 V362" stroke="${orange}" stroke-dasharray="5 3"/><path id="cross" d="M0 42 V361" stroke="#203c4d" opacity="0"/>`;
+ for(const row of rows)svg+=`<rect data-when="${row.step}" data-x="${x(row.step)}" x="${x(row.step)-gap/2}" y="41" width="${gap}" height="349" fill="transparent" data-tip="${[row.step+' 步',...metrics.map(([k,n,c,fmt])=>n+'  '+fmt(row[k]))].join('&#10;')}"/>`;
+ fill('trace',svg+'</svg>');
+ const xTurn=!!r.joint;
+ $('turnNote').className='note'+(xTurn?'':' warn');
+ fill('turnNote',`<b>${anchor} 步${xTurn?'符合':'不符合'}联合拐点，${r.known} 步才可核验。</b>　匹配率在中心前${r[stable]?'稳定':'波动'}、中心后${r[stable+'_after']?'稳定':'波动'}。联合转折的重采样支持比例为 ${pct(r.joint_support)}。本窗口有 ${moments.length} 个符合的中心点。`);
+ fill('changes',metrics.map(([k,title,col])=>{
+  const a=r[k+'_before'],b=r[k+'_after'],str=n=>k==='match'?sgn(100*n)+' pp':sgn(n,k==='loss'?6:4);
+  const sub=k==='match'?'实测振幅 '+f(100*r.span_before,2)+' → '+f(100*r.span_after,2)+' pp':'该项转向的重采样支持比例 '+pct(r[k==='loss'?'loss_support':'diversity_support']);
+  return `<div class="box"><small>${title} · 每 ${w} 步拟合变化</small><div><b style="color:${col}">${str(a)} → ${str(b)}</b></div><small>${sub}</small></div>`
+ }).join(''));
+ fill('turnTable',table(['缺陷','中心','确认','拐点前匹配','拐点后匹配','转折支持比例','前后均稳定'],D.turns.filter(d=>d.window===w&&d.mode===panel&&d.joint).map(d=>tr([`<button data-jump="${d.group}" data-c="${d.step}">${d.group}</button>`,d.step,d.known,d[stable]?'稳定':'波动',d[stable+'_after']?'稳定':'波动',pct(d.joint_support),d[stable]&&d[stable+'_after']?'是':'否'],d.group===g&&d.step===anchor)).join('')));
+ const prior=+$('maskSeed').value,n=rows[0].images.length;
+ if($('maskSeed').options.length!==n)fill('maskSeed',Array.from({length:n},(_,j)=>`<option value="${j}">${rows[0].seed+j}</option>`).join(''));
+ $('maskSeed').value=prior%n;gallery()
+}
+function gallery(){
+ const idx=+$('maskSeed').value,rows=curve().filter(d=>Math.abs(d.step-anchor)<=w);
+ fill('stripNote',`<b>${g} · 种子 ${rows[0].seed+idx}</b>　<span class="sub">${rows[0].step} 至 ${rows.at(-1).step} 步，点击缩略图可将该步设为中心。</span>`);
+ fill('examples',rows.map(r=>{const m=r.images[idx];return `<button data-pivot="${r.step}" class="${r.step===anchor?'chosen':''}"><b>${r.step}</b><span class="frame"><img alt="${g}  第 ${r.step} 步" src="data:image/png;base64,${m[0]}"></span><small>${m[2]} px</small><small>${m[3]?'匹配 '+f(m[1],2):'无效'}</small></button>`}).join(''));
+ const scale=$('zoom').value;if(scale==='raw')return;
+ const imgs=[...$('examples').querySelectorAll('img')];
+ Promise.all(imgs.map(im=>im.decode())).then(()=>{
+  if(imgs.some(im=>!im.isConnected))return;
+  const boxes=imgs.map(im=>{const cv=document.createElement('canvas');cv.width=cv.height=256;let c=cv.getContext('2d');c.drawImage(im,0,0);const pix=c.getImageData(0,0,256,256).data;
+    let a=256,b=256,h=-1,v=-1;for(let i=0;i<65536;i++)if(pix[4*i]>127){let x=i%256,y=i>>8;a=Math.min(a,x);b=Math.min(b,y);h=Math.max(h,x);v=Math.max(v,y)}
+    return [Math.max(1,h-a+1,v-b+1),(h+a)/2,(v+b)/2]});
+  const longest=Math.max(...boxes.map(b=>b[0]));
+  imgs.forEach((im,i)=>{const [len,x,y]=boxes[i],q=205/(scale==='same'?longest:len);im.style.transform=`translate(${(127.5-x)*q/2.56}%,${(127.5-y)*q/2.56}%) scale(${q})`})
+ }).catch(()=>{})
+}
+function matrix(){
+ const v=selectRows().filter(r=>r.group===g),times=v.filter(r=>r.window===10).map(r=>r.step);
+ if(!times.includes(selStep))selStep=times[0];
+ let html=`<div class="ribbon" style="--n:${times.length}"><span>发报步</span>${times.map(s=>'<span>'+s+'</span>').join('')}`;
+ for(const win of widths){
+  html+='<span>'+win+' 步</span>';
+  for(const t of times){
+   let d=v.find(q=>q.step===t&&q.window===win),y=d[target()],k=d.alert?(y?'tp':'fp'):(y?'fn':'tn');
+   html+=`<button data-t="${t}" data-win2="${win}" style="${win===selWin&&selStep===t?'outline:2px solid #173641':''}" class="${k}">${({tp:'命中',fp:'误报',fn:'漏报',tn:'·'})[k]}</button>`;
+  }
+ }
+ fill('matrix',html+'</div>');
+ const z=v.find(r=>r.step===selStep&&r.window===selWin),a=curve().find(d=>d.step===selStep),b=curve().find(d=>d.step===selStep+10);
+ const desc=method==='trend'?'分数 '+f(z.score,3)+'，阈值 '+f(z.cutoff,3):'最近 '+selWin/10+' 次有 '+z.votes+' 票';
+ fill('signal',methods[method]+' · '+rules[rule()]+' · '+$('target').selectedOptions[0].text);
+ fill('forecastNote',`<b>${selStep} → ${selStep+10} 步</b>　回看 ${selWin} 步，${desc}。${z.alert?'预警':'未预警'}，${z[target()]?'发生':'未发生'}目标事件。<br>匹配率 ${sgn(100*(b.match-a.match))} pp　多样性 ${sgn(b.diversity-a.diversity,4)}　验证 loss ${sgn(b.loss-a.loss,5)}。`)
+}
+function render(){options();compare();matrix();draw()}
+for(const id of ['group','tableGroup']){
+ fill(id,keys.map(k=>`<option value="${k}">${k}</option>`).join(''));
+ $(id).onchange=e=>{g=e.target.value;render()}
+}
+for(const id of ['panel','curvePanel','tablePanel'])$(id).onchange=e=>{panel=e.target.value;render()};
+$('candidate').onclick=()=>{method='majority';$('rule').value='lar';$('target').value='onset';w=30;render()};
+$('target').onchange=$('rule').onchange=()=>{compare();matrix()};
+$('band').onchange=draw;$('zoom').onchange=$('maskSeed').onchange=gallery;
+$('other').onclick=()=>{$('maskSeed').selectedIndex=($('maskSeed').selectedIndex+1)%$('maskSeed').length;gallery()};
+$('prev').onclick=()=>{anchor-=10;draw()};$('next').onclick=()=>{anchor+=10;draw()};
+$('nextTurn').onclick=()=>{const a=turns().filter(r=>r.joint);if(a.length){anchor=(a.find(x=>x.step>anchor)||a[0]).step;draw()}};
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-method],[data-win],[data-pivot],[data-t],[data-when],[data-jump]');if(!el)return;let a=el.dataset;
+ if(a.method){method=a.method;render()}
+ else if(a.win){w=+a.win;selWin=w;render()}
+ else if(a.t){selWin=+a.win2;selStep=+a.t;matrix()}
+ else if(a.jump){g=a.jump;anchor=+a.c;render()}
+ else{anchor=+(a.pivot||a.when);selStep=anchor;selWin=w;matrix();draw()}
+ $('tip').style.display='none'
+});
+document.addEventListener('pointermove',e=>{
+ const obj=e.target.closest('[data-tip]'),t=$('tip');
+ if(!obj){t.style.display='none';$('cross').style.opacity=0;return}
+ $('cross').setAttribute('transform','translate('+obj.dataset.x+' 0)');$('cross').style.opacity=.56;
+ t.textContent=obj.dataset.tip;t.style.display='block';t.style.left=Math.max(5,Math.min(innerWidth-t.offsetWidth-7,e.clientX+11))+'px';t.style.top=Math.max(5,Math.min(innerHeight-t.offsetHeight-7,e.clientY+12))+'px'
+});
+render();
+</script></body></html>

@@ -26,6 +26,8 @@
 
 [t2i_masks.py](t2i_masks.py) 在合成掩膜上检查边界、重复、面积分布和刚性对齐 IoU，并导出可用于 Img2Img 的候选掩膜。[训练和复算说明](../docs/T2I_MASKS.md)记录了对照条件。
 
+[趋势与联合拐点](../docs/T2I_TRENDS.md)复用已存的 256 像素掩膜距离矩阵。[趋势评估](t2i_trends.py)先锁定预测，再接入验证损失。[重采样](t2i_trend_checks.py)检查投票和拐点的稳定性，[离线页面](t2i_trend_view.py)展示误报、漏报、前后趋势和同种子样本。
+
 [形状多样性与提前预警](../docs/T2I_WARNING.md)使用 [t2i_diversity](t2i_diversity.py) 计算逐种子距离，[t2i_warning](t2i_warning.py) 固定预测，[复核程序](t2i_warning_audit.py) 关联验证损失，再做[稳定性检验](t2i_warning_stability.py)。[原页面入口](t2i_dense_view.py)加 `--warning` 就可构建带联动曲线和预警点的第 03 节。
 
 [每 10 步的分层研究](../docs/T2I_DENSE.md)复用原始 LoRA 和训练探针。分开记录完整重跑、从原 600 步续跑和原始端点替换。可从本机存档单独重算统计和交互页。
