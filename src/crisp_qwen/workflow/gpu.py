@@ -11,6 +11,10 @@ from crisp_qwen.core.io import locked, read, require
 BASE = {"train": 20480, "render": 20480, "cache": 20480, "loc": 8192, "cls": 4096}
 
 
+class Busy(RuntimeError):
+    """No selected GPU has enough free memory. Other categories would fail for the same reason."""
+
+
 def kind(stage, key):
     if stage != "eval":
         return stage

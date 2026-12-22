@@ -34,6 +34,7 @@ def closure(repo, scripts, modules=()):
         tree = ast.parse((repo / rel).read_bytes(), filename=str(rel))
         for n in ast.walk(tree):
             if isinstance(n, ast.ImportFrom):
+                require(not n.level, f"Use absolute imports in {rel}")
                 names = [n.module or ""] + [f"{n.module}.{s.name}" for s in n.names]
             elif isinstance(n, ast.Import):
                 names = [s.name for s in n.names]

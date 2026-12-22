@@ -8,6 +8,12 @@ from crisp_qwen.core.io import ROOT, read, require
 
 PROFILES = ROOT / "configs/datasets"
 
+KEYS = {
+    *("name", "layout", "root_env", "masks_env", "labels", "category", "splits", "size"),
+    *("mask_suffix", "normals_per_label"),
+    *("resize", "background", "prompt", "min_mask_area", "mask_directories"),
+}
+
 
 def component(name):
     require(
@@ -23,6 +29,8 @@ def profile(name):
         path = ROOT / "profile.json"
     spec = read(path if path.suffix == ".json" else PROFILES / (component(name) + ".json"))
     component(spec["name"])
+    unknown = spec.keys() - KEYS
+    require(not unknown, f"Unknown profile keys: {sorted(unknown)}")
     require(spec["size"] == 256, "The Qwen edit model currently requires a 256 x 256 canvas")
     labels = spec["labels"]
     if labels != "discover":

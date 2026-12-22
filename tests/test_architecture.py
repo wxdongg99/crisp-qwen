@@ -18,6 +18,8 @@ from crisp_qwen.workflow.provenance import revision
 def imports(path):
     for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(n, ast.ImportFrom):
+            if n.level:
+                raise AssertionError(f"Use absolute imports in {path}")
             yield n.module or ""
             for symbol in n.names:
                 yield f"{n.module}.{symbol.name}"

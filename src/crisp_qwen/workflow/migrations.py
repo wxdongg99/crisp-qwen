@@ -1,6 +1,6 @@
 """Read historical plans without changing them. Keep old receipts tied to the exact plan bytes."""
 
-from crisp_qwen.workflow.integrity import VERSIONS, validate
+from crisp_qwen.workflow.integrity import VERSIONS, differing, validate
 
 from datetime import datetime, timezone
 from crisp_qwen.core.io import ROOT, read, require, atomic_text
@@ -50,9 +50,10 @@ def authenticate(config, saved, metadata, args, retry):
             return
     elif not saved or "code" in saved:
         config["code"] = metadata
+    changed = differing(saved or {}, config)
     require(
-        saved is None or retry or saved == config,
-        "Experiment settings or source revision changed. Use a new run directory.",
+        saved is None or retry or not changed,
+        f"Experiment settings or source revision changed: {changed}. Use a new run directory.",
     )
 
 

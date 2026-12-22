@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from crisp_qwen.core.hashing import checksum as checksum
-from crisp_qwen.core.io import atomic_json, locked, read, require
+from crisp_qwen.core.io import ROOT, atomic_json, locked, read, require
 from crisp_qwen.core.reports import aggregate as aggregate, markdown as markdown, flat, runtime_id
 from crisp_qwen.data.spec import component, profile
 
@@ -219,7 +219,8 @@ def apply_dispatch(args):
         not args.categories and not args.category and not args.export_workers and not args.collect,
         "The dispatch already names its categories",
     )
-    args.dataset = args.dataset or payload["spec"]["name"]
+    bundled = "profile.json" if (ROOT / "profile.json").is_file() else payload["spec"]["name"]
+    args.dataset = args.dataset or bundled
     require(profile(args.dataset) == payload["spec"], "Dataset profile changed")
     require(runtime_id(revisions()) == payload["code"], "Code differs from the exported job plan")
     require(args.worker.split("/")[-1] == str(payload["workers"]), "Use the worker count in the dispatch")

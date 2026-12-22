@@ -10,6 +10,7 @@ from crisp_qwen.workflow.registry import resolve
 from crisp_qwen.data.masks.policy import minimum, MODES
 from crisp_qwen.workflow.snapshot import INTERNAL, bootstrap, pin
 from crisp_qwen.core.io import ROOT
+from crisp_qwen.workflow.gpu import Busy
 from crisp_qwen.workflow.plan import options
 from crisp_qwen.workflow.stages import Experiment as Experiment
 from crisp_qwen.core.io import atomic_json, locked, read, require
@@ -90,7 +91,7 @@ def execute(args, expected=None):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument("--run", type=Path, required=True)
     p.add_argument(
         "--export-workers", type=int, help="Write a portable dispatch.json for N machines and exit"
@@ -203,7 +204,7 @@ def main():
             try:
                 execute(item, expected.get(name))
             except (ValueError, RuntimeError, OSError) as exc:
-                if not a.keep_going or a.dry_run:
+                if not a.keep_going or a.dry_run or isinstance(exc, Busy):
                     raise
                 failures[name] = str(exc)
                 atomic_json(failure_file, failures)

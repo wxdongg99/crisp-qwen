@@ -1,6 +1,7 @@
 """Exercise the operator-facing workflow through real CLI and process boundaries."""
 
 import os
+import json
 import signal
 import subprocess
 import sys
@@ -80,6 +81,65 @@ class ExperimentCLI(unittest.TestCase):
             m.paste(1, (0, 0, w, w))
             m.save(bank / f"{i}.png")
         return bank
+
+    def test_custom_dispatch_bundles_the_only_profile(self):
+        self.make()
+        spec = dict(read(ROOT / "configs/datasets/visa.json"), name="external")
+        path = self.dir / "custom.json"
+        path.write_text(json.dumps(spec))
+        self.call("--dataset", path, "--categories", "all", "--stages", "data", "--export-workers", "1")
+        plan = self.run_dir / "dispatch.json"
+        path.unlink()
+        worker = self.dir / "worker"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(ROOT / "scripts/experiment.py"),
+                "--run",
+                str(worker),
+                "--plan",
+                str(plan),
+                "--stages",
+                "data",
+                "--root",
+                str(self.source),
+                "--masks",
+                str(self.masks),
+            ],
+            cwd=self.dir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(read(worker / "part/experiment.json")["spec"], spec)
+
+    def test_mistyped_options_rejected(self):
+        import json
+
+        self.assertIn("unrecognized arguments", self.call("--refresh", "--resume", ok=False))
+        path = self.dir / "custom.json"
+        path.write_text(json.dumps(dict(read(ROOT / "configs/datasets/visa.json"), min_mask_aera=50)))
+        self.assertIn(
+            "min_mask_aera",
+            self.call("--dataset", path, "--category", "part", "--stages", "data", ok=False),
+        )
+
+    def test_busy_batch_stops_before_second_category(self):
+        self.make("a")
+        self.make("b")
+        self.call("--categories", "a", "b", "--stages", "data")
+        probe = self.dir / "nvidia-smi"
+        probe.write_text("#!/bin/sh\necho '0, 50'\n")
+        probe.chmod(0o755)
+        self.env["PATH"] = str(self.dir) + os.pathsep + self.env["PATH"]
+        result = self.call(
+            "--categories", "a", "b", "--resume", "--stages", "cache", "--keep-going", ok=False
+        )
+        self.assertIn("GPU 0 needs", result)
+        self.assertFalse((self.run_dir / "batch-failures.json").exists())
 
     def test_first_prepare_failure_can_change_settings_but_success_cannot(self):
         bank = self.make()

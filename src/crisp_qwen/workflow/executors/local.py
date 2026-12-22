@@ -9,8 +9,8 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-from crisp_qwen.workflow.gpu import Admission, kind
-from crisp_qwen.workflow.integrity import MANIFEST, validate
+from crisp_qwen.workflow.gpu import Admission, Busy, kind
+from crisp_qwen.workflow.integrity import MANIFEST, differing, validate
 from crisp_qwen.workflow.migrations import verify_receipt
 from crisp_qwen.core.io import ROOT, atomic_json, read, require
 from crisp_qwen.core.hashing import digest
@@ -98,7 +98,10 @@ class Runner:
             saved = read(path)
             if "plan_sha" in saved:
                 verify_receipt(self.root / "experiment.json", saved)
-            require(saved["files"] == files(job.outputs), f"Changed outputs of {job.key}")
+            now = files(job.outputs)
+            changed = differing(saved["files"], now)
+            moved = " Was the run directory moved?" if saved["files"].keys().isdisjoint(now) else ""
+            require(not changed, f"Changed outputs of {job.key}: {changed[:3]}.{moved}")
             print("verified", job.key, flush=True)
             return False
         if stage not in self.stages:
@@ -134,6 +137,7 @@ class Runner:
         pending = [j for j in jobs if self.pending(stage, j)]
         running = {}
         leases = {}
+        ask = {}
         waiting = None
         retried = set()
         try:
@@ -144,8 +148,12 @@ class Runner:
                         continue
                     job = pending[0]
                     if not (job.cpu or self.dry or stage == "data"):
-                        lease = self.admission.reserve(gpu, kind(stage, job.key))
+                        task = kind(stage, job.key)
+                        if time.monotonic() < ask.get((gpu, task), 0):
+                            continue
+                        lease = self.admission.reserve(gpu, task)
                         if not lease:
+                            ask[gpu, task] = time.monotonic() + min(5, self.wait or 5)
                             continue
                         leases[gpu] = lease
                     waiting = None
@@ -188,7 +196,7 @@ class Runner:
                         waiting = time.monotonic()
                         print(self.admission.status, flush=True)
                     if time.monotonic() - waiting >= self.wait:
-                        raise RuntimeError(
+                        raise Busy(
                             self.admission.status + ". Select another GPU or use --wait-for-gpu MINUTES."
                         )
                     time.sleep(min(1, self.wait))
