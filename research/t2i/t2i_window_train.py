@@ -48,7 +48,7 @@ class EachStep(Observer):
         return fresh
 
 
-def dense_records(root, job, seed):
+def dense_records(root, job, seed, *, order_for=None, extra_identity=()):
     """Check correspondence to the real sampler, every optimizer transition, timer and file."""
     i = job["index"]
     path = root / "observations" / f"{seed}-{i}"
@@ -60,7 +60,7 @@ def dense_records(root, job, seed):
         digest(root / "research/t2i" / f"t2i_{f}.py") for f in ("gain_train", "gain_bank", "window_train")
     ]
     require(
-        launch["key"] == done["key"] == fingerprint([job, seed, END, SOURCE_SHA, *code])
+        launch["key"] == done["key"] == fingerprint([job, seed, END, SOURCE_SHA, *code, *extra_identity])
         and all(r["index"] == i and r["seed"] == seed for r in (launch, trace, data))
         and launch["trainer"] == SOURCE_SHA
         and data["group"] == job["group"]
@@ -87,7 +87,8 @@ def dense_records(root, job, seed):
     )
     skipped = 0
     previous = None
-    order = batches(len(sources), seed)
+    order = batches(len(sources), seed) if order_for is None else order_for(sources)
+    require(len(order) == END, "Incomplete sampler plan")
     for s, (event, batch, ids) in enumerate(zip(data["signals"], trace["updates"], order), 1):
         used = sorted(set(sources[k] for k in ids))
         require(

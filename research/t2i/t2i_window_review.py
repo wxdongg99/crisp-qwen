@@ -30,6 +30,11 @@ def inventory(root):
 def release(root, source):
     key = control_key(root)
     require(read(root / "locked/lock.json")["online"], "No dense choices")
+    copy_inputs(root, source, key)
+
+
+def copy_inputs(root, source, key):
+    """Release the original dense reference tensors for an already sealed family."""
     old = source / "review/input"
     index = read(old / "index.json")
     require(
@@ -60,7 +65,10 @@ def release(root, source):
 
 
 def verify_inputs(root):
-    key = control_key(root)
+    return check_inputs(root, control_key(root))
+
+
+def check_inputs(root, key):
     path = root / "review/input"
     index = read(path / "index.json")
     require(

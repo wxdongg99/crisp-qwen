@@ -95,22 +95,15 @@ def timing(model, params, initial, bank, batches, mode, every=1):
     return np.asarray(runs[3:]), losses, torch.cat([p.detach().flatten() for p in params])
 
 
-def run(args):
+def build_model(model, checkpointing):
     import torch
-    from safetensors.torch import load_file
     from peft import LoraConfig
     from diffusers import QwenImage21Pipeline
 
-    require(
-        args.count > 0
-        and args.every > 0
-        and (args.every == 1 or (args.windows and args.count % args.every == 0)),
-        "Subsampling requires --windows and complete sampling intervals",
-    )
     torch.manual_seed(23)
     torch.use_deterministic_algorithms(True)
     pipe = QwenImage21Pipeline.from_pretrained(
-        str(args.model), vae=None, text_encoder=None, torch_dtype=torch.bfloat16, local_files_only=True
+        str(model), vae=None, text_encoder=None, torch_dtype=torch.bfloat16, local_files_only=True
     )
     net = pipe.transformer.requires_grad_(False).cuda()
     net.add_adapter(
@@ -122,11 +115,25 @@ def run(args):
             target_modules=["to_q", "to_k", "to_v", "to_out.0"],
         )
     )
-    if args.checkpointing:
+    if checkpointing:
         net.enable_gradient_checkpointing()
     params = [p for p in net.parameters() if p.requires_grad]
     require(len(params) == 256 and {p.dtype for p in params} == {torch.bfloat16}, "Mismatched LoRA")
     init = [p.detach().clone() for p in params]
+    return net, params, init
+
+
+def run(args):
+    import torch
+    from safetensors.torch import load_file
+
+    require(
+        args.count > 0
+        and args.every > 0
+        and (args.every == 1 or (args.windows and args.count % args.every == 0)),
+        "Subsampling requires --windows and complete sampling intervals",
+    )
+    net, params, init = build_model(args.model, args.checkpointing)
     jobs = read(args.root / "bank/plan.json")
     for i in args.indices:
         job = jobs[i]

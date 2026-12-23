@@ -47,6 +47,10 @@ class NoiseCapture:
 class Observer:
     include_full_batches = False
     extra_code = ()
+    conditions = ()
+    remap = None
+    checkpoint_extra = None
+    extra_files = ()
 
     def __init__(self, root, job, seed, total):
         self.seed, self.job, self.total = seed, job, total
@@ -246,6 +250,16 @@ def instrument(module, observer, folder, key):
             if self.drop_last:
                 observer.dataset = self.dataset
 
+        def __iter__(self):
+            if not self.drop_last or observer.remap is None:
+                yield from super().__iter__()
+                return
+            offset = cursor.pending[0] if cursor.pending else 0
+            for position, batch in enumerate(super().__iter__(), offset):
+                # Accelerate can prefetch the next batch. Use the absolute sampler
+                # position, not the last logged optimizer step.
+                yield observer.remap(cursor.epoch * len(self) + position, batch)
+
     def tracked(*args, **kw):
         batch = collate(*args, **kw)
         if observer.active:
@@ -276,6 +290,8 @@ def instrument(module, observer, folder, key):
             require(step == observer.total, "Unexpected snapshot")
             with staged_dir(Path(output_dir)) as tmp:
                 super().save_state(str(tmp))
+                if observer.checkpoint_extra is not None:
+                    observer.checkpoint_extra(tmp, step)
                 seal(cursor, tmp, step, {}, runtime_rng())
                 verify_state(tmp, step, key)
 
@@ -284,7 +300,7 @@ def instrument(module, observer, folder, key):
     module.Accelerator = Measured
 
 
-def run(root, model, i, seed, pilot=False, *, observer_cls=Observer):
+def run(root, model, i, seed, pilot=False, *, observer_cls=Observer, total_steps=END):
     import torch
     from safetensors.torch import load_file
 
@@ -298,7 +314,7 @@ def run(root, model, i, seed, pilot=False, *, observer_cls=Observer):
     spec = importlib.util.spec_from_file_location("gain_trainer", TRAINER)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    total = 100 if pilot else END
+    total = 100 if pilot else total_steps
     folder = root / ("pilot" if pilot else "train") / f"{seed}-{i}"
     (folder / "snapshots").mkdir(parents=True, exist_ok=False)
     argv = command(model, src, folder, 256, total, seed, total)
@@ -313,6 +329,7 @@ def run(root, model, i, seed, pilot=False, *, observer_cls=Observer):
         and cfg.gradient_accumulation_steps == 1,
         "Changed recipe",
     )
+    observer = observer_cls(root, job, seed, total)
     key = fingerprint(
         [
             job,
@@ -321,10 +338,10 @@ def run(root, model, i, seed, pilot=False, *, observer_cls=Observer):
             SOURCE_SHA,
             digest(Path(__file__)),
             digest(root / "research/t2i/t2i_gain_bank.py"),
-            *(digest(f) for f in observer_cls.extra_code),
+            *(digest(f) for f in observer.extra_code),
+            *observer.conditions,
         ]
     )
-    observer = observer_cls(root, job, seed, total)
     instrument(mod, observer, folder, key)
     atomic_json(
         folder / "launch.json",
@@ -361,7 +378,10 @@ def run(root, model, i, seed, pilot=False, *, observer_cls=Observer):
             steps=total,
             train_seconds=time.monotonic() - observer.started,
             probes=len(observer.trials),
-            files={k: digest(folder / k) for k in ("trace.json", "signals.json", "launch.json", WEIGHTS)},
+            files={
+                k: digest(folder / k)
+                for k in ("trace.json", "signals.json", "launch.json", WEIGHTS, *observer.extra_files)
+            },
         ),
     )
 

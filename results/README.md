@@ -1,4 +1,5 @@
 # 实验记录
+- [长时间模板隔离、样本数量先验与真实 EMA](20261223-t2i-isolation/README.md)
 - [Q1–Q3 · 有效秩稳定后的跨模板累计收益与选步](20261223-t2i-windows/README.md)
 - [真实 AdamW 更新的跨模板收益、噪声分歧与免验证选步](20261223-t2i-gain/README.md)
 - [训练模板间的梯度与免验证选步 P1–P6](20261223-t2i-grad/README.md)

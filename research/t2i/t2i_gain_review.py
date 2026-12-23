@@ -117,7 +117,11 @@ def identity(key, name, job, s, sha, index):
     )
 
 
-def replay(root, model, queue, output, *, verifier=verify, inventory=weights):
+def snapshot(root, name, step):
+    return root / "train" / name / "snapshots" / str(step) / WEIGHTS
+
+
+def replay(root, model, queue, output, *, verifier=verify, inventory=weights, locate=snapshot):
     key = verifier(root)
     import torch
     from safetensors.torch import load_file
@@ -149,7 +153,7 @@ def replay(root, model, queue, output, *, verifier=verify, inventory=weights):
             if f.exists():
                 check_record(read(f), sig)
                 continue
-            src = root / "train" / name / "snapshots" / str(s) / WEIGHTS
+            src = locate(root, name, s)
             require(digest(src) == sha, "Unpaired weights")
             if not installed:
                 activate(pipe, src)
