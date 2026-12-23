@@ -12,6 +12,8 @@ from uuid import uuid4
 from crisp_qwen.core.hashing import digest
 from crisp_qwen.core.io import ROOT, atomic_json, atomic_target, locked, read, require, staged_dir
 
+from crisp_qwen.workflow.collection import RECEIPT
+from crisp_qwen.workflow.receipts import report_claim
 from crisp_qwen.workflow.integrity import (
     VERSIONS,
     version_tree,
@@ -189,7 +191,7 @@ def launch(tree, expected=None):
 
 
 def bootstrap(args):
-    """The live checkout is only needed to create or explicitly refresh a snapshot."""
+    """Enter frozen code, returning True only for a strictly read-only terminal refresh."""
     from crisp_qwen.data.spec import profile
 
     root = args.run
@@ -221,6 +223,11 @@ def bootstrap(args):
             ),
             "Refresh requires an existing local v3 run or batch and --resume",
         )
+        if previous and report_claim(root):
+            # Never run a task in the live checkout even if a terminal file disappears.
+            return True
+        if (root / RECEIPT).is_file():
+            launch(root / "code")
     elif (root / "code").is_dir():
         launch(root / "code", expected or (previous or {}).get("snapshot_id"))
     elif previous:

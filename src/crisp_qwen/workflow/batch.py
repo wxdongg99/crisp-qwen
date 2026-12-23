@@ -1,12 +1,15 @@
 """Deterministic, disjoint category assignments for local and multi-host benchmark runs."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from crisp_qwen.core.hashing import checksum as checksum
 from crisp_qwen.core.io import ROOT, atomic_json, locked, read, require
 from crisp_qwen.core.reports import aggregate as aggregate, markdown as markdown, flat, runtime_id
 from crisp_qwen.data.spec import component, profile
 from crisp_qwen.workflow.settings import PORTABLE
-from crisp_qwen.workflow.integrity import output_map, INTERNAL
+from crisp_qwen.workflow.integrity import INTERNAL
+from crisp_qwen.workflow.receipts import verify_outputs
+from crisp_qwen.workflow.collection import RECEIPT, seal, verify_batch, write_bundle as write_bundle
 from crisp_qwen.workflow.comparability import comparable, provenance, version_table
 
 
@@ -53,10 +56,6 @@ def partition(root, names, worker, dry):
     return assignments[i]
 
 
-def write_bundle(path, payload):
-    atomic_json(path, dict(payload=payload, sha256=checksum(payload)))
-
-
 def package(root, index, *, failures=None, allow_mixed=False):
     """An explicit, portable worker result. Original predictions stay on the producing machine."""
     from crisp_qwen.core.hashing import digest
@@ -64,17 +63,16 @@ def package(root, index, *, failures=None, allow_mixed=False):
     batch = read(root / "batch.json")
     runs = {}
     versions = {}
+    bindings = {}
     rows = []
     protocol = None
     for name in batch["assignments"][index]:
         if name in (failures or {}):
             continue
         path = root / name
-        receipt = read(path / "workflow/report.json")
-        for file in ("native.json", "native-seeds.csv", "REPORT.md"):
-            require(
-                output_map(path, receipt).get(file) == digest(path / file), "Unsigned category report"
-            )
+        outputs = [path / file for file in ("native.json", "native-seeds.csv", "REPORT.md")]
+        receipt = verify_outputs(path, "report", "report", outputs)
+        bindings[name] = dict(report=digest(path / "workflow/report.json"), plan=receipt["plan_sha"])
         data = read(path / "native.json")
         require(
             data["category"] == name
@@ -110,19 +108,21 @@ def package(root, index, *, failures=None, allow_mixed=False):
             rows=rows,
             failures=failures or {},
             versions=versions,
+            bindings=bindings,
         ),
     )
     return dest
 
 
-def collect(root, files, *, allow_partial=False, allow_mixed=False):
-    from crisp_qwen.core.io import atomic_text, write_csv
+def combine(files, allow_partial, allow_mixed):
+    """Authenticate the worker assignment and reduce only a complete method/seed panel."""
 
     runs = {}
     versions = {}
+    bindings = {}
     rows = []
     protocol = None
-    indices = set()
+    workers = {}
     layout = None
     for path in files:
         info = read(path)
@@ -132,15 +132,17 @@ def collect(root, files, *, allow_partial=False, allow_mixed=False):
         names = item["categories"]
         require(
             parts
-            and len(set(names)) == len(names)
+            and names
+            and len(parts) <= len(names)
+            and len(set(map(component, names))) == len(names)
             and parts == [names[j :: len(parts)] for j in range(len(parts))],
             "Invalid category partition",
         )
         require(layout is None or layout == parts, "Incompatible batches")
         layout = parts
         idx = item["index"]
-        require(idx in range(len(parts)) and idx not in indices, "Repeated or unknown worker")
-        indices.add(idx)
+        require(idx in range(len(parts)) and str(idx) not in workers, "Repeated or unknown worker")
+        workers[str(idx)] = info["sha256"]
         failed = set(item.get("failures", {}))
         require(failed.issubset(parts[idx]), "Wrong failure partition")
         require(
@@ -149,6 +151,9 @@ def collect(root, files, *, allow_partial=False, allow_mixed=False):
         )
         if failed and not item["runs"]:
             continue
+        if "bindings" in item:
+            require(set(item["bindings"]) == set(item["runs"]), "Missing report bindings")
+            bindings.update(item["bindings"])
         incoming = item.get("versions", {})
         require(not incoming or set(incoming) == set(item["runs"]), "Missing category snapshots")
         require(not runs or bool(incoming) == bool(versions), "Cannot mix legacy and versioned bundles")
@@ -162,7 +167,7 @@ def collect(root, files, *, allow_partial=False, allow_mixed=False):
         rows.extend(item["rows"])
     missing = sorted({n for part in layout or [] for n in part} - runs.keys())
     require(
-        layout and (allow_partial or (not missing and len(indices) == len(layout))),
+        layout and (allow_partial or (not missing and len(workers) == len(layout))),
         f"Missing workers or categories: {missing}",
     )
     require(rows and protocol, "No successful categories to collect")
@@ -173,25 +178,57 @@ def collect(root, files, *, allow_partial=False, allow_mixed=False):
     )
     rows.sort(key=lambda r: (r["category"], r["method"], r["seed"]))
     metrics = aggregate(rows)
+    summary = dict(protocol=protocol, runs=runs, metrics=metrics, missing=missing, versions=versions)
+    return summary, rows, workers, bindings
+
+
+def collect(root, files, *, allow_partial=False, allow_mixed=False):
+    summary, rows, workers, bindings = combine(files, allow_partial, allow_mixed)
+    missing = summary["missing"]
     root.mkdir(parents=True, exist_ok=True)
     prefix = "partial-" if missing else ""
     prior = root / (prefix + "summary.json")
-    if prior.is_file():
-        require(read(prior)["runs"] == runs, "Refusing to replace a different collection")
+    marker = root / (prefix + RECEIPT)
+    if marker.exists() or marker.is_symlink():
+        receipt = verify_batch(root, prefix)
+        require(
+            receipt["workers"] == workers and receipt["bindings"] == bindings,
+            "Changed worker bundle or category receipt",
+        )
+        require(read(prior) == summary, "Refusing to replace a different collection")
+        return
+    # Pre-receipt collections may exist already. Compare all bytes before publishing anything.
+    with TemporaryDirectory(dir=root) as tmp:
+        stage = Path(tmp)
+        write_summary(stage, prefix, summary, rows)
+        for item in stage.iterdir():
+            target = root / item.name
+            require(
+                not target.exists() or target.read_bytes() == item.read_bytes(),
+                f"Changed summary file {target.name}",
+            )
+        for item in list(stage.iterdir()):
+            if not (root / item.name).exists():
+                item.replace(root / item.name)
+    seal(root, prefix, workers, summary, bindings)
+
+
+def write_summary(root, prefix, summary, rows):
+    from crisp_qwen.core.io import atomic_text, write_csv
+
+    missing = summary["missing"]
     flat_rows = [flat(r) for r in rows]
     columns = list(dict.fromkeys(k for r in flat_rows for k in r))
     write_csv(root / (prefix + "summary-seeds.csv"), [{k: r.get(k) for k in columns} for r in flat_rows])
     atomic_text(
         root / (prefix + "SUMMARY.md"),
-        f"# {protocol['dataset']} · {len(runs)} 个品类\n\n"
+        f"# {summary['protocol']['dataset']} · {len(summary['runs'])} 个品类\n\n"
         + (f"**部分结果** 缺少品类 {missing}。\n\n" if missing else "")
-        + markdown(metrics)
-        + version_table(versions)
+        + markdown(summary["metrics"])
+        + version_table(summary["versions"])
         + "\n\n原生选轮使用测评数据，结果属于选轮集成绩。逐品类与逐种子结果见对应的逐种子 CSV。\n",
     )
-    atomic_json(
-        prior, dict(protocol=protocol, runs=runs, metrics=metrics, missing=missing, versions=versions)
-    )
+    atomic_json(root / (prefix + "summary.json"), summary)
 
 
 def export_dispatch(args, names, plans):

@@ -11,9 +11,9 @@ from pathlib import Path
 
 from crisp_qwen.workflow.executors.lifetime import guarded
 from crisp_qwen.workflow.gpu import Admission, Busy, kind
-from crisp_qwen.workflow.integrity import MANIFEST, differing, validate, output_map
-from crisp_qwen.workflow.migrations import verify_receipt
-from crisp_qwen.core.io import ROOT, atomic_json, read, require
+from crisp_qwen.workflow.integrity import MANIFEST, validate
+from crisp_qwen.workflow.receipts import files, verify_job
+from crisp_qwen.core.io import ROOT, atomic_json, require
 from crisp_qwen.core.hashing import digest
 
 
@@ -66,21 +66,6 @@ def stop_groups(processes):
         proc.wait()
 
 
-def files(paths, root):
-    """Sign immutable outputs, including the contents behind image symlinks."""
-    result = {}
-    for path in paths:
-        entries = sorted(path.rglob("*")) if path.is_dir() else [path]
-        n = 0
-        for f in entries:
-            if f.is_dir() or f.name.endswith(".lock"):
-                continue
-            result[str(f.relative_to(root))] = digest(f)
-            n += 1
-        require(n, f"Missing outputs: {path}")
-    return result
-
-
 class Runner:
     def __init__(self, root, gpus, stages, dry, resume=False, *, wait=0, retry_oom=False):
         self.retry_oom = retry_oom
@@ -96,11 +81,7 @@ class Runner:
     def pending(self, stage, job):
         path = self.record(job)
         if not self.dry and path.exists():
-            saved = read(path)
-            if "plan_sha" in saved:
-                verify_receipt(self.root / "experiment.json", saved)
-            changed = differing(output_map(self.root, saved), files(job.outputs, self.root))
-            require(not changed, f"Changed outputs of {job.key}: {changed[:3]}")
+            verify_job(self.root, stage, job)
             print("verified", job.key, flush=True)
             return False
         if stage not in self.stages:

@@ -91,6 +91,69 @@ class BatchContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "protocol"):
             collect(self.root, [self.bundle(0), self.bundle(1, epochs=31)], allow_mixed=True)
 
+    def test_collection_receipt_binds_workers_and_all_summary_outputs(self):
+        files = [self.bundle(0), self.bundle(1)]
+        collect(self.root, files, allow_mixed=True)
+        target = self.root / "batch-receipt.json"
+        self.assertTrue(target.is_file())
+        receipt = read(target)["payload"]
+        self.assertTrue(receipt["complete"])
+        self.assertEqual(set(receipt["runs"]), {"grid", "leather"})
+        self.assertEqual(len(receipt["workers"]), 2)
+        stamps = {p: p.stat().st_mtime_ns for p in self.root.iterdir()}
+        collect(self.root, files[::-1], allow_mixed=True)
+        self.assertEqual(stamps, {p: p.stat().st_mtime_ns for p in self.root.iterdir()})
+        for name in ("SUMMARY.md", "summary.json", "summary-seeds.csv"):
+            path = self.root / name
+            before = path.read_bytes()
+            path.write_bytes(before + b" ")
+            with self.assertRaisesRegex(ValueError, name):
+                collect(self.root, files, allow_mixed=True)
+            self.assertEqual(path.read_bytes(), before + b" ")
+            path.write_bytes(before)
+        payload = read(files[1])["payload"]
+        payload["rows"][0]["selected"]["accuracy"] = 0.2
+        write_bundle(files[1], payload)
+        with self.assertRaisesRegex(ValueError, "worker"):
+            collect(self.root, files, allow_mixed=True)
+
+    def test_partial_is_not_a_completion_marker(self):
+        first = self.bundle(0)
+        collect(self.root, [first], allow_partial=True)
+        self.assertFalse((self.root / "batch-receipt.json").exists())
+        receipt = self.root / "partial-batch-receipt.json"
+        self.assertTrue(receipt.is_file())
+        self.assertFalse(read(receipt)["payload"]["complete"])
+        self.assertEqual(read(receipt)["payload"]["missing"], ["leather"])
+        collect(self.root, [first, self.bundle(1)], allow_mixed=True)
+        self.assertTrue(read(self.root / "batch-receipt.json")["payload"]["complete"])
+
+    def test_receipt_corruption_cannot_be_published_over(self):
+        files = [self.bundle(0), self.bundle(1)]
+        collect(self.root, files, allow_mixed=True)
+        path = self.root / "batch-receipt.json"
+        path.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "batch-receipt"):
+            collect(self.root, files, allow_mixed=True)
+        self.assertEqual(path.read_text(), "{}")
+
+    def test_migrating_old_summary_never_overwrites_existing_files(self):
+        files = [self.bundle(0), self.bundle(1)]
+        collect(self.root, files, allow_mixed=True)
+        marker = self.root / "batch-receipt.json"
+        reports = [self.root / k for k in ("summary.json", "SUMMARY.md", "summary-seeds.csv")]
+        old = [p.stat().st_mtime_ns for p in reports]
+        marker.unlink()
+        collect(self.root, files, allow_mixed=True)
+        self.assertTrue(marker.exists())
+        self.assertEqual(old, [p.stat().st_mtime_ns for p in reports])
+        marker.unlink()
+        reports[1].write_text("changed")
+        with self.assertRaisesRegex(ValueError, "SUMMARY.md"):
+            collect(self.root, files, allow_mixed=True)
+        self.assertFalse(marker.exists())
+        self.assertEqual(reports[1].read_text(), "changed")
+
     def test_old_and_portable_receipt_paths(self):
         self.assertEqual(differing({"x": None}, {}), ["x"])
         self.assertEqual(output_map(self.root, {"files": {str(self.root / "a"): "v"}}), {"a": "v"})

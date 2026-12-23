@@ -3,6 +3,7 @@
 from crisp_qwen.core.geometry import GRID, LATENT_CHANNELS, SIZE
 
 try:
+    # Private text/image segmentation. Recheck against an upstream forward on pin changes.
     from diffusers.models.transformers.transformer_qwenimage21 import (
         QwenImage21KVCache,
     )
@@ -10,6 +11,8 @@ try:
         _qwenimage21_prefix_segments as prefix_segments,
     )
     from diffusers.pipelines.qwenimage21.pipeline_qwenimage21 import calculate_shift, retrieve_timesteps
+
+    # Private PEFT metadata layout. tests/test_qwen_contracts.py exercises the pinned API.
     from diffusers.training_utils import _collate_lora_metadata as collate_lora_metadata
 except ImportError as exc:
     raise ImportError(

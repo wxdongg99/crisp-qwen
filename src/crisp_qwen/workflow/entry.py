@@ -1,20 +1,20 @@
 """Stage-aware entry point for independent Qwen LoRAs and downstream evaluation."""
 
 import argparse
-import math
 import sys
 import subprocess
 from pathlib import Path
 
 from crisp_qwen.core.job import flags as flags
 from crisp_qwen.workflow.registry import resolve
-from crisp_qwen.data.masks.policy import minimum, MODES
 from crisp_qwen.workflow.snapshot import INTERNAL, bootstrap, pin, pinned, invocation
-from crisp_qwen.workflow.settings import identity
+from crisp_qwen.workflow.settings import identity, parser, parse_devices
 from crisp_qwen.core.io import ROOT
 from crisp_qwen.workflow.gpu import Busy
 from crisp_qwen.workflow.executors.lifetime import guarded
-from crisp_qwen.workflow.plan import options
+from crisp_qwen.workflow.plan import Plan, options
+from crisp_qwen.workflow.collection import RECEIPT, verify_batch
+from crisp_qwen.workflow.receipts import report_claim, verify_history, verify_job
 from crisp_qwen.workflow.stages import Experiment as Experiment
 from crisp_qwen.core.io import atomic_json, locked, read, require
 
@@ -44,133 +44,96 @@ def retryable(root):
     return True
 
 
+def check_terminal(root, previous):
+    """Validate the published report before dispatch, refresh or verification of prior tasks."""
+    require(previous is not None, f"Missing experiment.json for {root}/workflow/report.json")
+    workflow = Experiment(root, Plan(previous))
+    for group in workflow.stages["report"]:
+        for job in group:
+            verify_job(root, "report", job)
+    return workflow
+
+
+def verify_completed(args, previous, expected):
+    workflow = check_terminal(args.run, previous)
+    tree = pinned(args.run, previous) if previous.get("version") == 3 else None
+    plan = options(args, previous, verified_tree=tree)
+    require(expected is None or plan.labels == expected, "Worker labels differ from the dispatch")
+    verify_history(workflow, complete=True)
+    if args.refresh_code:
+        print(f"{args.run}: completed run is immutable, --refresh-code skipped", flush=True)
+    print(f"verified completed run {args.run}", flush=True)
+
+
+def check_legacy_reports(root, worker):
+    """Older snapshots do not check terminal claims on stage-limited resumes."""
+    roots = [root]
+    if (root / "batch.json").is_file():
+        from crisp_qwen.workflow.batch import partition
+
+        names = read(root / "batch.json")["categories"]
+        roots = [root / name for name in partition(root, names, worker, True)]
+    for member in roots:
+        if report_claim(member):
+            plan = read(member / "experiment.json")
+            if plan.get("version") == 3:
+                verify_history(check_terminal(member, plan), complete=True)
+
+
+def persist(args, plan, workflow, previous, retry):
+    if previous is None:
+        require(
+            "data" in args.stages
+            and not any(p.name not in INTERNAL | {".experiment.lock"} for p in args.run.iterdir()),
+            "Start with data or prepare in a fresh run directory",
+        )
+    if previous is None or retry or args.refresh_code:
+        if args.refresh_code:
+            verify_history(workflow, complete=False)
+        if (args.categories or args.refresh_code) and (args.run / "code").resolve().name != ROOT.name:
+            pin(args.run, ROOT)
+        atomic_json(args.run / "experiment.json", plan.to_dict())
+    workflow.state.mkdir(exist_ok=True)
+    workflow.evaluator.initialize(workflow.state, plan, retry)
+
+
 def run(args, expected=None):
     path = args.run / "experiment.json"
     previous = read(path) if path.is_file() else None
     require(not args.resume or previous is not None, "No experiment to resume")
-    retry = bool(previous and args.resume and "data" in args.stages and retryable(args.run))
-    completed = bool(
-        previous
-        and args.categories
-        and args.resume
-        and not args.dry_run
-        and (args.run / "workflow/report.json").is_file()
-    )
+    if not args.dry_run and report_claim(args.run):
+        verify_completed(args, previous, expected)
+        return False
     if previous and previous.get("version") == 3 and args.categories and not args.dry_run:
         tree = pinned(args.run, previous)
         if not (args.run / "code").exists():
             pin(args.run, tree)
-        if completed:
-            args.refresh_code = False
-        elif not args.refresh_code:
-            require(
-                tree.name == ROOT.name,
-                "A category has its own snapshot. Resume it directly or use --refresh-code on the batch.",
-            )
-    plan = options(args, previous, retry=retry, checking=completed)
-    if expected is not None:
-        require(plan.labels == expected, "Worker labels differ from the dispatch")
+        require(args.refresh_code or tree.name == ROOT.name, "Category has its own snapshot")
+    retry = bool(previous and args.resume and "data" in args.stages and retryable(args.run))
+    plan = options(args, previous, retry=retry)
+    require(expected is None or plan.labels == expected, "Worker labels differ from the dispatch")
+    workflow = Experiment(args.run, plan)
     runner = resolve(plan.spec).executor(
         args.run,
         args.gpus,
-        () if completed else args.stages,
+        args.stages,
         args.dry_run,
         args.resume,
         wait=args.wait_for_gpu,
         retry_oom=args.retry_oom,
     )
-    workflow = Experiment(runner, plan)
     if not args.dry_run:
-        if previous is None:
-            require(
-                "data" in args.stages
-                and not any(p.name not in INTERNAL | {".experiment.lock"} for p in args.run.iterdir()),
-                "Start with data or prepare in a fresh run directory",
-            )
-        if previous is None or retry or args.refresh_code:
-            if args.refresh_code:
-                require(not (runner.state / "report.json").exists(), "Completed runs cannot be refreshed")
-                for stage in STAGES:
-                    for group in workflow.stages[stage]:
-                        for job in group:
-                            if runner.record(job).exists():
-                                runner.pending(stage, job)
-            if (args.categories or args.refresh_code) and (args.run / "code").resolve().name != ROOT.name:
-                pin(args.run, ROOT)
-            atomic_json(path, plan.to_dict())
-        runner.state.mkdir(exist_ok=True)
-        workflow.evaluator.initialize(runner.state, plan, retry)
-    for stage in STAGES if completed else STAGES[: STAGES.index(args.stages[-1]) + 1]:
-        workflow.process(stage)
+        persist(args, plan, workflow, previous, retry)
+    for stage in STAGES[: STAGES.index(args.stages[-1]) + 1]:
+        workflow.process(stage, runner)
+    return True
 
 
 def execute(args, expected=None):
     if args.dry_run:
-        run(args, expected)
-    else:
-        with locked(args.run / ".experiment.lock"):
-            run(args, expected)
-
-
-def parser():
-    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    p.add_argument("--run", type=Path, required=True)
-    p.add_argument(
-        "--export-workers", type=int, help="Write a portable dispatch.json for N machines and exit"
-    )
-    p.add_argument("--plan", type=Path, help="Use dispatch.json with --worker INDEX/COUNT")
-    p.add_argument("--stages", default="prepare,train,render,eval,report", help="prepare = data,cache")
-    p.add_argument(
-        "--refresh-code", action="store_true", help="Explicitly replace the code used by unfinished jobs"
-    )
-    p.add_argument("--gpus", default="0")
-    p.add_argument("--wait-for-gpu", type=float, default=0, metavar="MINUTES")
-    p.add_argument(
-        "--retry-oom", action="store_true", help="Recheck memory and retry a resumable GPU job once"
-    )
-    p.add_argument("--keep-going", action="store_true")
-    p.add_argument("--allow-partial", action="store_true")
-    p.add_argument(
-        "--dry-run", action="store_true", help="Show commands without creating files or loading weights"
-    )
-    p.add_argument(
-        "--resume", action="store_true", help="Retry interrupted tasks after checking completed outputs"
-    )
-    p.add_argument("--dataset", help="zju (default), mvtec, visa or a JSON profile")
-    p.add_argument("--category", help="One product directory, e.g. grid")
-    p.add_argument(
-        "--collect", nargs="+", type=Path, help="Merge portable worker result files from all partitions"
-    )
-    p.add_argument("--categories", nargs="+", help="Products or all. Each gets its own run directory.")
-    p.add_argument("--worker", default="0/1", help="Disjoint product assignment INDEX/COUNT")
-    p.add_argument("--seeds", nargs="+", type=int)
-    p.add_argument("--skip-unsupported", action="store_true", default=None)
-    p.add_argument(
-        "--min-mask-area",
-        "--min-mask-pixels",
-        type=minimum,
-        help="Minimum foreground pixels at 256px, or auto (default 1)",
-    )
-    p.add_argument("--label-policy", nargs="+", metavar="LABEL=POLICY")
-    p.add_argument("--conditions-from", help="Root of the original CRISP sample_meta archive")
-    p.add_argument("--root", help="Original data directory for the dataset")
-    p.add_argument("--masks", help="Generated masks grouped by category and defect")
-    for name in ("method", "config", "checkpoint"):
-        p.add_argument("--" + name)
-    p.add_argument("--labels", nargs="+", help="Selected defect directory names. Default to all.")
-    for name in ("steps", "samples", "batch", "render-steps", "eval-epochs"):
-        p.add_argument("--" + name, type=int)
-    p.add_argument("--scale", type=float)
-    p.add_argument("--probability", type=float)
-    p.add_argument("--augmentation", choices=["crisp-v2", "crisp", "legacy"])
-    p.add_argument("--projection", choices=["area", "lfp"])
-    p.add_argument("--mask-policy", choices=MODES)
-    p.add_argument(
-        "--allow-mixed-generation",
-        action="store_true",
-        help="Allow different generation code only with identical evaluation and data contracts",
-    )
-    return p
+        return run(args, expected)
+    with locked(args.run / ".experiment.lock"):
+        return run(args, expected)
 
 
 def restore_batch(a):
@@ -209,13 +172,25 @@ def parse_args():
     if a.dataset and a.dataset.endswith(".json"):
         a.dataset = str(Path(a.dataset).resolve())
     a.stages = select_stages(a.stages)
-    require(math.isfinite(a.wait_for_gpu) and a.wait_for_gpu >= 0, "Invalid GPU wait time")
-    a.gpus = a.gpus.split(",")
-    require(
-        all(g.isdecimal() for g in a.gpus) and len(set(map(int, a.gpus))) == len(a.gpus),
-        "Invalid GPU IDs",
-    )
-    a.gpus = [str(int(g)) for g in a.gpus]
+    parse_devices(a)
+    if a.verify_batch:
+        require(
+            not any(
+                (
+                    a.collect,
+                    a.categories,
+                    a.category,
+                    a.refresh_code,
+                    a.resume,
+                    a.plan,
+                    a.dry_run,
+                    a.export_workers,
+                )
+            ),
+            "--verify-batch only verifies an existing collection",
+        )
+    if a.resume and (a.run / RECEIPT).exists():
+        verify_batch(a.run)
     restore_batch(a)
     require(not a.refresh_code or a.resume, "--refresh-code requires --resume")
     require(not a.keep_going or a.categories or a.plan, "--keep-going requires a batch")
@@ -226,9 +201,37 @@ def parse_args():
     return a
 
 
+def verify_local_batch(a):
+    """Never hand a sealed batch back to a historical publisher which could overwrite its bundles."""
+    require((a.run / "batch.json").is_file(), "Use --verify-batch to check a portable collection")
+    batch = read(a.run / "batch.json")
+    names = batch["categories"]
+    selected = names if a.categories == ["all"] else [n for word in a.categories for n in word.split(",")]
+    require(
+        selected == names and a.worker == "0/1" and batch["assignments"] == [names],
+        "Use the original batch membership or --verify-batch",
+    )
+    for name in names:
+        item = argparse.Namespace(**vars(a))
+        item.run = a.run / name
+        item.category = name
+        with locked(item.run / ".experiment.lock"):
+            verify_completed(item, read(item.run / "experiment.json"), None)
+    print("verified complete batch", a.run, flush=True)
+
+
 def main():
     a = parse_args()
-    bootstrap(a)
+    if a.verify_batch:
+        payload = verify_batch(a.run, "partial-" if a.allow_partial else "")
+        print("verified", "complete" if payload["complete"] else "partial", "batch", len(payload["runs"]))
+        return
+    if a.resume and not (a.dry_run or a.plan or a.collect) and (a.run / RECEIPT).is_file():
+        return verify_local_batch(a)
+    if bootstrap(a):
+        with locked(a.run / ".experiment.lock"):
+            verify_completed(a, read(a.run / "experiment.json"), None)
+        return
     expected = {}
     if a.plan:
         from crisp_qwen.workflow.batch import apply_dispatch
@@ -259,7 +262,7 @@ def resume_category(item, expected):
     if (
         item.resume
         and path.is_file()
-        and not (item.refresh_code or item.dry_run or (item.run / "workflow/report.json").is_file())
+        and not (item.refresh_code or item.dry_run or report_claim(item.run))
     ):
         plan = read(path)
         if plan.get("snapshot_id") and plan["snapshot_id"] != ROOT.name:
@@ -278,8 +281,8 @@ def resume_category(item, expected):
             if code == 75:
                 raise Busy("GPU busy in individually refreshed category")
             require(not code, f"Category {item.category} failed in its own snapshot (exit {code})")
-            return
-    execute(item, expected)
+            return True
+    return execute(item, expected)
 
 
 def run_batch(a, expected):
@@ -302,11 +305,15 @@ def run_batch(a, expected):
         if a.worker != "0/1"
         else "batch-failures.json"
     )
+    sealed = not a.dry_run and (a.run / RECEIPT).is_file()
+    if sealed:
+        require(a.resume, "Use --resume or --verify-batch for a completed batch")
     assigned = partition(a.run, names, a.worker, a.dry_run)
-    if not a.dry_run and not a.plan:
+    if not (sealed or a.dry_run or a.plan):
         settings = a.run / ("settings-" + a.worker.split("/")[0] + ".json")
         if not settings.exists():
             atomic_json(settings, identity(a))
+    changed = False
     for name in assigned:
         item = argparse.Namespace(**vars(a))
         item.run = a.run / name
@@ -315,15 +322,18 @@ def run_batch(a, expected):
             item.resume = False
             item.refresh_code = False
         try:
-            resume_category(item, expected.get(name))
+            changed = resume_category(item, expected.get(name)) or changed
         except (ValueError, RuntimeError, OSError) as exc:
-            if not a.keep_going or a.dry_run or isinstance(exc, Busy):
+            if sealed or not a.keep_going or a.dry_run or isinstance(exc, Busy):
                 raise
             failures[name] = str(exc)
             atomic_json(failure_file, failures)
-    if not (a.dry_run or a.plan or failures):
+    if sealed:
+        print("verified complete batch", a.run, flush=True)
+        return
+    if changed and not (a.dry_run or a.plan or failures):
         atomic_json(settings, identity(a))
-    if a.refresh_code and not failures:
+    if changed and a.refresh_code and not failures:
         pin(a.run, ROOT)
     if not failures and failure_file.exists() and not a.dry_run:
         atomic_json(failure_file, {})

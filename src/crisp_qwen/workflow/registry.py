@@ -10,6 +10,7 @@ from crisp_qwen.core.io import require
 
 
 class Dataset(Protocol):
+    UNIT_FORMAT: str
     SCRIPTS: tuple
 
     def units(self, root, plan): ...
@@ -18,6 +19,7 @@ class Dataset(Protocol):
 
 
 class Generator(Protocol):
+    unit_format: str
     scripts: tuple
 
     def cache(self): ...
@@ -26,6 +28,7 @@ class Generator(Protocol):
 
 
 class Evaluator(Protocol):
+    unit_format: str
     SCRIPTS: tuple
 
     def configure(self, config, args, *, current): ...
@@ -101,10 +104,15 @@ def resolve(spec):
         generator=GENERATORS[generator] if generator else parts.generator,
         evaluator_module=evaluator or parts.evaluator_module,
     )
+    provided = getattr(selected.dataset, "UNIT_FORMAT", None)
+    require(
+        isinstance(provided, str) and provided.strip(),
+        f"Missing dataset unit format for {spec['layout']}",
+    )
     for impl in (selected.generator, selected.evaluator):
         required = getattr(impl, "unit_format", None)
         require(
-            required is None or required == getattr(selected.dataset, "UNIT_FORMAT", None),
-            f"{impl.__name__} requires {required}, incompatible with {spec['layout']}",
+            isinstance(required, str) and required == provided,
+            f"Invalid unit format for {impl.__name__}: expected {provided!r}, got {required!r}",
         )
     return selected

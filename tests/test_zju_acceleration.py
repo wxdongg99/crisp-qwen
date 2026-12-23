@@ -80,9 +80,9 @@ class CacheTests(unittest.TestCase):
 
     def test_eager_and_unsupported_stack(self):
         with patch("torch.cuda.device", return_value=nullcontext()), patch(
-            "crisp_qwen.generation.qwen.prompt_graph._tokens"
+            "crisp_qwen.generation.qwen.prompt_graph.guide_tokens"
         ), patch(
-            "crisp_qwen.generation.qwen.prompt_graph._Graph",
+            "crisp_qwen.generation.qwen.prompt_graph.PromptGraph",
             side_effect=ImportError("missing vision helpers"),
         ):
             actual, _ = self.encoder("a", self.guide)
@@ -100,8 +100,8 @@ class CacheTests(unittest.TestCase):
             (self.ref + 2, self.pad),
         ]
         with patch("torch.cuda.device", return_value=nullcontext()), patch(
-            "crisp_qwen.generation.qwen.prompt_graph._tokens"
-        ), patch("crisp_qwen.generation.qwen.prompt_graph._Graph", return_value=graph):
+            "crisp_qwen.generation.qwen.prompt_graph.guide_tokens"
+        ), patch("crisp_qwen.generation.qwen.prompt_graph.PromptGraph", return_value=graph):
             self.encoder("a", self.guide)
             actual, _ = self.encoder("a", Image.new("RGB", (SIZE, SIZE), "white"))
             self.assertTrue(torch.equal(actual, self.ref + 1))
@@ -111,9 +111,9 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(self.pipe.encode_prompt.call_count, 2)
 
     def test_changed_layout_fails_before_replay(self):
-        from crisp_qwen.generation.qwen.prompt_graph import _Graph
+        from crisp_qwen.generation.qwen.prompt_graph import PromptGraph
 
-        graph = object.__new__(_Graph)
+        graph = object.__new__(PromptGraph)
         graph.grid = torch.tensor([[1, 16, 16]])
         tokens = SimpleNamespace(image_grid_thw=torch.tensor([[1, 8, 32]]))
         with self.assertRaisesRegex(ValueError, "layout changed"):

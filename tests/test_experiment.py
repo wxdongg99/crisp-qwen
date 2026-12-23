@@ -271,6 +271,139 @@ class ExperimentCLI(unittest.TestCase):
                 self.assertIn(f"fit-{task}-{seed}", result)
         self.assertFalse(self.run_dir.exists())
 
+    def test_invalid_report_never_changes_resume_or_refresh_policy(self):
+        self.make()
+        self.call("--categories", "all", "--stages", "data")
+        batch = self.run_dir
+        root = batch / "part"
+        marker = root / "workflow/report.json"
+        original = (root / "experiment.json").read_bytes()
+        for invalid in ("{}", "[]", "{", json.dumps(read(root / "workflow/source.json"))):
+            marker.write_text(invalid)
+            for target in (root, batch):
+                for flag in ([], ["--refresh-code"]):
+                    with self.subTest(root=target.name, refresh=flag, invalid=invalid[:3]):
+                        self.run_dir = target
+                        msg = self.call("--resume", "--stages", "data", *flag, ok=False)
+                        self.assertIn("report.json", msg)
+                        self.assertNotIn("Missing prerequisite", msg)
+                        self.assertNotIn("Traceback", msg)
+                        self.assertEqual((root / "experiment.json").read_bytes(), original)
+                        self.assertEqual(marker.read_text(), invalid)
+
+    def test_report_is_bound_to_current_plan_snapshot_and_exact_outputs(self):
+        from crisp_qwen.core.hashing import digest
+
+        self.make()
+        self.call("--category", "part", "--stages", "data")
+        root = self.run_dir
+        marker = root / "workflow/report.json"
+        for name in ("REPORT.md", "native.json", "native-seeds.csv"):
+            (root / name).write_text("{}")
+        msg = self.call("--resume", "--stages", "data", ok=False)
+        self.assertIn("report.json", msg)
+        files = {name: digest(root / name) for name in ("REPORT.md", "native.json", "native-seeds.csv")}
+        report = dict(read(root / "workflow/source.json"), stage="report", files=files)
+        for bad in (
+            dict(plan_sha="wrong"),
+            dict(snapshot_id="wrong"),
+            dict(files={"REPORT.md": files["REPORT.md"]}),
+            dict(files=dict(files, **{"native.json": "wrong"})),
+        ):
+            marker.write_text(json.dumps(dict(report, **bad)))
+            msg = self.call("--resume", "--stages", "data", ok=False)
+            self.assertIn("report.json", msg)
+            self.assertNotIn("Missing prerequisite", msg)
+        marker.write_text(json.dumps(report))
+        msg = self.call("--resume", "--stages", "data", ok=False)
+        self.assertIn("views-cut.json", msg)
+        self.assertNotIn("Missing prerequisite", msg)
+        self.assertFalse((root / "workflow/views-cut.log").exists())
+
+    def test_completed_batch_and_member_are_read_only_even_on_refresh(self):
+        from crisp_qwen.core.hashing import digest
+        from crisp_qwen.core.io import atomic_json
+        from crisp_qwen.core.reports import runtime_id
+        from crisp_qwen.workflow.plan import Plan
+        from crisp_qwen.workflow.stages import Experiment
+
+        self.make()
+        self.call("--categories", "all", "--stages", "data", "--seeds", "7")
+        batch = self.run_dir
+        root = batch / "part"
+        plan = root / "experiment.json"
+        p = Plan(read(plan))
+        # Small opaque outputs, bound to the real plan from the CPU source stage.
+        for stage, groups in Experiment(root, p).stages.items():
+            if stage == "data":
+                continue
+            for group in groups:
+                for job in group:
+                    for f in job.outputs:
+                        f.parent.mkdir(parents=True, exist_ok=True)
+                        f.write_text("fixture")
+                    if stage == "report":
+                        row = dict(
+                            category="part",
+                            method=p.method,
+                            seed=7,
+                            epochs=dict(loc=1),
+                            selected=dict(pro=0.3),
+                            final=dict(pro=0.2),
+                        )
+                        atomic_json(
+                            root / "native.json",
+                            dict(
+                                category="part",
+                                protocol=dict(
+                                    dataset="visa",
+                                    method=p.method,
+                                    seeds=[7],
+                                    paired=False,
+                                    code=runtime_id(p.code),
+                                ),
+                                rows=[row],
+                                plan_sha=digest(plan),
+                                seeds_sha=digest(root / "native-seeds.csv"),
+                            ),
+                        )
+                    atomic_json(
+                        root / "workflow" / (job.key + ".json"),
+                        dict(
+                            stage=stage,
+                            plan_sha=digest(plan),
+                            snapshot_id=p.snapshot_id,
+                            file_base="run",
+                            files={str(f.relative_to(root)): digest(f) for f in job.outputs},
+                        ),
+                    )
+        self.call("--resume")
+        self.assertTrue((batch / "batch-receipt.json").is_file())
+
+        def stamps():
+            return {
+                p.relative_to(batch): p.lstat().st_mtime_ns
+                for p in batch.rglob("*")
+                if not p.name.endswith(".lock")
+            }
+
+        before = stamps()
+        for target in (batch, root):
+            self.run_dir = target
+            output = self.call("--resume", "--refresh-code")
+            self.assertIn("--refresh-code", output)
+            self.assertIn("verified", output)
+            self.assertEqual(stamps(), before)
+            self.assertIn("steps", self.call("--resume", "--steps", "42", "--stages", "data", ok=False))
+        self.run_dir = batch
+        self.assertIn("complete", self.call("--verify-batch"))
+        self.assertIn("steps", self.call("--resume", "--keep-going", "--steps", "42", ok=False))
+        self.assertEqual(stamps(), before)
+        (root / "units/cohort.json").write_text("{}")
+        self.assertIn("cohort.json", self.call("--resume", ok=False))
+        (root / "workflow/report.json").write_text("{}")
+        self.assertIn("report.json", self.call("--verify-batch", ok=False))
+
     def test_controller_death_clears_the_whole_job_group(self):
         for sig in (
             signal.SIGTERM,

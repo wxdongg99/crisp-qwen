@@ -36,7 +36,7 @@ class Plan:
         return deepcopy(dict(self._identity))
 
 
-def options(args, saved, *, retry=False, checking=False):
+def options(args, saved, *, retry=False, verified_tree=None):
     """Resolve defaults once. A restarted run must preserve its dataset and generation plan."""
     saved = migrate(saved)
     defaults = dict(read(CONFIGS / "generation.json"), dataset="zju", shards=len(args.gpus))
@@ -54,9 +54,16 @@ def options(args, saved, *, retry=False, checking=False):
             config.pop("masks", None)
         if config.pop("skipped", None) and not args.labels:
             config.pop("labels", None)
-    metadata = saved["code"] if checking and saved.get("version") == 3 else revisions()
+    metadata = revisions(verified_tree) if verified_tree else revisions()
     config.update(identity(args))
-    spec = profile(config["dataset"])
+    dataset = config["dataset"]
+    if verified_tree and saved["dataset"] == dataset:
+        dataset = (
+            verified_tree / "profile.json"
+            if dataset.endswith(".json")
+            else verified_tree / "configs/datasets" / (dataset + ".json")
+        )
+    spec = profile(dataset)
     require(valid_name(config["method"]) and config["method"] != "bank", "Use a non-reserved method name")
     require(
         all(config[k] > 0 for k in ("steps", "samples", "render_steps", "batch"))
@@ -90,5 +97,5 @@ def options(args, saved, *, retry=False, checking=False):
         require(
             not config.get("config") and not config.get("checkpoint"), "LFP paths need --projection lfp"
         )
-    authenticate(config, saved, metadata, args, retry)
+    authenticate(config, saved, metadata, args, retry, verify_only=verified_tree is not None)
     return Plan(config)

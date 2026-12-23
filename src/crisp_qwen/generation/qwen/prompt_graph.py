@@ -7,7 +7,7 @@ from crisp_qwen.core.io import require
 from crisp_qwen.core.geometry import GUIDE_SLOTS, IMAGE_SIZE
 
 
-def _tokens(pipe, caption, guide):
+def guide_tokens(pipe, caption, guide):
     # mark() produces opaque guidance. RGB is identical to compositing this over white.
     require(guide.size == IMAGE_SIZE and guide.mode == "RGB", "Expected one opaque RGB guide")
     return pipe.processor(
@@ -27,7 +27,7 @@ def capture_word(forward, sample):
         return torch.cuda.make_graphed_callables(forward, (buffer,), num_warmup_iters=3)
 
 
-class _Graph:
+class PromptGraph:
     """One guide span, no text padding. Recompute both image and text states on every replay."""
 
     def __init__(self, pipe, tokens, device, *, learnable=None):
@@ -153,10 +153,10 @@ class GuideEncoder:
         if self.mode == "eager":
             return self.reference(caption, guide)
         with torch.cuda.device(self.device):
-            tokens = _tokens(self.pipe, caption, guide)
+            tokens = guide_tokens(self.pipe, caption, guide)
             if self.graph is None:
                 try:
-                    self.graph = _Graph(self.pipe, tokens, self.device)
+                    self.graph = PromptGraph(self.pipe, tokens, self.device)
                 except (ImportError, AttributeError, TypeError, ValueError) as exc:
                     if self.mode != "auto":
                         raise

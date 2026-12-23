@@ -4,7 +4,7 @@ import os
 import hashlib
 import subprocess
 from pathlib import Path
-from crisp_qwen.core.io import ROOT, read
+from crisp_qwen.core.io import ROOT, read, require
 from crisp_qwen.core.hashing import digest
 
 
@@ -27,13 +27,25 @@ def revision(repo, patterns):
     )
 
 
-def revisions():
-    if (ROOT / "manifest.json").is_file():
-        manifest = read(ROOT / "manifest.json")
-        return dict(manifest["code"], snapshot={"id": manifest["id"]})
+def revisions(tree=ROOT):
+    if (tree / "manifest.json").is_file():
+        manifest = read(tree / "manifest.json")
+        info = dict(manifest["code"], snapshot={"id": manifest["id"]})
+    else:
+        info = checkout_revisions(tree)
+    expected = os.environ.get("CRISP_COMMIT")
+    if expected:
+        actual = info.get("crisp", {}).get("commit")
+        require(
+            expected == actual, f"CRISP_COMMIT expects {expected}, found {actual or 'no Git revision'}"
+        )
+    return info
+
+
+def checkout_revisions(tree):
     info = {
         "qwen": revision(
-            ROOT, ["src/**/*.py", "scripts/**/*.py", "tools/experiment", "configs/**/*.json"]
+            tree, ["src/**/*.py", "scripts/**/*.py", "tools/experiment", "configs/**/*.json"]
         )
     }
     if os.environ.get("CRISP_REPO"):

@@ -11,7 +11,7 @@ from crisp_qwen.core.hashing import digest
 from crisp_qwen.core.io import require
 from crisp_qwen.core.images import mark
 from crisp_qwen.data.zju.pairs import prompt_for
-from crisp_qwen.generation.qwen.prompt_graph import _Graph, _tokens
+from crisp_qwen.generation.qwen.prompt_graph import PromptGraph, guide_tokens
 from crisp_qwen.data.zju.cohort_ids import CLASSES
 from crisp_qwen.generation.adapters.tokens import FabricTokens, save_bank
 
@@ -35,14 +35,14 @@ class LivePrompt:
         for row, x, m in zip(views["rows"], images, masks):
             label = row["key"].split("_", 1)[0]
             require(label in CLASSES and row["caption"] == prompt_for(label), "Prompt/target mismatch")
-            inputs = _tokens(pipe, row["caption"], mark(Image.fromarray(x), m))
+            inputs = guide_tokens(pipe, row["caption"], mark(Image.fromarray(x), m))
             require(
                 int((inputs.input_ids == self.tokens.token_id).sum()) == 1, "Expected one pattern slot"
             )
             self.inputs.append(inputs)
             self.labels.append(label)
         with torch.cuda.device(device), torch.no_grad():
-            self.graph = _Graph(
+            self.graph = PromptGraph(
                 pipe,
                 self.inputs[0],
                 device,

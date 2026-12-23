@@ -5,10 +5,9 @@ from crisp_qwen.workflow.registry import resolve
 
 
 class Experiment:
-    def __init__(self, runner, plan):
-        self.runner, self.p = runner, plan
-        self.root = runner.root
-        self.state = runner.state
+    def __init__(self, root, plan):
+        self.root, self.p = root, plan
+        self.state = root / "workflow"
         self.units = self.root / "units"
         self.dest = self.root / "sets" / plan.method
         self.scores = self.root / "eval" / plan.method
@@ -33,6 +32,6 @@ class Experiment:
                         f"Undeclared task script: {job.script}",
                     )
 
-    def process(self, stage):
+    def process(self, stage, runner):
         for group in self.stages[stage]:
-            self.runner.group(stage, group)
+            runner.group(stage, group)

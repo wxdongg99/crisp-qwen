@@ -17,7 +17,7 @@ def migrate(saved):
     return saved
 
 
-def authenticate(config, saved, metadata, args, retry):
+def authenticate(config, saved, metadata, args, retry, *, verify_only=False):
     frozen = metadata.get("snapshot", {}).get("id")
     if frozen:
         from crisp_qwen.data.masks.archive import codec
@@ -27,7 +27,7 @@ def authenticate(config, saved, metadata, args, retry):
         config["snapshot_id"] = frozen
         config["code"] = saved["code"] if saved and saved.get("snapshot_id") == frozen else metadata
         config.setdefault("code_history", [])
-        if saved and args.refresh_code:
+        if saved and args.refresh_code and not verify_only:
             require(saved.get("version") == 3, "Cannot refresh a legacy plan")
             require(not saved.get("dispatch_sha"), "Cannot refresh a dispatched experiment")
             before = version_tree(args.run, saved["snapshot_id"])

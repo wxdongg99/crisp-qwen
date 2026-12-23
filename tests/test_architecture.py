@@ -122,7 +122,31 @@ for component in LAYOUTS.values():
             tuple(s for s in parts.generator.scripts if s != "verify_lfp_training"),
         ):
             with self.assertRaisesRegex(ValueError, "verify_lfp_training"):
-                Experiment(Namespace(root=ROOT, state=ROOT), plan)
+                Experiment(ROOT, plan)
+
+    def test_registry_rejects_missing_or_empty_format(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from crisp_qwen.workflow.registry import resolve, Components
+
+        for attr, name in (
+            ("dataset", "UNIT_FORMAT"),
+            ("evaluator", "unit_format"),
+            ("generator", "unit_format"),
+        ):
+            for value in ({}, {name: None}, {name: ""}, {name: " "}):
+                with self.subTest(attr=attr, value=value):
+                    missing = SimpleNamespace(__name__="missing", **value)
+                    with (
+                        patch.object(Components, attr, missing, create=True)
+                        if attr != "generator"
+                        else patch.dict("crisp_qwen.workflow.registry.GENERATORS", {"missing": missing})
+                    ):
+                        spec = {"layout": "anomalydiffusion"}
+                        if attr == "generator":
+                            spec["generator"] = "missing"
+                        with self.assertRaisesRegex(ValueError, "format"):
+                            resolve(spec)
 
     def test_registry_and_source_boundaries(self):
         for name, item in LAYOUTS.items():
@@ -152,6 +176,36 @@ for component in LAYOUTS.values():
                             "sets.py",
                         },
                     )
+
+    def test_optional_crisp_pin_checks_the_actual_revision(self):
+        from unittest.mock import patch
+        from crisp_qwen.workflow.provenance import revisions
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    tmp,
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=test@invalid.example",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "input",
+                ],
+                check=True,
+            )
+            sha = subprocess.check_output(["git", "-C", tmp, "rev-parse", "HEAD"], text=True).strip()
+            with patch.dict(os.environ, CRISP_REPO=tmp, CRISP_COMMIT=sha):
+                self.assertEqual(revisions()["crisp"]["commit"], sha)
+                os.environ["CRISP_COMMIT"] = "0" * 40
+                with self.assertRaisesRegex(ValueError, "CRISP_COMMIT"):
+                    revisions()
 
     def test_no_repository_is_valid_metadata(self):
         with tempfile.TemporaryDirectory() as folder:

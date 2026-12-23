@@ -17,6 +17,9 @@ def launch(module):
         parser.add_argument("--run", type=Path)
         parser.add_argument("--refresh-code", action="store_true")
         parser.add_argument("--collect", nargs="+")
+        parser.add_argument("--verify-batch", action="store_true")
+        parser.add_argument("--resume", action="store_true")
+        parser.add_argument("--worker", default="0/1")
         options, rest = parser.parse_known_args()
         if any(
             arg.startswith("--ref") and "--refresh-code".startswith(arg.split("=")[0]) for arg in rest
@@ -26,6 +29,8 @@ def launch(module):
             options.run
             and not options.refresh_code
             and not options.collect
+            and not options.verify_batch
+            and not (options.run / "batch-receipt.json").exists()
             and (options.run / "code").is_dir()
         ):
             from crisp_qwen.workflow.snapshot import launch
@@ -34,7 +39,13 @@ def launch(module):
             plan = options.run / "experiment.json"
             expected = read(plan).get("snapshot_id") if plan.is_file() else None
             try:
-                launch(options.run / "code", expected)
+                tree = options.run / "code"
+                if options.resume and not (tree / "src/crisp_qwen/workflow/receipts.py").is_file():
+                    # Old snapshots are immutable. Check report claims before handing off to them.
+                    from crisp_qwen.workflow.entry import check_legacy_reports
+
+                    check_legacy_reports(options.run.resolve(), options.worker)
+                launch(tree, expected)
             except (OSError, ValueError) as exc:
                 raise SystemExit(f"experiment: {exc}") from exc
     runpy.run_module(module, run_name="__main__", alter_sys=True)
