@@ -38,6 +38,7 @@ tools/experiment --run "$RUN" --gpus 0,1 --resume
 ```
 
 - `experiment.json` 保存实验设置。日志和已完成任务的文件哈希位于 `workflow/`。可在续跑时更换可用卡号。发生错误会停止本组剩余子进程，已核验的输出继续保留。改变设置、缺少前置结果或已登记文件改变时会报错。
+- 产品批次的汇总回执最后发布。用 `tools/experiment --run "$RUN" --verify-batch` 单独复核，部分汇总另加 `--allow-partial`。详见[批次核验](PRODUCT_BENCHMARK.md)。
 - 新实验自动创建 `code` 快照。恢复时先核对快照和已完成任务的回执，运行时的代码变化需要显式使用 `--resume --refresh-code`。旧计划按创建时的规则处理。详见[快照、评测恢复与显存管理](REPO_LAYOUT.md)。
 - 显存不足时默认停止。用 `--wait-for-gpu 15` 最多等待 15 分钟。外部程序仍可能在准入后占用显存，`--retry-oom` 仅给支持恢复的任务增加一次经过准入检查的重试。
 - 新版 CRISP 原生评测按轮保存模型、优化器、学习率、随机状态和当前赢家。完整任务以 `result.json` 为准。没有种子信息的早期计划仍使用旧入口。

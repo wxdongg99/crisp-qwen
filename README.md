@@ -6,7 +6,7 @@
 
 ## 运行实验
 
-从仓库根目录执行。复制[路径模板](configs/paths.env.example)到 `configs/paths.env`，按本机路径配置模型、数据和两个 Python 解释器。无需安装本仓库。
+实验入口依赖完整的源码树或已核验的运行快照。复制[路径模板](configs/paths.env.example)到 `configs/paths.env`，按本机路径配置模型、数据和两个 Python 解释器。下列示例从仓库根目录执行。在其他目录也可用绝对路径调用 `tools/experiment`。`pip install .` 没有打包根目录的配置与启动脚本，单独安装 wheel 无法部署工作流。
 
 ```bash
 source configs/paths.env
@@ -16,6 +16,7 @@ tools/experiment --run "$OUTPUT_ROOT/grid-01" --resume --gpus 0,1
 ```
 
 - 默认 ZJU 按布种独立训练。MVTec、VisA 按产品下的每种缺陷独立训练。用 `--stages data` 检查数据，使用 `--dry-run` 预览任务。
+- 完整批次用 `tools/experiment --run "$RUN" --verify-batch` 复核汇总。要同时复核本机各阶段输出，使用 `--resume`。
 - [产品基准](docs/PRODUCT_BENCHMARK.md)说明多产品、工作机分片、原存档重放和五种子评测。
 - [T2I 掩膜](docs/T2I_MASKS.md)介绍独立的文本生成掩膜研究线。
 - [代码与复现约定](docs/REPO_LAYOUT.md)说明冻结快照、显存检查、评测恢复和组件边界。

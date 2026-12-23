@@ -1,0 +1,34 @@
+{
+  "payload": {
+    "version": 1,
+    "complete": true,
+    "runs": {
+      "grid": "153805ca0dfbc017cc1ac952fc258d93cadaf3f588fa264e0ef7791343550ac4"
+    },
+    "missing": [],
+    "workers": {
+      "0": "7eb5c0f0836fb541bc2f2294279f74075ad56c662143d9e8716ac2579f0eafe3"
+    },
+    "bindings": {
+      "grid": {
+        "report": "1a53f4d8d020fcc35c5d5b2eb47215e10838b710342d6335b09636dfeb42e180",
+        "plan": "4db8d1fbeed12cc715bb857a60c5f5f13cc17e62ce3111a0174e6053e535bac0"
+      }
+    },
+    "files": {
+      "summary.json": "72be9276bdc82022576ff01bf14605e160b0b94364129781bf94f99eb0183441",
+      "summary-seeds.csv": "cc57bfd3b36c826a532db7013e13677aaf1353b0b723bd77105030075a2095ce",
+      "SUMMARY.md": "15b421fbe51a0bba0ea366702c2dfe6c0f34a54e813d09c079a50236f356739e",
+      "settings-0.json": "046d5c8b28e45ce6b69ae9aefcd2cc29f7a5e3fcda3e818befd37770929c65de",
+      "worker-0.json": "bcf66800aa95641a79177fd4f0bdaef108af25abf6173b09c3e58830a232c473",
+      "batch.json": "fe10c63ac1f20ae33f7aea8b786260df210008e8b1285d73c3f176f31e4c3d11",
+      "grid/experiment.json": "4db8d1fbeed12cc715bb857a60c5f5f13cc17e62ce3111a0174e6053e535bac0",
+      "grid/workflow/report.json": "1a53f4d8d020fcc35c5d5b2eb47215e10838b710342d6335b09636dfeb42e180",
+      "grid/native.json": "153805ca0dfbc017cc1ac952fc258d93cadaf3f588fa264e0ef7791343550ac4",
+      "grid/native-seeds.csv": "cc57bfd3b36c826a532db7013e13677aaf1353b0b723bd77105030075a2095ce",
+      "grid/REPORT.md": "94cea7868b06e92e5366394dd28bc29509317bfc762dd8d0e2d8a76a5feba96e"
+    },
+    "snapshot_id": "a9f2bb4a9276e0064cc9242709e38a5af5dcbc482f7023a996287b527fea99bb"
+  },
+  "sha256": "957aea4a7d8c4871b8b2d0aa92679e017349bcf3d4b6bacfd15db46b53f85fa5"
+}

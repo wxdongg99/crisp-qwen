@@ -1,0 +1,42 @@
+{
+  "zju": {
+    "tasks": 29,
+    "sha256": "dbaf2e295536a7dab53f8d8905060635df491f9cf5e066858e535b93491a925e"
+  },
+  "mvtec-grid": {
+    "tasks": 24,
+    "sha256": "407cf5614a9a7e3a27e7ce4a0938d27a85cd651e52255878b819d61a9eebc1f8"
+  },
+  "visa-candle": {
+    "tasks": 24,
+    "sha256": "ab88e9dcbe1f96b37aad42d09770034ba621b924ce5cb20058b78e8b093c793b"
+  },
+  "grid-paired": {
+    "tasks": 24,
+    "sha256": "407cf5614a9a7e3a27e7ce4a0938d27a85cd651e52255878b819d61a9eebc1f8"
+  },
+  "mvtec-all": {
+    "tasks": 570,
+    "sha256": "e2e05e28f5b30e7dcba221dfa8985bf604d4da0b446de42a855991e24a7ccf1e"
+  },
+  "visa-all": {
+    "tasks": 453,
+    "sha256": "a4b263a7ba3a5dec77041d4ef9915b2580e06910b0fdb1e60f3ddde92373f25e"
+  },
+  "grid-detected": {
+    "tasks": 39,
+    "sha256": "369de8c870ededd31b7855eafe106f71d4b59d665c9e70f9aac1a5648122152a"
+  },
+  "grid-conditions": {
+    "tasks": 39,
+    "sha256": "369de8c870ededd31b7855eafe106f71d4b59d665c9e70f9aac1a5648122152a"
+  },
+  "visa-detected": {
+    "tasks": 49,
+    "sha256": "b7bb4d037decb3445dd180c599488525cae52ce9fc8d7795485e97610c78c71f"
+  },
+  "visa-all-unfiltered": {
+    "tasks": 473,
+    "sha256": "bd44dc702f615a118f1c01b9db14b40d8f6ea41a2a15507eeb2b16f3b5cd654b"
+  }
+}

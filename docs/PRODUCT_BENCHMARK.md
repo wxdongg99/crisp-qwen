@@ -136,6 +136,22 @@ tools/experiment --run "$OUTPUT_ROOT/comparison" --collect "$NODE0_RESULT" "$NOD
 汇总核对每个分片的清单校验和、分配范围、协议、种子和覆盖率，拒绝重复、缺失和混用。结果保存为 `SUMMARY.md`、`summary.json` 和 `summary-seeds.csv`。先按种子计算各品类的等权均值，再报告跨种子均值和样本标准差。单缺陷品类只从分类分母中剔除。结果包用于检测意外改动，不能替代生产端保存的完整权重和预测。
 
 
+### 完成状态和只读复核
+
+```bash
+# 完整汇总或部分汇总，均不调度任务
+tools/experiment --run "$RUN" --verify-batch
+tools/experiment --run "$RUN" --verify-batch --allow-partial
+
+# 重新提供原 worker 包，额外比对产生汇总的分片内容
+tools/experiment --run "$RUN" --collect "$NODE0_RESULT" "$NODE1_RESULT"
+```
+
+- 单品类和批次成员共用一条核验路径。先验证 `workflow/report.json` 绑定的当前计划、快照、阶段和完整报告输出，再验证实验设置和全部历史任务。即使只指定 `--stages data`，已完成结果也不跳过回执。文件缺失、损坏或哈希不符时，先保留现场，根据报错恢复对应回执或产物，避免把未核验的报告当作完成标志。
+- 已完成运行收到 `--resume --refresh-code` 会明确打印跳过刷新，保留原计划和快照。混合进度的批次中只刷新未完成品类。核验使用该运行的冻结代码身份，当前工作树的无关提交不会使历史结果失效。旧快照从新入口恢复时，会先检查已发布报告，再将执行交还冻结版本。
+- 完整汇总在表格、Markdown、JSON 写完后发布 `batch-receipt.json`，部分结果单独发布 `partial-batch-receipt.json` 并列出缺失品类。回执绑定输入分片摘要、品类报告、汇总文件及存在的本地批次设置。接收旧格式分片时可核对的信息以原包内容为限。提交回执使用校验和检测意外修改，不能证明不可信来源的真实性。
+- `--verify-batch` 适合汇总端，只检查回执及本地绑定文件，不要求原训练目录。重新 `--collect` 会再核对传入的原始 worker 包。已有汇总仅在重新生成的内容完全一致时补回执，发现变化则拒绝覆盖。需要重新汇总不同进度时使用新目录。要在生产机检查中间权重、缓存和各任务输出，对本机批次或单品类使用 `--resume`。
+
 ### 失败和部分汇总
 
 `--keep-going` 在某品类失败后继续其他品类。命令最终仍返回失败。单机失败清单位于 `batch-failures.json`，分片各自写 `batch-failures-编号.json`。修复后按原分片加 `--resume`。

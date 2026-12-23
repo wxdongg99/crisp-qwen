@@ -15,6 +15,14 @@ tools/check
 
 The older `new_crisp_qwen` Python 3.10 and diffusers 0.41 environment was used for historical inference checks. Use the [pinned training environment](TRAINING_ENV.md) for current Qwen code. The CRISP environment used for these runs has Torch 2.4.1, SciPy 1.9.1, scikit-learn 1.3.2, LPIPS 0.1.4 and Matplotlib 3.7.5.
 
+## Checkout and revision checks
+
+Run experiments from a source checkout including `configs`, `scripts`, `src` and `tools`. An absolute path to `tools/experiment` also works from another directory. The Python distribution provides dependencies and library modules, but a wheel alone lacks workflow resources.
+
+For this regression, the external CRISP HEAD was `0ae8fc3a072db09d4ddab4dca36e0b1c4416ba23`. To require that exact revision, set `CRISP_COMMIT` in the local [path configuration](../configs/paths.env.example). A new plan checks the checkout. A frozen plan checks its manifest. A missing commit fails an explicit pin. Leave it unset for non-Git deployments. The pin checks HEAD only. Check `code.crisp.dirty`, `source_sha` and the frozen file manifest for local differences.
+
+Diffusers stays pinned in [requirements.txt](../requirements.txt). The private prefix segmentation and LoRA metadata helpers are imported only through [compat.py](../src/crisp_qwen/generation/qwen/compat.py). Run [the Qwen contracts](../tests/test_qwen_contracts.py) on dependency changes.
+
 ## Dependencies
 
 1. Use [requirements.txt](../requirements.txt) in the Qwen environment. Set the local model locations as described in [MODEL.md](MODEL.md).

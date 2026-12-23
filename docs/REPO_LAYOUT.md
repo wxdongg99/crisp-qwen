@@ -36,7 +36,7 @@ run/
 快照 ID 来自按路径排序的文件哈希。Git 提交与工作区状态单独保留作溯源。模型、数据、Python 依赖和编译运行时仍是外部资源。配置 `QWEN_MODEL` 可指定外部模型路径，默认使用源仓库的 `models/Qwen-Image-2.1`。共享存储上 `.snapshots` 可能是保留名，故使用 `code_versions`。
 
 - 普通续跑使用 `tools/experiment --run "$RUN" --resume`。若快照本身损坏，请从备份恢复。
-- 未完成的本机 v3 单项或批次确需升级时，在源仓库运行 `tools/experiment --run "$RUN" --resume --refresh-code`。先核验已有输出与设置，再切换快照。旧回执仍对应原快照，计划记录新旧 ID、变化文件、时间及请求阶段。报告列出实际使用的版本。已完成报告及分片派发不支持原地换版本。
+- 未完成的本机 v3 单项或批次确需升级时，在源仓库运行 `tools/experiment --run "$RUN" --resume --refresh-code`。先核验已有输出与设置，再切换快照。旧回执仍对应原快照，计划记录新旧 ID、变化文件、时间及请求阶段。报告列出实际使用的版本。已完成的单品类和批次均只核验，明确提示忽略刷新。已派发计划仍禁止原地更换代码。
 - 旧计划维持原有约束。没有逐种子信息的旧日志继续按旧规则解析。需要旧依赖时使用对应标签。不同计划无法仅凭目录同名合并。
 - 数据格式参考 [v3 计划](../configs/schemas/experiment-v3.json)、[产品导出清单](../configs/schemas/export-v1.json)和[原生评测结果行](../configs/schemas/result-v1.json)。
 
@@ -54,7 +54,7 @@ run/
 
 ## 组件和批次扩展约定
 
-[注册表](../src/crisp_qwen/workflow/registry.py)定义数据、生成、评测与本机执行器的四个接口。适配器提供 `UNIT_FORMAT`，生成器和评测器可用 `unit_format` 声明兼容的输入格式。注册表的 GENERATORS、EVALUATORS 和 EXECUTORS 可独立选择。生成与执行器提供 `scripts`，数据与评测模块提供 `SCRIPTS`。任务清单在启动前全部构造一次，未声明的脚本会中止计划。用绝对导入，动态模块还要提供明确入口和执行测试。生成器默认预算在 [generation.json](../configs/generation.json)。
+[注册表](../src/crisp_qwen/workflow/registry.py)定义数据、生成、评测与本机执行器的四个接口。适配器必须声明非空 `UNIT_FORMAT`，生成器和评测器必须各自用 `unit_format` 显式声明同一格式。缺失、空白或不匹配都在组装任务前失败。注册表的 GENERATORS、EVALUATORS 和 EXECUTORS 可独立选择。生成与执行器提供 `scripts`，数据与评测模块提供 `SCRIPTS`。任务清单在启动前全部构造一次，未声明的脚本会中止计划。用绝对导入，动态模块还要提供明确入口和执行测试。生成器默认预算在 [generation.json](../configs/generation.json)。
 
 - 新实验选项在 [settings.py](../src/crisp_qwen/workflow/settings.py) 的 PORTABLE、LOCAL 或 RUNTIME 里选一项。可移植设置随派发包走，本地地址和品类在机器上解析，运行控制不写进实验身份。任何未分类字段都会被拒绝。
 - 新掩膜来源在 [MASK_SOURCES](../src/crisp_qwen/data/adapters/anomalydiffusion.py) 中登记，由 JSON 的 mask_source 选择。提供有序样本与库存信息，保留稳定的来源、编号和掩膜审计。导出中的 `verify_lora(job)` 负责 Qwen 权重关联，`export(..., verify=...)` 供其他生成器提供自己的核验实现。替换核验后仍会校验逐张条件与输出。

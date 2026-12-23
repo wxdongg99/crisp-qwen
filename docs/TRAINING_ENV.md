@@ -5,10 +5,12 @@ Use `new_crisp_qwen_img2img` for generation, training, checkpoint verification a
 ```bash
 source configs/paths.env
 "$QWEN_PYTHON" -m pip install -r requirements.txt
-CUDA_VISIBLE_DEVICES="" PYTHONPATH=src:. "$QWEN_PYTHON" -m unittest discover -s tests
+tools/check
 ```
 
-Verified versions:
+Run the [shared checks](../CONTRIBUTING.md) from the complete checkout. The wrapper supplies the source and script paths and runs CLI tests in the model interpreter. See the [environment matrix](ENVIRONMENT.md) for the optional CRISP commit check.
+
+Verified versions
 
 ```text
 Python        3.11

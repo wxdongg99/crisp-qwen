@@ -25,6 +25,7 @@ class ExperimentCLI(unittest.TestCase):
             QWEN_PYTHON=sys.executable,
             CUDA_VISIBLE_DEVICES="",
             CRISP_REPO=str(self.dir / "crisp"),
+            CRISP_COMMIT="",  # This fixture supplies a private, non-Git CRISP tree.
         )
         self.run_dir = self.dir / "run"
         self.masks = self.dir / "bank"
