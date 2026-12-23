@@ -1,0 +1,1 @@
+User decision before scoring. Run downstream classification only after both primary criteria are met (defect-average relative excess <= 2% and at least 26/28 at <= 5%). Otherwise investigate failures without launching new image synthesis or classification.

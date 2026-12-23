@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>只用训练模板，何时停止 LoRA？</title>
+<style>
+:root{--ink:#173442;--sub:#556b75;--line:#dbe4e3;--good:#057966;--bad:#b24c22}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#f4f5ef;font:15px/1.6 system-ui,"Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div,nav>div{width:min(1180px,94%);margin:auto}header{background:#122f39;color:white;padding:32px 0}
+header b{letter-spacing:.12em;color:#8ee0c4;font-size:13px}header p{color:#d8eae9}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,4vw,40px);margin:.1em 0}h2{font-size:23px}h3{font-size:16px}
+nav{position:sticky;top:0;background:white;border-bottom:1px solid var(--line);z-index:2}
+nav>div,.controls,.legend{display:flex;align-items:center;gap:10px 15px;flex-wrap:wrap}nav>div{padding:12px 0}
+a{color:var(--good);text-decoration:none}nav a:first-of-type{margin-left:auto}
+section{margin:30px 0;scroll-margin-top:100px}h2 span{color:var(--good);font-size:14px;margin-right:12px}
+article,.card{padding:16px 19px;border:1px solid var(--line);border-radius:9px;background:white;margin:14px 0}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.card strong{display:block;font-size:26px}.card small,.hint,footer,.legend{font-size:13px;color:var(--sub)}
+.hint{margin:8px 0 2px}select,button{cursor:pointer;font:inherit;background:white;color:var(--ink);border-radius:5px;border:1px solid #abc1bf;padding:5px 9px;max-width:100%}button:hover{background:#eff9f2}
+input{accent-color:var(--good);cursor:pointer;flex:1;min-width:135px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px;text-align:right}
+td,th{padding:7px 12px;border-bottom:1px solid #e5ecea}th{color:var(--sub);font-size:13px}th:first-child,td:first-child{text-align:left}
+tbody tr:hover{background:#f4f7f4}.selected{background:#eaf5f3}.bad{color:var(--bad)}.good{color:var(--good)}
+svg{display:block;width:100%;min-width:630px}.charts{display:grid;grid-template-columns:1fr 1fr;gap:16px}.charts>div{min-width:0}
+.charts svg{min-width:420px}.legend span:before{content:"";display:inline-block;width:13px;height:4px;vertical-align:middle;margin-right:6px;background:currentColor}
+summary{cursor:pointer;font-weight:bold}article .controls{margin:8px 0}.controls b{color:var(--good)}
+#heat{cursor:crosshair}#cell{min-height:26px;padding:4px 0;font-size:14px}footer{margin:26px 0 42px}
+@media(max-width:960px){.cards,.charts{grid-template-columns:1fr 1fr}nav a{display:none}nav{position:static}.charts{display:block}}
+@media(max-width:520px){.card{padding:9px}.card strong{font-size:21px}.cards{gap:6px}.controls{gap:7px}article{padding:13px}}
+</style>
+<header><div><b>QWEN IMAGE 2.1　/　P1 – P6　/　2026.12.23</b>
+<h1>只用训练模板，何时停止 LoRA？</h1>
+<p>28 种缺陷 · 4 条十步重跑 · 680 个权重位置 · 验证数据仅在选步封存后计分</p></div></header>
+<nav><div><label>数据 <select id="panel"><option value="dense">每 10 步 · 4 类</option><option value="original">每 100 步 · 28 类</option></select></label>
+<label>缺陷 <select id="group"></select></label>
+<a href="#score">选步表现</a><a href="#curve">训练轨迹</a><a href="#blocks">32 层</a><a href="#dose">更新幅度</a></div></nav>
+<main>
+<section id="score"><h2><span>01</span>主规则是否达到目标？</h2>
+<p>临时更新一个训练模板，测量另一个训练模板的损失下降比例。四档等权收益连续两次不大于零，在第二次确认，回到第一次的存档。</p>
+<div class="cards" id="cards"></div>
+<article>
+<div class="controls"><label>计分范围 <select id="scope"></select></label>
+<label>临时参数位移 <select id="delta"><option value="main">0.05 · 主实验</option><option value="other">0.005 · 事后诊断</option></select></label>
+<label><input type="checkbox" id="showAll" style="min-width:0"> 展开所有规则</label></div>
+<div class="scroll" id="scores"></div>
+<p class="hint">上方四个数字始终为 28 类主实验。平均超额按各类所选损失相对该类最低值的百分比计算。平均消耗步数包括等待确认，未含额外探针时间。密集组单独评分，LAR 使用之前封存的百步预测。</p></article></section>
+<section id="curve"><h2><span>02</span>信号过零与最低验证损失相距多少步？</h2>
+<article>
+<div class="controls"><label>选步规则 <select id="rule"></select></label><label>信号 <select id="metric"></select></label>
+<label>噪声 <select id="time"><option value="-1">四档平均</option><option value="0">t = 875</option><option value="1">t = 625</option><option value="2">t = 375</option><option value="3">t = 125</option></select></label></div>
+<p id="subtitle"></p>
+<div class="legend"><span class="good">验证最低点</span><span class="bad">所选权重</span><span style="color:#724098">主实验</span><span style="color:#1777a4">小步诊断</span></div>
+<div id="loss" class="scroll"></div><div class="scroll" id="signal"></div>
+<div class="controls"><button id="prev">上一步</button><input id="step" aria-label="观察步数" type="range" min="0"><button id="next">下一步</button><button id="selected">所选步</button><button id="best">最低点</button><b id="now"></b></div>
+<p id="value"></p><p class="hint">训练信号曲线显示各次原始测量。密集选步使用过去 3 次观测，标注 50 步的规则使用过去 5 次。验证曲线始终为四档总损失。移动灰线不会更改已封存的决定。</p>
+</article></section>
+<section id="blocks"><h2><span>03</span>看同一步的 32 层和四档噪声</h2><article>
+<div class="controls"><label>层指标 <select id="layer"><option value="cos">模板间梯度余弦</option><option value="conflict">冲突比例</option><option value="rank">归一化有效秩</option></select></label>
+<small>沿用上方噪声选择，点击热图跳转步数。</small></div>
+<div class="scroll" id="heat"></div><p id="cell"></p>
+<div class="scroll" id="bands"></div>
+<p class="hint">各层合并 Q、K、V、输出投影的梯度内积矩阵再计分。余弦以零为中心，橙色为负、青绿色为正。其余指标由白到青，范围 0–1。浅层 0–9，中层 10–21，深层 22–31。</p></article></section>
+<section id="dose"><h2><span>04</span>改变临时更新幅度，判断会反转吗？</h2><article>
+<div class="controls"><label>噪声时间 <select id="doseTime"><option>125</option><option>375</option><option>625</option><option>875</option></select></label></div>
+<div class="scroll" id="sizes"></div><p class="hint">为了公平对比，只看原始 28 类都复测过的 200、500、800 步。每档每幅度 492 对，指标按有向模板对计数。位移是 LoRA 参数整体 L2 距离。方向一致是梯度一阶预测与真实跨模板损失变化的符号相同。</p></article>
+<article><h3>额外计算成本 · L20X</h3><div class="scroll" id="cost"></div><p class="hint">以预热的批量 4 训练更新为基线。轻量版只取前三个独立模板与 t=875、625，每 200 步计算梯度余弦。时间不含模型加载、初始化、存盘和额外的半步复核。</p></article></section>
+<footer>每条原始轨迹用 3 张验证掩膜 × 4 个噪声时刻 × 4 组加噪复算，密集重跑沿用各自的一组加噪。迁移 18 类是已经研究过的历史样本。小步诊断在主结果之后提出，不能作为新的盲测。</footer>
+</main>
+<script id="data" type="application/json">__GRADS__</script>
+<script>
+const D=JSON.parse(document.getElementById("data").textContent),$=id=>document.getElementById(id);
+const amounts={P1_cos:"P1 梯度余弦",P2_transfer:"P2 实测跨模板收益",P2_dot:"P2 归一化内积",P3_conflict:"P3 冲突比例",P3_rank:"P3 有效秩回升",P5_early:"P5 浅层余弦",P5_mid:"P5 中层余弦",P5_late:"P5 深层余弦",sparse_gain:"稀疏 · 收益",sparse_cos:"稀疏 · 余弦",sparse_normalized:"稀疏 · 内积",sparse_cheap:"稀疏 · 三模板两档",fixed500:"固定 500",LAR:"筛选分层 LAR"};
+function rule(k){
+ if(k.endsWith("_50"))return rule(k.slice(0,-3))+" · 50 步";
+ if(k.startsWith("P4"))return k.replace("P4_cos_","P4 余弦 ").replace("P4_gain_","P4 收益 ").replace("low","低噪声").replace("high","高噪声");
+ return amounts[k]||k;
+}
+const labels={gain:"实际跨模板收益",proxy:"一阶预测收益",cos:"两两梯度余弦",normalized:"归一化内积",conflict:"梯度冲突比例",rank:"有效秩 / 模板数",self_gain:"自身收益",positive:"跨模板改善比例",early_cos:"浅层余弦",mid_cos:"中层余弦",late_cos:"深层余弦",q_cos:"Q 余弦",k_cos:"K 余弦",v_cos:"V 余弦",o_cos:"输出投影余弦"};
+const scope={original:"原始 28 类",dense:"十步重跑 4 类",source10:"初始 10 类",transfer18:"历史迁移 18 类"};
+const pct=x=>x.toFixed(2)+"%", avg=z=>z.reduce((a,b)=>a+b,0)/z.length;
+const opts=(vs,fn=k=>k)=>vs.map(k=>'<option value="'+k+'">'+fn(k)+'</option>').join("");
+const table=(id,heads,rows)=>$(id).innerHTML="<table><thead><tr>"+heads.map(h=>"<th>"+h+"</th>").join("")+"</tr></thead><tbody>"+rows.map(row=>"<tr>"+row.map(v=>"<td>"+v+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+const primary=D.summary.find(r=>r.scope==="original"&&r.method==="P2_transfer");
+$("cards").innerHTML=[["平均超额损失",pct(primary.mean_pct),"目标 ≤ 2%"],["超额不超过 5%",primary.within5+" / 28","目标 ≥ 26 / 28"],["早于最低点",primary.early+" / 28","逐类与最早最低点比较"],["平均选中 / 确认",Math.round(primary.mean_step)+" / "+Math.round(primary.mean_cost),"单位为训练更新步"]].map(r=>'<div class="card"><small>'+r[0]+'</small><strong>'+r[1]+'</strong><small>'+r[2]+'</small></div>').join("");
+$("scope").innerHTML=opts([...Object.keys(scope),...new Set(D.summary.map(r=>r.scope).filter(k=>!scope[k]))],k=>scope[k]||k);
+$("metric").innerHTML=opts(Object.keys(labels),k=>labels[k]);
+let item;
+const compare=()=>$("delta").value==="other";
+function score(){
+ const keys=["fixed500","LAR","P2_transfer","P1_cos","P2_dot","P3_conflict","P3_rank","P4_cos_875","P4_gain_high","P4_gain_low","P5_mid","sparse_cheap"];
+ const rows=(compare()?D.other:D.summary).filter(r=>r.scope===$("scope").value&&($("showAll").checked||keys.includes(r.method))).sort((a,b)=>a.mean_pct-b.mean_pct);
+ table("scores",["规则","平均超额 ↓","≤2%","≤5%","过早 / 命中 / 偏晚","平均选中步","平均消耗步"],rows.map(r=>[rule(r.method),pct(r.mean_pct),r.within2+"/"+r.n,r.within5+"/"+r.n,[r.early,r.exact,r.late].join(" / "),r.mean_step.toFixed(1),r.mean_cost.toFixed(1)]));
+ $("scores").querySelectorAll("tbody tr").forEach((tr,i)=>tr.classList.toggle("selected",rows[i].method==="P2_transfer"));
+}
+function dose(){
+ const a=D.dose.filter(v=>v.t===+$("doseTime").value).sort((x,y)=>y.delta-x.delta);
+ table("sizes",["参数位移","有向配对","本模板改善率","另一模板改善率","预测方向一致率"],a.map(q=>[q.delta,q.edges,pct(q.self_better*100),pct(q.other_better*100),pct(q.matches*100)]));
+}
+table("cost",["训练模板","每步耗时 s","完整检查 s","每百步占比","每十步占比","轻量版每 200 步"],D.cost.map(r=>[r.group+" · "+r.n,r.base.slice().sort((a,b)=>a-b).slice(9,11).reduce((a,b)=>a+b,0).toFixed(4)/2,r.normal.slice().sort((a,b)=>a-b)[1].toFixed(3),pct(r.pct100),pct(r.pct10),pct(r.pct200)]));
+function choice(){return (compare()?item.other:item.choices)[$("rule").value]}
+const band=xs=>+$("time").value<0?avg(xs):xs[+$("time").value];
+const current=()=>+$("step").value,X=s=>65+(s-200)*905/800;
+const line=(x,y,a,b,color,extra="")=>'<line x1="'+x+'" x2="'+a+'" y1="'+y+'" y2="'+b+'" stroke="'+color+'" '+extra+'/>';
+const text=(x,y,s,c="#50656e",side="start")=>'<text x="'+x+'" y="'+y+'" font-size="13" text-anchor="'+side+'" fill="'+c+'">'+s+'</text>';
+function markers(h){
+ const c=choice();
+ return line(X(c.selected),7,X(c.selected),h,"#c4521e",'stroke-width="2.4"')+line(X(c.best),7,X(c.best),h,"#007565",'stroke-dasharray="5 3" stroke-width="2"')+line(X(item.steps[current()]),7,X(item.steps[current()]),h,"#152e3a");
+}
+function bind(id,hover){
+ const s=$(id).querySelector("svg");
+ function point(e){
+   const box=s.getBoundingClientRect(), x=(e.clientX-box.left)/box.width*1000;
+   const step=200+800*(x-65)/905;
+   return Math.max(item.steps.indexOf(200),Math.min(item.steps.length-1,Math.round(step/item.steps[0])-1));
+ }
+ s.onclick=e=>{$("step").value=point(e);render()};
+ if(hover)s.onmousemove=e=>{const box=s.getBoundingClientRect();hover(point(e),Math.floor(((e.clientY-box.top)*378/box.height-8)/10.5))};
+}
+function curve(id,title,series){
+ const start=item.steps.indexOf(200),v=series.flatMap(([y])=>y.slice(start)),min=Math.min(...v,0),max=Math.max(...v,0);
+ const span=max-min||1,Y=y=>143-(y-min)*106/span;
+ let html='<svg viewBox="0 0 1000 174" role="img" aria-label="'+title+'">'+text(65,18,title,"#172e3b");
+ for(let x=200;x<=1000;x+=100)html+=line(X(x),25,X(x),147,"#e1e8e6")+text(X(x),165,x,"#54707a","middle");
+ for(let i=0;i<4;i++){const y=min+span*i/3;html+=line(65,Y(y),970,Y(y),"#d3dfdd")+text(57,Y(y)+4,y.toFixed(2),"#47626f","end")}
+ html+=line(65,Y(0),970,Y(0),"#819598");
+ for(const [ys,c] of series){
+   const path=item.steps.map((s,i)=>s<200?"":X(s)+","+Y(ys[i])).join(" ");
+   html+='<polyline stroke="'+c+'" fill="none" stroke-width="2.2" points="'+path+'"/><circle cx="'+X(item.steps[current()])+'" cy="'+Y(ys[current()])+'" r="4" fill="'+c+'"/>';
+ }
+ $(id).innerHTML=html+markers(147)+"</svg>";bind(id);
+}
+function heat(){
+ const key=$("layer").value,start=item.steps.indexOf(200),w=X(200+item.steps[0])-65;
+ const mat=item.layers[key].map(b=>Array.from({length:32},(_,l)=>band(b.map(t=>t[l]))));
+ let h='<svg viewBox="0 0 1000 378" role="img" aria-label="32 层随步数变化">';
+ for(let j=0;j<32;j++){
+  if(j%2===0||j===31)h+=text(50,18+j*10.5,j,"#536570","end");
+  for(let i=start;i<item.steps.length;i++){
+    const v=mat[i][j],c=v>=0?"0,119,108":"210,80,38",x=X(item.steps[i]),l=Math.max(65,x-w/2),d=Math.min(970,x+w/2)-l;
+    h+='<rect x="'+l+'" y="'+(8+j*10.5)+'" width="'+(d+.1)+'" height="10.5" fill="rgba('+c+','+Math.min(1,Math.abs(v))+')"/>';
+  }
+ }
+ for(const j of [10,22])h+=line(65,8+10.5*j,970,8+10.5*j,"#233d48");
+ for(let x=200;x<=1000;x+=100)h+=text(X(x),366,x,"#526f78","middle");
+ $("heat").innerHTML=h+markers(344)+"</svg>";
+ const read=(i,l)=>{if(l>=0&&l<32)$("cell").textContent=item.steps[i]+" 步　·　第 "+l+" 层　·　"+$("layer").selectedOptions[0].textContent+"  "+mat[i][l].toFixed(5)};
+ bind("heat",read);read(current(),16);
+ const v=k=>item.signals[k][current()];
+ table("bands",["当前步各档","余弦","冲突占比","归一化秩","自身收益","一阶预测","实际收益","小步实际"],[875,625,375,125].map((t,j)=>["t = "+t,v("cos")[j].toFixed(4),pct(v("conflict")[j]*100),v("rank")[j].toFixed(4),...["self_gain","proxy","gain","small_gain"].map(k=>pct(v(k)[j]*100))]));
+}
+function render(){
+ const c=choice(), j=current(),s=item.steps[j],k=$("metric").value,small=item.signals["small_"+k];
+ $("subtitle").textContent=item.group+" · "+item.n+" 张独立训练掩膜　|　"+rule(c.method)+" · "+(compare()?"小步诊断":"主实验")+"　选 "+c.selected+" 步，消耗 "+c.cost+" 步，最低点 "+c.best+" 步，超额 "+pct(c.excess);
+ const loss=item.loss.map(y=>100*(y/item.loss[item.steps.indexOf(c.best)]-1));
+ curve("loss","事后验证 · 高出最低损失的百分比",[[loss,"#264d68"]]);
+ const scale=["gain","proxy","self_gain","positive","conflict"].includes(k)?100:1, y=item.signals[k].map(x=>band(x)*scale);
+ const lines=[[y,"#724098"]];
+ if(small)lines.push([small.map(x=>band(x)*scale),"#1777a4"]);
+ curve("signal",labels[k]+(scale===100?" (%)":""),lines);
+ $("now").textContent=s+" 步";
+ $("value").textContent="总 MSE "+item.loss[j].toFixed(6)+"　超额 "+pct(loss[j])+"　"+labels[k]+" "+y[j].toFixed(4)+(small?"　小步 "+lines[1][0][j].toFixed(4):"");
+ heat();
+}
+function load(){
+ item=D.runs.find(v=>v.panel===$("panel").value&&v.group===$("group").value);
+ const k=$("rule").value;
+ $("rule").innerHTML=opts(Object.keys(item.choices),rule);$("rule").value=item.choices[k]?k:"P2_transfer";
+ $("step").min=item.steps.indexOf(200);$("step").max=item.steps.length-1;
+ $("step").value=item.steps.indexOf(choice().selected);render();
+}
+function panel(){
+ const groups=D.runs.filter(x=>x.panel===$("panel").value).map(v=>v.group),old=$("group").value;
+ $("group").innerHTML=opts(groups);if(groups.includes(old))$("group").value=old;load()
+}
+$("scope").onchange=$("showAll").onchange=score;
+$("delta").onchange=()=>{score();render()};
+$("doseTime").onchange=dose;$("panel").onchange=panel;$("group").onchange=load;
+$("rule").onchange=()=>{$("step").value=item.steps.indexOf(choice().selected);render()};
+$("time").onchange=$("metric").onchange=render;$("layer").onchange=heat;$("step").oninput=render;
+$("prev").onclick=()=>{$("step").stepDown();render()};$("next").onclick=()=>{$("step").stepUp();render()};
+for(const k of ["selected","best"])$(k).onclick=()=>{$("step").value=item.steps.indexOf(choice()[k]);render()};
+score();panel();dose();
+</script>
+</html>

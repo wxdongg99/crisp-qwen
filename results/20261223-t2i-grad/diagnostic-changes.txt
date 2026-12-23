@@ -1,0 +1,4 @@
+set -eu
+sed -i 's/^DELTA = 0.05$/DELTA = 0.005/' research/t2i/t2i_gradient_probe.py
+sed -i 's/delta=0.05,/delta=0.005,/' research/t2i/t2i_gradient_select.py
+sed -i 's/delta=0.05 if name == "trial" else 0.025/delta=0.005 if name == "trial" else 0.0025/' research/t2i/t2i_gradient_score.py

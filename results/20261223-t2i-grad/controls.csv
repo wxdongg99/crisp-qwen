@@ -1,0 +1,681 @@
+group,dense,step,gram_max,loss_max,device
+grid/glue,True,10,0.0,0.0,NVIDIA L20X
+grid/glue,True,20,0.0,0.0,NVIDIA L20X
+grid/glue,True,30,0.0,0.0,NVIDIA L20X
+grid/glue,True,40,0.0,0.0,NVIDIA L20X
+grid/glue,True,50,0.0,0.0,NVIDIA L20X
+grid/glue,True,60,0.0,0.0,NVIDIA L20X
+grid/glue,True,70,0.0,0.0,NVIDIA L20X
+grid/glue,True,80,0.0,0.0,NVIDIA L20X
+grid/glue,True,90,0.0,0.0,NVIDIA L20X
+grid/glue,True,100,0.0,0.0,NVIDIA L20X
+grid/glue,True,110,0.0,0.0,NVIDIA L20X
+grid/glue,True,120,0.0,0.0,NVIDIA L20X
+grid/glue,True,130,0.0,0.0,NVIDIA L20X
+grid/glue,True,140,0.0,0.0,NVIDIA L20X
+grid/glue,True,150,0.0,0.0,NVIDIA L20X
+grid/glue,True,160,0.0,0.0,NVIDIA L20X
+grid/glue,True,170,0.0,0.0,NVIDIA L20X
+grid/glue,True,180,0.0,0.0,NVIDIA L20X
+grid/glue,True,190,0.0,0.0,NVIDIA L20X
+grid/glue,True,200,0.0,0.0,NVIDIA L20X
+grid/glue,True,210,0.0,0.0,NVIDIA L20X
+grid/glue,True,220,0.0,0.0,NVIDIA L20X
+grid/glue,True,230,0.0,0.0,NVIDIA L20X
+grid/glue,True,240,0.0,0.0,NVIDIA L20X
+grid/glue,True,250,0.0,0.0,NVIDIA L20X
+grid/glue,True,260,0.0,0.0,NVIDIA L20X
+grid/glue,True,270,0.0,0.0,NVIDIA L20X
+grid/glue,True,280,0.0,0.0,NVIDIA L20X
+grid/glue,True,290,0.0,0.0,NVIDIA L20X
+grid/glue,True,300,0.0,0.0,NVIDIA L20X
+grid/glue,True,310,0.0,0.0,NVIDIA L20X
+grid/glue,True,320,0.0,0.0,NVIDIA L20X
+grid/glue,True,330,0.0,0.0,NVIDIA L20X
+grid/glue,True,340,0.0,0.0,NVIDIA L20X
+grid/glue,True,350,0.0,0.0,NVIDIA L20X
+grid/glue,True,360,0.0,0.0,NVIDIA L20X
+grid/glue,True,370,0.0,0.0,NVIDIA L20X
+grid/glue,True,380,0.0,0.0,NVIDIA L20X
+grid/glue,True,390,0.0,0.0,NVIDIA L20X
+grid/glue,True,400,0.0,0.0,NVIDIA L20X
+grid/glue,True,410,0.0,0.0,NVIDIA L20X
+grid/glue,True,420,0.0,0.0,NVIDIA L20X
+grid/glue,True,430,0.0,0.0,NVIDIA L20X
+grid/glue,True,440,0.0,0.0,NVIDIA L20X
+grid/glue,True,450,0.0,0.0,NVIDIA L20X
+grid/glue,True,460,0.0,0.0,NVIDIA L20X
+grid/glue,True,470,0.0,0.0,NVIDIA L20X
+grid/glue,True,480,0.0,0.0,NVIDIA L20X
+grid/glue,True,490,0.0,0.0,NVIDIA L20X
+grid/glue,True,500,0.0,0.0,NVIDIA L20X
+grid/glue,True,510,0.0,0.0,NVIDIA L20X
+grid/glue,True,520,0.0,0.0,NVIDIA L20X
+grid/glue,True,530,0.0,0.0,NVIDIA L20X
+grid/glue,True,540,0.0,0.0,NVIDIA L20X
+grid/glue,True,550,0.0,0.0,NVIDIA L20X
+grid/glue,True,560,0.0,0.0,NVIDIA L20X
+grid/glue,True,570,0.0,0.0,NVIDIA L20X
+grid/glue,True,580,0.0,0.0,NVIDIA L20X
+grid/glue,True,590,0.0,0.0,NVIDIA L20X
+grid/glue,True,600,0.0,0.0,NVIDIA L20X
+grid/glue,True,610,0.0,0.0,NVIDIA L20X
+grid/glue,True,620,0.0,0.0,NVIDIA L20X
+grid/glue,True,630,0.0,0.0,NVIDIA L20X
+grid/glue,True,640,0.0,0.0,NVIDIA L20X
+grid/glue,True,650,0.0,0.0,NVIDIA L20X
+grid/glue,True,660,0.0,0.0,NVIDIA L20X
+grid/glue,True,670,0.0,0.0,NVIDIA L20X
+grid/glue,True,680,0.0,0.0,NVIDIA L20X
+grid/glue,True,690,0.0,0.0,NVIDIA L20X
+grid/glue,True,700,0.0,0.0,NVIDIA L20X
+grid/glue,True,710,0.0,0.0,NVIDIA L20X
+grid/glue,True,720,0.0,0.0,NVIDIA L20X
+grid/glue,True,730,0.0,0.0,NVIDIA L20X
+grid/glue,True,740,0.0,0.0,NVIDIA L20X
+grid/glue,True,750,0.0,0.0,NVIDIA L20X
+grid/glue,True,760,0.0,0.0,NVIDIA L20X
+grid/glue,True,770,0.0,0.0,NVIDIA L20X
+grid/glue,True,780,0.0,0.0,NVIDIA L20X
+grid/glue,True,790,0.0,0.0,NVIDIA L20X
+grid/glue,True,800,0.0,0.0,NVIDIA L20X
+grid/glue,True,810,0.0,0.0,NVIDIA L20X
+grid/glue,True,820,0.0,0.0,NVIDIA L20X
+grid/glue,True,830,0.0,0.0,NVIDIA L20X
+grid/glue,True,840,0.0,0.0,NVIDIA L20X
+grid/glue,True,850,0.0,0.0,NVIDIA L20X
+grid/glue,True,860,0.0,0.0,NVIDIA L20X
+grid/glue,True,870,0.0,0.0,NVIDIA L20X
+grid/glue,True,880,0.0,0.0,NVIDIA L20X
+grid/glue,True,890,0.0,0.0,NVIDIA L20X
+grid/glue,True,900,0.0,0.0,NVIDIA L20X
+grid/glue,True,910,0.0,0.0,NVIDIA L20X
+grid/glue,True,920,0.0,0.0,NVIDIA L20X
+grid/glue,True,930,0.0,0.0,NVIDIA L20X
+grid/glue,True,940,0.0,0.0,NVIDIA L20X
+grid/glue,True,950,0.0,0.0,NVIDIA L20X
+grid/glue,True,960,0.0,0.0,NVIDIA L20X
+grid/glue,True,970,0.0,0.0,NVIDIA L20X
+grid/glue,True,980,0.0,0.0,NVIDIA L20X
+grid/glue,True,990,0.0,0.0,NVIDIA L20X
+grid/glue,True,1000,0.0,0.0,NVIDIA L20X
+leather/cut,True,10,0.0,0.0,NVIDIA L20X
+leather/cut,True,20,0.0,0.0,NVIDIA L20X
+leather/cut,True,30,0.0,0.0,NVIDIA L20X
+leather/cut,True,40,0.0,0.0,NVIDIA L20X
+leather/cut,True,50,0.0,0.0,NVIDIA L20X
+leather/cut,True,60,0.0,0.0,NVIDIA L20X
+leather/cut,True,70,0.0,0.0,NVIDIA L20X
+leather/cut,True,80,0.0,0.0,NVIDIA L20X
+leather/cut,True,90,0.0,0.0,NVIDIA L20X
+leather/cut,True,100,0.0,0.0,NVIDIA L20X
+leather/cut,True,110,0.0,0.0,NVIDIA L20X
+leather/cut,True,120,0.0,0.0,NVIDIA L20X
+leather/cut,True,130,0.0,0.0,NVIDIA L20X
+leather/cut,True,140,0.0,0.0,NVIDIA L20X
+leather/cut,True,150,0.0,0.0,NVIDIA L20X
+leather/cut,True,160,0.0,0.0,NVIDIA L20X
+leather/cut,True,170,0.0,0.0,NVIDIA L20X
+leather/cut,True,180,0.0,0.0,NVIDIA L20X
+leather/cut,True,190,0.0,0.0,NVIDIA L20X
+leather/cut,True,200,0.0,0.0,NVIDIA L20X
+leather/cut,True,210,0.0,0.0,NVIDIA L20X
+leather/cut,True,220,0.0,0.0,NVIDIA L20X
+leather/cut,True,230,0.0,0.0,NVIDIA L20X
+leather/cut,True,240,0.0,0.0,NVIDIA L20X
+leather/cut,True,250,0.0,0.0,NVIDIA L20X
+leather/cut,True,260,0.0,0.0,NVIDIA L20X
+leather/cut,True,270,0.0,0.0,NVIDIA L20X
+leather/cut,True,280,0.0,0.0,NVIDIA L20X
+leather/cut,True,290,0.0,0.0,NVIDIA L20X
+leather/cut,True,300,0.0,0.0,NVIDIA L20X
+leather/cut,True,310,0.0,0.0,NVIDIA L20X
+leather/cut,True,320,0.0,0.0,NVIDIA L20X
+leather/cut,True,330,0.0,0.0,NVIDIA L20X
+leather/cut,True,340,0.0,0.0,NVIDIA L20X
+leather/cut,True,350,0.0,0.0,NVIDIA L20X
+leather/cut,True,360,0.0,0.0,NVIDIA L20X
+leather/cut,True,370,0.0,0.0,NVIDIA L20X
+leather/cut,True,380,0.0,0.0,NVIDIA L20X
+leather/cut,True,390,0.0,0.0,NVIDIA L20X
+leather/cut,True,400,0.0,0.0,NVIDIA L20X
+leather/cut,True,410,0.0,0.0,NVIDIA L20X
+leather/cut,True,420,0.0,0.0,NVIDIA L20X
+leather/cut,True,430,0.0,0.0,NVIDIA L20X
+leather/cut,True,440,0.0,0.0,NVIDIA L20X
+leather/cut,True,450,0.0,0.0,NVIDIA L20X
+leather/cut,True,460,0.0,0.0,NVIDIA L20X
+leather/cut,True,470,0.0,0.0,NVIDIA L20X
+leather/cut,True,480,0.0,0.0,NVIDIA L20X
+leather/cut,True,490,0.0,0.0,NVIDIA L20X
+leather/cut,True,500,0.0,0.0,NVIDIA L20X
+leather/cut,True,510,0.0,0.0,NVIDIA L20X
+leather/cut,True,520,0.0,0.0,NVIDIA L20X
+leather/cut,True,530,0.0,0.0,NVIDIA L20X
+leather/cut,True,540,0.0,0.0,NVIDIA L20X
+leather/cut,True,550,0.0,0.0,NVIDIA L20X
+leather/cut,True,560,0.0,0.0,NVIDIA L20X
+leather/cut,True,570,0.0,0.0,NVIDIA L20X
+leather/cut,True,580,0.0,0.0,NVIDIA L20X
+leather/cut,True,590,0.0,0.0,NVIDIA L20X
+leather/cut,True,600,0.0,0.0,NVIDIA L20X
+leather/cut,True,610,0.0,0.0,NVIDIA L20X
+leather/cut,True,620,0.0,0.0,NVIDIA L20X
+leather/cut,True,630,0.0,0.0,NVIDIA L20X
+leather/cut,True,640,0.0,0.0,NVIDIA L20X
+leather/cut,True,650,0.0,0.0,NVIDIA L20X
+leather/cut,True,660,0.0,0.0,NVIDIA L20X
+leather/cut,True,670,0.0,0.0,NVIDIA L20X
+leather/cut,True,680,0.0,0.0,NVIDIA L20X
+leather/cut,True,690,0.0,0.0,NVIDIA L20X
+leather/cut,True,700,0.0,0.0,NVIDIA L20X
+leather/cut,True,710,0.0,0.0,NVIDIA L20X
+leather/cut,True,720,0.0,0.0,NVIDIA L20X
+leather/cut,True,730,0.0,0.0,NVIDIA L20X
+leather/cut,True,740,0.0,0.0,NVIDIA L20X
+leather/cut,True,750,0.0,0.0,NVIDIA L20X
+leather/cut,True,760,0.0,0.0,NVIDIA L20X
+leather/cut,True,770,0.0,0.0,NVIDIA L20X
+leather/cut,True,780,0.0,0.0,NVIDIA L20X
+leather/cut,True,790,0.0,0.0,NVIDIA L20X
+leather/cut,True,800,0.0,0.0,NVIDIA L20X
+leather/cut,True,810,0.0,0.0,NVIDIA L20X
+leather/cut,True,820,0.0,0.0,NVIDIA L20X
+leather/cut,True,830,0.0,0.0,NVIDIA L20X
+leather/cut,True,840,0.0,0.0,NVIDIA L20X
+leather/cut,True,850,0.0,0.0,NVIDIA L20X
+leather/cut,True,860,0.0,0.0,NVIDIA L20X
+leather/cut,True,870,0.0,0.0,NVIDIA L20X
+leather/cut,True,880,0.0,0.0,NVIDIA L20X
+leather/cut,True,890,0.0,0.0,NVIDIA L20X
+leather/cut,True,900,0.0,0.0,NVIDIA L20X
+leather/cut,True,910,0.0,0.0,NVIDIA L20X
+leather/cut,True,920,0.0,0.0,NVIDIA L20X
+leather/cut,True,930,0.0,0.0,NVIDIA L20X
+leather/cut,True,940,0.0,0.0,NVIDIA L20X
+leather/cut,True,950,0.0,0.0,NVIDIA L20X
+leather/cut,True,960,0.0,0.0,NVIDIA L20X
+leather/cut,True,970,0.0,0.0,NVIDIA L20X
+leather/cut,True,980,0.0,0.0,NVIDIA L20X
+leather/cut,True,990,0.0,0.0,NVIDIA L20X
+leather/cut,True,1000,0.0,0.0,NVIDIA L20X
+capsule/poke,True,10,0.0,0.0,NVIDIA L20X
+capsule/poke,True,20,0.0,0.0,NVIDIA L20X
+capsule/poke,True,30,0.0,0.0,NVIDIA L20X
+capsule/poke,True,40,0.0,0.0,NVIDIA L20X
+capsule/poke,True,50,0.0,0.0,NVIDIA L20X
+capsule/poke,True,60,0.0,0.0,NVIDIA L20X
+capsule/poke,True,70,0.0,0.0,NVIDIA L20X
+capsule/poke,True,80,0.0,0.0,NVIDIA L20X
+capsule/poke,True,90,0.0,0.0,NVIDIA L20X
+capsule/poke,True,100,0.0,0.0,NVIDIA L20X
+capsule/poke,True,110,0.0,0.0,NVIDIA L20X
+capsule/poke,True,120,0.0,0.0,NVIDIA L20X
+capsule/poke,True,130,0.0,0.0,NVIDIA L20X
+capsule/poke,True,140,0.0,0.0,NVIDIA L20X
+capsule/poke,True,150,0.0,0.0,NVIDIA L20X
+capsule/poke,True,160,0.0,0.0,NVIDIA L20X
+capsule/poke,True,170,0.0,0.0,NVIDIA L20X
+capsule/poke,True,180,0.0,0.0,NVIDIA L20X
+capsule/poke,True,190,0.0,0.0,NVIDIA L20X
+capsule/poke,True,200,0.0,0.0,NVIDIA L20X
+capsule/poke,True,210,0.0,0.0,NVIDIA L20X
+capsule/poke,True,220,0.0,0.0,NVIDIA L20X
+capsule/poke,True,230,0.0,0.0,NVIDIA L20X
+capsule/poke,True,240,0.0,0.0,NVIDIA L20X
+capsule/poke,True,250,0.0,0.0,NVIDIA L20X
+capsule/poke,True,260,0.0,0.0,NVIDIA L20X
+capsule/poke,True,270,0.0,0.0,NVIDIA L20X
+capsule/poke,True,280,0.0,0.0,NVIDIA L20X
+capsule/poke,True,290,0.0,0.0,NVIDIA L20X
+capsule/poke,True,300,0.0,0.0,NVIDIA L20X
+capsule/poke,True,310,0.0,0.0,NVIDIA L20X
+capsule/poke,True,320,0.0,0.0,NVIDIA L20X
+capsule/poke,True,330,0.0,0.0,NVIDIA L20X
+capsule/poke,True,340,0.0,0.0,NVIDIA L20X
+capsule/poke,True,350,0.0,0.0,NVIDIA L20X
+capsule/poke,True,360,0.0,0.0,NVIDIA L20X
+capsule/poke,True,370,0.0,0.0,NVIDIA L20X
+capsule/poke,True,380,0.0,0.0,NVIDIA L20X
+capsule/poke,True,390,0.0,0.0,NVIDIA L20X
+capsule/poke,True,400,0.0,0.0,NVIDIA L20X
+capsule/poke,True,410,0.0,0.0,NVIDIA L20X
+capsule/poke,True,420,0.0,0.0,NVIDIA L20X
+capsule/poke,True,430,0.0,0.0,NVIDIA L20X
+capsule/poke,True,440,0.0,0.0,NVIDIA L20X
+capsule/poke,True,450,0.0,0.0,NVIDIA L20X
+capsule/poke,True,460,0.0,0.0,NVIDIA L20X
+capsule/poke,True,470,0.0,0.0,NVIDIA L20X
+capsule/poke,True,480,0.0,0.0,NVIDIA L20X
+capsule/poke,True,490,0.0,0.0,NVIDIA L20X
+capsule/poke,True,500,0.0,0.0,NVIDIA L20X
+capsule/poke,True,510,0.0,0.0,NVIDIA L20X
+capsule/poke,True,520,0.0,0.0,NVIDIA L20X
+capsule/poke,True,530,0.0,0.0,NVIDIA L20X
+capsule/poke,True,540,0.0,0.0,NVIDIA L20X
+capsule/poke,True,550,0.0,0.0,NVIDIA L20X
+capsule/poke,True,560,0.0,0.0,NVIDIA L20X
+capsule/poke,True,570,0.0,0.0,NVIDIA L20X
+capsule/poke,True,580,0.0,0.0,NVIDIA L20X
+capsule/poke,True,590,0.0,0.0,NVIDIA L20X
+capsule/poke,True,600,0.0,0.0,NVIDIA L20X
+capsule/poke,True,610,0.0,0.0,NVIDIA L20X
+capsule/poke,True,620,0.0,0.0,NVIDIA L20X
+capsule/poke,True,630,0.0,0.0,NVIDIA L20X
+capsule/poke,True,640,0.0,0.0,NVIDIA L20X
+capsule/poke,True,650,0.0,0.0,NVIDIA L20X
+capsule/poke,True,660,0.0,0.0,NVIDIA L20X
+capsule/poke,True,670,0.0,0.0,NVIDIA L20X
+capsule/poke,True,680,0.0,0.0,NVIDIA L20X
+capsule/poke,True,690,0.0,0.0,NVIDIA L20X
+capsule/poke,True,700,0.0,0.0,NVIDIA L20X
+capsule/poke,True,710,0.0,0.0,NVIDIA L20X
+capsule/poke,True,720,0.0,0.0,NVIDIA L20X
+capsule/poke,True,730,0.0,0.0,NVIDIA L20X
+capsule/poke,True,740,0.0,0.0,NVIDIA L20X
+capsule/poke,True,750,0.0,0.0,NVIDIA L20X
+capsule/poke,True,760,0.0,0.0,NVIDIA L20X
+capsule/poke,True,770,0.0,0.0,NVIDIA L20X
+capsule/poke,True,780,0.0,0.0,NVIDIA L20X
+capsule/poke,True,790,0.0,0.0,NVIDIA L20X
+capsule/poke,True,800,0.0,0.0,NVIDIA L20X
+capsule/poke,True,810,0.0,0.0,NVIDIA L20X
+capsule/poke,True,820,0.0,0.0,NVIDIA L20X
+capsule/poke,True,830,0.0,0.0,NVIDIA L20X
+capsule/poke,True,840,0.0,0.0,NVIDIA L20X
+capsule/poke,True,850,0.0,0.0,NVIDIA L20X
+capsule/poke,True,860,0.0,0.0,NVIDIA L20X
+capsule/poke,True,870,0.0,0.0,NVIDIA L20X
+capsule/poke,True,880,0.0,0.0,NVIDIA L20X
+capsule/poke,True,890,0.0,0.0,NVIDIA L20X
+capsule/poke,True,900,0.0,0.0,NVIDIA L20X
+capsule/poke,True,910,0.0,0.0,NVIDIA L20X
+capsule/poke,True,920,0.0,0.0,NVIDIA L20X
+capsule/poke,True,930,0.0,0.0,NVIDIA L20X
+capsule/poke,True,940,0.0,0.0,NVIDIA L20X
+capsule/poke,True,950,0.0,0.0,NVIDIA L20X
+capsule/poke,True,960,0.0,0.0,NVIDIA L20X
+capsule/poke,True,970,0.0,0.0,NVIDIA L20X
+capsule/poke,True,980,0.0,0.0,NVIDIA L20X
+capsule/poke,True,990,0.0,0.0,NVIDIA L20X
+capsule/poke,True,1000,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,10,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,20,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,30,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,40,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,50,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,60,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,70,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,80,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,90,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,100,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,110,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,120,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,130,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,140,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,150,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,160,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,170,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,180,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,190,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,200,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,210,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,220,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,230,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,240,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,250,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,260,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,270,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,280,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,290,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,300,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,310,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,320,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,330,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,340,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,350,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,360,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,370,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,380,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,390,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,400,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,410,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,420,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,430,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,440,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,450,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,460,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,470,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,480,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,490,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,500,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,510,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,520,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,530,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,540,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,550,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,560,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,570,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,580,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,590,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,600,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,610,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,620,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,630,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,640,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,650,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,660,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,670,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,680,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,690,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,700,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,710,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,720,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,730,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,740,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,750,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,760,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,770,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,780,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,790,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,800,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,810,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,820,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,830,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,840,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,850,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,860,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,870,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,880,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,890,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,900,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,910,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,920,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,930,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,940,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,950,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,960,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,970,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,980,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,990,0.0,0.0,NVIDIA L20X
+pcb1/melt,True,1000,0.0,0.0,NVIDIA L20X
+grid/bent,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/bent,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/broken,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/glue,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/metal_contamination,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+grid/thread,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/color,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/cut,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/fold,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/glue,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+leather/poke,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/crack,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/faulty_imprint,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/poke,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/scratch,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+capsule/squeeze,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/manipulated_front,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_head,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/scratch_neck,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_side,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,100,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,200,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,300,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,400,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,500,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,600,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,700,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,800,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,900,0.0,0.0,NVIDIA GeForce RTX 4090
+screw/thread_top,False,1000,0.0,0.0,NVIDIA GeForce RTX 4090
+chewinggum/chunk_of_gum_missing,False,100,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,200,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,300,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,400,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,500,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,600,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,700,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,800,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,900,0.0,0.0,NVIDIA L20X
+chewinggum/chunk_of_gum_missing,False,1000,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,100,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,200,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,300,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,400,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,500,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,600,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,700,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,800,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,900,0.0,0.0,NVIDIA L20X
+chewinggum/corner_missing,False,1000,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,100,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,200,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,300,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,400,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,500,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,600,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,700,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,800,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,900,0.0,0.0,NVIDIA L20X
+chewinggum/scratches,False,1000,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,100,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,200,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,300,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,400,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,500,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,600,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,700,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,800,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,900,0.0,0.0,NVIDIA L20X
+chewinggum/similar_colour_spot,False,1000,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,100,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,200,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,300,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,400,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,500,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,600,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,700,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,800,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,900,0.0,0.0,NVIDIA L20X
+pcb1/bent,False,1000,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,100,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,200,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,300,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,400,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,500,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,600,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,700,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,800,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,900,0.0,0.0,NVIDIA L20X
+pcb1/melt,False,1000,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,100,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,200,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,300,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,400,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,500,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,600,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,700,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,800,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,900,0.0,0.0,NVIDIA L20X
+pcb1/missing,False,1000,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,100,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,200,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,300,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,400,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,500,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,600,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,700,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,800,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,900,0.0,0.0,NVIDIA L20X
+pcb1/scratch,False,1000,0.0,0.0,NVIDIA L20X

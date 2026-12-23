@@ -1,4 +1,5 @@
 # 实验记录
+- [训练模板间的梯度与免验证选步 P1–P6](20261223-t2i-grad/README.md)
 - [完成状态、批次回执和组件约定](20261223-receipts/README.md)
 - [批量恢复、快照和组件改进回归](20261222-workflow-audit/README.md)
 - [代码分层与真实运行核验](20261222-architecture/README.md)
