@@ -117,8 +117,8 @@ def identity(key, name, job, s, sha, index):
     )
 
 
-def replay(root, model, queue, output):
-    key = verify(root)
+def replay(root, model, queue, output, *, verifier=verify, inventory=weights):
+    key = verifier(root)
     import torch
     from safetensors.torch import load_file
     from diffusers import QwenImage21Pipeline
@@ -132,7 +132,7 @@ def replay(root, model, queue, output):
     )
     wanted = queue.read_text().split()
     select = set(wanted)
-    tasks = [r for r in weights(root) if f"{r[0]}/{r[2]}" in select]
+    tasks = [r for r in inventory(root) if f"{r[0]}/{r[2]}" in select]
     require(0 < len(tasks) == len(wanted) == len(select), "Invalid score shard")
     pipe = QwenImage21Pipeline.from_pretrained(
         str(model), vae=None, text_encoder=None, torch_dtype=torch.bfloat16, local_files_only=True
@@ -174,7 +174,7 @@ def replay(root, model, queue, output):
             count += 1
             if count % 5 == 0 or count == len(tasks):
                 print(time.strftime("%T"), count, len(tasks), name, s, flush=True)
-    require(verify(root) == key, "Input seal changed")
+    require(verifier(root) == key, "Input seal changed")
 
 
 if __name__ == "__main__":

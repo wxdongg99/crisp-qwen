@@ -45,6 +45,9 @@ class NoiseCapture:
 
 
 class Observer:
+    include_full_batches = False
+    extra_code = ()
+
     def __init__(self, root, job, seed, total):
         self.seed, self.job, self.total = seed, job, total
         self.stride = 10 if job["dense"] else 50
@@ -185,7 +188,9 @@ class Observer:
         if self.measuring:
             rec = self.trials[-1]
             require(
-                rec["step"] == step and len(set(src)) < len(self.job["ids"]), "No out-of-batch source"
+                rec["step"] == step
+                and (self.include_full_batches or len(set(src)) < len(self.job["ids"])),
+                "Unexpected measurement",
             )
             rec.update(used=sorted(set(src)), batch_before=mse)
         self.measuring = step + 1 in self.schedule
@@ -279,7 +284,7 @@ def instrument(module, observer, folder, key):
     module.Accelerator = Measured
 
 
-def run(root, model, i, seed, pilot=False):
+def run(root, model, i, seed, pilot=False, *, observer_cls=Observer):
     import torch
     from safetensors.torch import load_file
 
@@ -316,9 +321,10 @@ def run(root, model, i, seed, pilot=False):
             SOURCE_SHA,
             digest(Path(__file__)),
             digest(root / "research/t2i/t2i_gain_bank.py"),
+            *(digest(f) for f in observer_cls.extra_code),
         ]
     )
-    observer = Observer(root, job, seed, total)
+    observer = observer_cls(root, job, seed, total)
     instrument(mod, observer, folder, key)
     atomic_json(
         folder / "launch.json",

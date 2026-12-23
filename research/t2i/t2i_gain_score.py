@@ -18,14 +18,14 @@ DEV = ("grid", "leather")
 BASE = ("fixed500", "LAR_prior")
 
 
-def readouts(root, seed_filter=None):
-    key = verify(root)
+def readouts(root, seed_filter=None, *, verifier=verify, inventory=weights):
+    key = verifier(root)
     cache = read(root / "review/input/index.json")
     require(cache["seal"] == key and cache["seeds"] == list(REPLAYS), "Unexpected label cache")
     meta = {}
     table = {}
     results = []
-    for name, job, s, sha in weights(root):
+    for name, job, s, sha in inventory(root):
         seed = int(name.split("-")[0])
         if seed_filter and seed != seed_filter:
             continue

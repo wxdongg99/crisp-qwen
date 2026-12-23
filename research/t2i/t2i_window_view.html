@@ -1,0 +1,363 @@
+<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>有效秩稳定后，模型还在泛化吗？ · CRISP</title>
+<style>
+:root{--ink:#152f39;--dim:#506872;--line:#d8e2e0;--teal:#007968;--rust:#bd4b22;--blue:#406dab;--pale:#e5f2ef;--paper:#f6f8f7;--slate:#758e9c;--violet:#73539e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.65 Inter,"Noto Sans CJK SC","PingFang SC","Microsoft Yahei",system-ui,sans-serif;background:var(--paper);color:var(--ink);font-variant-numeric:tabular-nums}
+main,header>div{width:min(1230px,94%);margin:auto}
+header{background:#12333d;color:white;padding:24px 0 29px}
+.kicker{font-size:12px;letter-spacing:.17em;font-weight:650;color:#9ed4c9}
+h1{font-size:clamp(22px,3.2vw,37px);margin:10px 0;line-height:1.4;letter-spacing:.01em}h2{font-size:22px;line-height:1.45;margin:0}h3{font-size:16px;margin:0 0 10px}
+header p{margin:0;color:#d2e5e7;font-size:15px}
+p{margin:.4em 0;color:var(--dim)}small,.note{color:var(--dim);font-size:13px}
+b,label{font-weight:600}a{color:var(--teal);text-underline-offset:.2em}
+nav{background:#fff;border-bottom:1px solid var(--line);box-shadow:0 2px 8px #12333d07;position:sticky;top:0;z-index:5}
+nav .row{width:min(1230px,94%);margin:auto;padding:12px 0}
+.row,.tags,.jump{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.jump{margin-top:14px}.jump a{font-size:13px;color:#c7e6e1;margin-right:13px;text-decoration:none}
+button,select{font:inherit;font-size:14px;color:var(--ink);border:1px solid #b9cac9;background:white;border-radius:7px;min-height:35px;padding:5px 10px;max-width:100%;cursor:pointer}
+label{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--dim)}
+select:hover,button:hover{border-color:var(--teal);background:var(--pale)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #499dce;outline-offset:2px}
+.seg{display:inline-flex;gap:0;border-radius:6px}
+.seg button{border-radius:0;margin-left:-1px;min-width:46px;font-weight:600}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.seg button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}
+main{padding:24px 0 36px}
+section{scroll-margin-top:90px;margin:26px 0}
+.head{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin:0 0 14px}.head span{font:600 14px/1.4 monospace;color:var(--teal)}
+.grid{display:grid;gap:16px;grid-template-columns:1.15fr 1fr}
+.panel{padding:20px;border:1px solid var(--line);background:#fff;border-radius:12px;min-width:0}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:12px 0}
+.kpis>div{padding:15px 17px;background:#fff;border:1px solid var(--line);border-radius:10px}
+.kpis strong{display:block;font-size:28px;letter-spacing:-.02em;line-height:1.5}.bad{color:var(--rust)}.good{color:var(--teal)}
+.explain{padding:12px 17px;background:#e9f1f1;border-left:3px solid var(--teal);margin:14px 0;font-size:14px}
+table{width:100%;font-size:13px;border-collapse:collapse;text-align:right;white-space:nowrap}
+th{font-size:12px;color:#526a71;font-weight:500}th,td{padding:8px 6px;border-bottom:1px solid #e5ecea}
+th:first-child,td:first-child{text-align:left}tr:last-child td{border:none}
+tr.pick{background:#e6f4f0} .cell{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.track{width:min(9vw,130px);height:7px;background:#edf2f3;border-radius:3px}
+.fill{display:block;height:100%;border-radius:3px;background:var(--slate)}
+td button{border:none;background:transparent;min-height:0;padding:0;color:var(--ink);font-weight:500;font-size:13px}
+td button:hover{text-decoration:underline}
+.scroll{overflow-x:auto}.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:13px}
+.tile{border:1px solid #dce5e4;padding:7px 9px;text-align:left;min-height:64px;font-size:12px;line-height:1.5;color:var(--dim);border-left:3px solid var(--slate)}
+.tile strong,.tile span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.tile strong{color:#233f4b}
+.tile span{font-size:13px;color:var(--rust);font-weight:600}
+.tile.pass{border-left-color:var(--teal)}.tile.pass span{color:var(--teal)}
+.tile.chosen{box-shadow:inset 0 0 0 1.5px #133943;background:#edf6f4}
+.tile i{float:right;font-style:normal;font-weight:400;color:var(--dim);font-size:12px}
+.tags{gap:15px;margin:.55em 0;font-size:13px}
+.tags span:before{content:"";display:inline-block;position:relative;width:11px;height:11px;background:var(--c);vertical-align:-.05em;border-radius:2px;margin-right:5px}
+.tool{justify-content:space-between;align-items:center}.tool strong{font-size:19px}
+#point{font-weight:600;color:var(--blue)}
+#slider{width:min(420px,54vw);accent-color:var(--blue)}
+#charts{margin-top:9px;cursor:crosshair;touch-action:pan-y}
+.plot{display:grid;grid-template-columns:155px minmax(0,1fr);align-items:center;border-top:1px solid var(--line);padding:6px 0}
+.plot>div b{display:block;font-size:14px}.plot>div strong{font-size:23px;display:block;line-height:1.4}
+.plot svg{display:block;width:100%;height:auto;min-height:80px}
+svg text{font-family:inherit;font-size:12px;fill:#4f6772}
+.axis{margin-left:155px}
+.metrics{display:flex;flex-wrap:wrap;gap:7px 19px;padding:12px 0;font-size:13px}
+.metrics span{color:var(--dim)}.metrics b{color:var(--ink)}
+#detail{font-size:14px;padding:11px 15px;background:#f3f6f7;margin:9px 0;border-radius:6px}
+#exposure{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0}
+.status{font-size:13px;font-weight:600;color:var(--teal)}
+.note em{color:var(--rust);font-style:normal}
+.cardrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+#paired svg{width:100%;height:auto}
+footer{border-top:1px solid var(--line);padding:19px 0 0;color:var(--dim);font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:1080px){nav{position:static}.grid{grid-template-columns:1fr}.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.kpis strong{font-size:25px}.track{width:20vw}}
+@media(max-width:660px){.kpis,.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis>div,.panel{padding:12px}.kpis strong{font-size:23px}h2{font-size:19px}body{font-size:14px}select{font-size:13px;max-width:74vw}.plot{grid-template-columns:1fr}.plot>div{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.plot>div strong{font-size:19px}.axis{margin:0}.track{display:none}.tags{gap:9px}main{padding-top:12px}nav .row{gap:7px}th,td{padding:6px 4px}.jump{gap:4px}.seg button{min-width:40px}.cardrow{flex-wrap:wrap}.plot svg{min-height:90px}.tile i{display:none}}
+</style></head>
+<body>
+<header><div>
+<div class="kicker">CRISP / QWEN IMAGE 2.1　·　T2I MASK　/　2026.12.23</div>
+<h1>有效秩稳定后，模型还在泛化吗？</h1>
+<p>把参数变化、跨模板收益和验证曲线放到同一条时间轴。先封存训练侧选步，最后用验证集核验。</p>
+<div class="jump"><a href="#summary">01　选步对照</a><a href="#trajectory">02　单类轨迹</a><a href="#ahead">03　判断提前量</a><a href="#how">04　指标口径</a></div>
+</div></header>
+<nav aria-label="实验筛选"><div class="row">
+<label>数据 <select id="dataset" aria-label="数据"></select></label><label>种子 <select id="seed" aria-label="训练种子"></select></label>
+<div class="row-width"><div id="width" class="seg" role="group" aria-label="累计窗口"></div></div>
+<label>规则 <select id="method" aria-label="选步规则"></select></label>
+<label>缺陷 <select id="group" aria-label="缺陷"></select></label>
+</div></nav>
+<main>
+<div class="note" id="description"></div>
+<div class="kpis" id="card"></div>
+<div id="verdict" class="explain"></div>
+<section id="summary">
+<div class="head"><span>01</span><h2>与固定 500 步相比，哪个规则更接近低损失区间？</h2></div>
+<div class="grid">
+<div class="panel"><h3>同一批权重上的对照</h3><div class="scroll"><table><thead><tr><th>点击切换规则</th><th>平均超额 ↓</th><th>≤5%</th><th>平均选步</th></tr></thead><tbody id="board"></tbody></table></div><p class="note">平均超额先按每类的最低损失归一化，再等权平均。主方案为有效秩稳定后累计 100 步，再用 Q2 判断。</p></div>
+<div class="panel"><div class="cardrow"><h3>逐类超额损失</h3><small>点选缺陷查看轨迹</small></div><div class="note">绿色 ≤5%　橙色 &gt;5%　右侧数字为选中步数</div><div id="tiles" class="tiles"></div><div id="intervals" hidden></div></div>
+</div>
+</section>
+<section id="trajectory">
+<div class="head"><span>02</span><h2>沿训练步骤追踪同一种缺陷</h2></div>
+<div class="panel">
+<div class="row tool"><strong id="trackName"></strong><div class="row"><button id="prev" aria-label="上一个检查点">‹</button><input type="range" aria-label="检查步骤" min="200" max="1000" step="10" value="500" id="slider"><button id="next" aria-label="下一个检查点">›</button><span id="point"></span></div></div>
+<div class="tags" id="markers"></div>
+<div class="row" id="go"></div>
+<div id="detail"></div>
+<div id="charts"></div><div class="axis" id="steps"></div>
+<div id="exposure" class="note"></div>
+<p class="note">浅绿色带表示最低验证损失的 5% 以内。竖线表示事件时间，深蓝色指针联动所有曲线。图中每条曲线使用自己的纵轴。缺测点留空。</p>
+<div id="decomp" hidden><h3>批内模板与批外模板，收益是否抵消？</h3>
+<p class="note">将每个互不重叠的窗口按真实批次分解。正数表示训练探针误差降低，同一模板在不同更新中可能属于不同组。两项之和等于窗口端点的平均对数误差降幅。</p>
+<div id="paired"></div></div>
+</div>
+</section>
+<section id="ahead">
+<div class="head"><span>03</span><h2>信号能提前预告什么？</h2></div>
+<div class="grid"><div class="panel"><h3>对未来 100 步的预测关系</h3>
+<div class="scroll"><table><thead><tr><th>当前读数</th><th>后续跨模板收益</th><th>后续验证改善</th></tr></thead><tbody id="corr"></tbody></table></div>
+<p id="corrText" class="note"></p></div>
+<div class="panel"><h3>时间门槛能留下多少机会？</h3><div id="ceiling"></div><p class="note">这是假设能看到未来验证值的乐观上限，只用于诊断。实际选步无法知道下一段的最低点。</p></div>
+</div>
+</section>
+<section id="how" class="panel">
+<div class="head"><span>04</span><h2>怎样读这些量</h2></div>
+<p><b>有效秩</b>　对 32 层的 Q、K、V、输出共 128 个低秩更新矩阵，按平方奇异值的熵算有效秩。看当前、前 100 和前 200 步。平均秩极差 ≤0.05 且各投影极差中位数 ≤0.15 时，首次判为稳定。</p>
+<p><b>Q1</b>　只看这一步没用到的训练原图。固定探针输入，比较 AdamW 更新前后速度误差的相对降幅，按四个噪声时刻和四组独立噪声平均。窗口内求和，非正时预警。累加的相对降幅不等于端点相对降幅。</p>
+<p><b>Q2</b>　窗口内单步收益的均值除以其样本标准差。≤0.10 时预警。该量是描述性指标，未假设相邻更新相互独立。</p>
+<p><b>Q3</b>　把所有 BA 的变化按投影拼接，计算相邻两个等长窗口更新方向的余弦，相反或正交时预警。两个完整窗口都要有端点权重。</p>
+<p><b>确认</b>　主方案要求整个窗口都在秩稳定之后。连续两次命中，回到第一次命中的权重，开销算至第二次。未触发保留第 1,000 步。另有只按秩、保留旧窗口和延长确认间隔的对照。</p>
+<p><b>验证</b>　每类 3 张独立留出的掩膜，4 组固定噪声，t 为 125、375、625、875。等权计算速度 MSE。分层 LAR 的系数来自历史留产品校准，本轮按各自权重重算。Q1–Q3 全程不读取验证数据选步。</p>
+</section>
+<footer>CRISP · 掩膜生成研究　/　页面内嵌数据，可离线使用。四类复核重复了已研究的产品，不能当作全新产品测试。<div id="assets"></div></footer>
+</main>
+<script>
+"use strict";
+const study=__DATA__;
+const $=k=>document.getElementById(k), fmt=(v,d=2)=>v==null?'—':Number(v).toFixed(d),pct=x=>fmt(x)+'%',mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+const available=study.panels.some(q=>q.online), colors={gate:'#7652a1',selected:'#ba4f26',best:'#087862',cursor:'#3569ad',confirm:'#9a6c42'};
+const datasets={'old100':'28 类 · 历史百步','old10':'4 类 · 历史十步','new10':'4 类 · 逐步采集，十步选','new100':'4 类 · 逐步采集，百步选'};
+let panel,problem,choice,tracks,step,signal='rank_Q2',width=100,group='grid/glue',dataset=available?'new10':'old100',seed;
+function options(el,items,value){
+  el.replaceChildren(...items.map(([v,t])=>new Option(t,v)));
+  if(items.some(x=>String(x[0])===String(value)))el.value=value;
+  return el.value;
+}
+function reset(restart=true){
+  const online=dataset.startsWith('new'),grid=dataset.endsWith('100')?100:10;
+  const list=study.panels.filter(q=>q.online===online&&q.grid===grid&&q.width===width);
+  seed=Number(options($('seed'),list.map(q=>[q.seed,q.seed]),seed));
+  panel=list.find(q=>q.seed===seed);
+  const all=panel.cases, keys=Object.keys(study.names).filter(k=>all.every(c=>k in c.methods));
+  if(!keys.includes(signal))signal=keys.includes('rank_Q2')?'rank_Q2':'Q1';
+  options($('method'),keys.map(k=>[k,study.names[k]]),signal);
+  group=options($('group'),all.map(c=>[c.group,c.group]).sort((a,b)=>a[0].localeCompare(b[0])),group);
+  problem=all.find(c=>c.group===group);choice=problem.methods[signal];
+  if(restart)step=choice.selected;
+  $('width').innerHTML=[50,100,200].map(w=>'<button data-width="'+w+'" aria-pressed="'+(w===width)+'">'+w+' 步</button>').join('');
+  $('description').textContent=(online?'新训练种子 73、101，每次实际更新都采集。':'历史训练种子 23、47。'+(grid===100?'其中 24 类每 50 步抽测一次，另 4 类每 10 步抽测一次。':'这 4 类每 10 步抽测一次更新。'))+
+     ' 当前每 '+grid+' 步选一次，候选范围 200–1,000 步。'+(grid===100&&!online&&width===50?' 历史 28 类没有完整的 50 步方差与方向，已隐藏对应规则。':'');
+  const stats=k=>{
+    const a=all.map(x=>x.methods[k]);
+    return {m:mean(a.map(q=>q.excess)),ok:a.filter(x=>x.excess<=5).length,s:mean(a.map(q=>q.selected)),c:mean(a.map(q=>q.cost)),fires:a.filter(x=>x.alarm).length}
+  };
+  const cur=stats(signal),base=stats('fixed500'),delta=cur.m-base.m,n=all.length;
+  const card=(title,value,desc,style='')=>'<div><small>'+title+'</small><strong class="'+style+'">'+value+'</strong><small>'+desc+'</small></div>';
+  $('card').innerHTML=card('平均超额损失',pct(cur.m),'研究目标 ≤2%',cur.m<=2?'good':'bad')+
+   card('在最低损失 5% 内',cur.ok+' / '+n,(n===28?'目标至少 26 类':'四类复核，不判 28 类达标'),cur.ok/n>=.9?'good':'bad')+
+   card('相对固定 500 步',(delta>0?'+':'')+fmt(delta)+' pp','单位为百分点，越低越好',delta>0?'bad':'good')+
+   card('平均选步 / 确认',Math.round(cur.s)+' / '+Math.round(cur.c),'确认后可回到选中权重');
+  $('verdict').innerHTML='<b>'+study.names[signal]+'</b>　当前 '+n+' 类，训练种子 '+seed+'。'+
+   (['fixed500','LAR_prior'].includes(signal)?'这是预先固定的步数对照。':cur.fires===n?'全部 '+n+' 类均触发判断。':'有 '+cur.fires+' 类触发判断，'+(n-cur.fires)+' 类未触发，使用末步。')+
+   (n===28?' 同一批固定 500 步的平均超额为 '+pct(base.m)+'。':' 每个缺陷占 25%，请结合逐类轨迹解释。');
+  if(['rank_Q1','rank_Q2','rank_Q3','rank_joint','warm_Q2','rank_one10_Q2','hold50_rank_Q2','disjoint_rank_Q2'].includes(signal)){
+    const count=all.filter(c=>{const q=c.methods[signal];return q.alarm&&q.selected===q.eligible}).length;
+    $('verdict').append(' 其中 '+count+' / '+n+' 类选中最早允许点。');
+  }
+  const shown=keys.filter(k=>['fixed500','LAR_current','LAR_prior','prior_joint','rank_only','Q1','Q2','Q3','rank_Q1','rank_Q2','rank_Q3','warm_Q2','carry_Q2','one10_Q2',signal].includes(k));
+  const max=Math.max(...shown.map(k=>stats(k).m),.1);
+  $('board').innerHTML=shown.map(k=>{
+    const v=stats(k);
+    const color=k===signal?'#bd4b22':k==='fixed500'?'#007968':'#7893a3';
+    return '<tr class="'+(signal===k?'pick':'')+'"><td><button data-method="'+k+'">'+study.names[k]+'</button></td><td><div class="cell"><span class="track"><i class="fill" style="background:'+color+';width:'+100*v.m/max+'%"></i></span>'+pct(v.m)+'</div></td><td>'+v.ok+'/'+n+'</td><td>'+Math.round(v.s)+'</td></tr>';
+  }).join('');
+  $('tiles').innerHTML=all.map((r,i)=>{
+    const a=r.methods[signal],parts=r.group.split('/');
+    return '<button title="'+r.group+'" data-case="'+i+'" class="tile '+(a.excess<=5?'pass ':'')+(r.group===group?'chosen':'')+'"><i>'+a.selected+'</i>'+parts[0]+'<strong>'+parts[1]+'</strong><span>'+pct(a.excess)+'</span></button>';
+  }).join('');
+  intervalView();
+  const info=[['rank','有效秩'],['gain','Q1 窗口均值'],['snr','Q2 信噪比'],['cos','Q3 方向余弦']];
+  $('corr').innerHTML=info.map(([k,title])=>{
+    const cell=t=>{
+      let q=panel.lead.find(x=>x.metric===k&&x.target===t);
+      return '<td>'+(q?fmt(q.adjusted,3)+' <small>('+fmt(q.raw,3)+')</small>':'—')+'</td>';
+    };
+    return '<tr><td>'+title+'</td>'+cell('next_X')+cell('improvement')+'</tr>';
+  }).join('');
+  $('corrText').textContent='正值表示读数越大，下一段改善越大。括号内为类内秩相关均值。括号外扣除共同时间趋势，'+(n===28?'在同产品内比较后对产品等权。':'对四条曲线一起比较。')+'窗口相互重叠，不能当成独立样本。';
+  const l=panel.limits;
+  $('ceiling').innerHTML='<p>'+l.best_before+' / '+n+' 类的最低点早于秩稳定。再积累 '+width+' 步后，有 '+l.best_before_full+' 类的最低点已过。</p><table><thead><tr><th>最早可选时间</th><th>仍可能达到 ≤5%</th></tr></thead><tbody>'+
+  [['首次稳定',l.gate_within5],['稳定后 1 个窗口',l.one_within5],['稳定后 2 个窗口',l.two_within5]].map(([a,b])=>'<tr><td>'+a+'</td><td>'+b+' / '+n+'</td></tr>').join('')+'</tbody></table>';
+  $('trackName').textContent=group+'　·　'+study.names[signal];
+  $('slider').step=grid;
+  $('slider').value=step;
+  const markerGate=choice.gate>0&&!signal.startsWith('warm_')?choice.gate:problem.gate;
+  const tags=[['gate','秩稳定',markerGate],['selected','选中',choice.selected],['best','事后最低',problem.best]];
+  if(choice.cost!==choice.selected)tags.push(['confirm','确认',choice.cost]);
+  $('markers').innerHTML=tags.map(([k,t,n])=>'<span style="--c:'+colors[k]+'">'+t+' '+(n??'未到')+'</span>').join('');
+  $('go').innerHTML=tags.filter(x=>x[2]!=null).map(([k,t,n])=>'<button data-go="'+n+'">看'+t+'点</button>').join('')+'<button data-go="500">看 500 步</button><span class="note">本类超额 '+pct(choice.excess)+'</span>';
+  const timing=choice.eligible!=null&&choice.alarm&&signal!=='rank_only'?' 首个可判断点为 '+choice.eligible+' 步，之后多等 '+(choice.selected-choice.eligible)+' 步。':'';
+  const status=(!choice.alarm && !['fixed500','LAR_prior'].includes(signal))?'未触发，使用末步。':'';
+  const actual=choice.gate&&choice.gate!==problem.gate?' 本规则的起算点为第 '+choice.gate+' 步。':'';
+  $('go').insertAdjacentHTML('beforeend','<span class="status">'+status+actual+timing+'</span>');
+  const rec=problem.detail;
+  $('exposure').textContent='本类有 '+problem.templates+' 张训练原图。'+(rec?'1,000 次更新中 '+rec.observed+' 次存在批外模板，'+rec.missing+' 次因所有模板都在批内而跳过。相邻有效更新相关 '+fmt(rec.lag1,3)+'。':'抽测窗口的有效次数是实际更新数，未插值。');
+  draw();account();inspect(step);
+}
+function line(x,y,x1,y1,c,dash='',wide=1){return '<line x1="'+x+'" y1="'+y+'" x2="'+x1+'" y2="'+y1+'" stroke="'+c+'" stroke-width="'+wide+'" stroke-dasharray="'+dash+'"/>'}
+function txt(x,y,label,anchor='start'){return '<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+label+'</text>'}
+function circle(x,y,c,r=3){return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'" stroke="white" stroke-width="1.3"/>'}
+function frame(w,h,content,title){return '<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+title+'">'+content+'</svg>'}
+let plotW,plotX,left;
+function intervalView(){
+  const el=$('intervals');
+  const a=panel.cases;
+  el.hidden=a.length>4;
+  $('tiles').style.gridTemplateColumns=a.length===4?'repeat(2,minmax(0,1fr))':'';
+  if(el.hidden)return;
+  const w=Math.max(286,el.clientWidth),h=a.length*59+28;
+  const x=s=>12+(s-200)/800*(w-24);
+  let svg='';
+  for(const [i,c] of a.entries()){
+    const y=39+i*59,ref=Math.min(...c.points.map(p=>p.loss)),sel=c.methods[signal].selected;
+    svg+=txt(2,y-17,c.group)+txt(w-3,y-17,'最低 '+c.best+'　选中 '+sel,'end');
+    svg+=line(12,y,w-12,y,'#dce5e6','',7);
+    for(const p of c.points){
+      if(p.loss<=1.05*ref)svg+=circle(x(p.step),y,colors.best,a.length===4&&panel.grid===10?2.8:4);
+    }
+    const gate=c.methods[signal].gate>0&&!signal.startsWith('warm_')?c.methods[signal].gate:c.gate;
+    if(gate!==null)svg+=line(x(gate),y-10,x(gate),y+9,colors.gate,'',2.5);
+    svg+='<circle cx="'+x(c.best)+'" cy="'+y+'" r="6" stroke="#172f38" fill="none" stroke-width="1.6"/>';
+    const v=x(sel);
+    svg+='<polygon points="'+(v-6)+','+(y+12)+' '+(v+6)+','+(y+12)+' '+v+','+(y+3)+'" fill="'+colors.selected+'"/>';
+  }
+  for(const t of [200,400,600,800,1000])svg+=txt(x(t),h-8,t,'middle');
+  el.innerHTML='<h3 style="margin:22px 0 3px">近优区间在哪里？</h3><p class="note">绿点为超额 ≤5% 的候选，深色圆环标出最低点。紫线为首次秩稳定，橙色三角为当前选择。</p>'+frame(w,h,svg,'各类近优范围');
+}
+function sampled(){
+ return panel.online?['one10','every10','every50'].find(k=>signal.includes(k)):null;
+}
+function draw(){
+  const pts=problem.points,base=Math.min(...pts.map(p=>p.loss)),n=pts.length;
+  const narrow=window.innerWidth<660;
+  const w=plotW=Math.max(320,$('charts').clientWidth-(narrow?0:155)),h=narrow?114:105;
+  left=narrow?48:66;
+  const x=plotX=s=>left+(s-200)/800*(w-left-18);
+  const boundary=signal.startsWith('zero_')?0:signal.startsWith('weak_') ? 0.2 : 0.1;
+  const specs=[['loss','验证 MSE','仅事后核验','#007968',null,1,5],['rank','LoRA 有效秩','128 个投影平均','#7652a1',null,1,3],
+    ['total','Q1 累计收益','相对降幅求和 ×100','#8c6126',0,100,2],['snr','Q2 信噪比','完整窗口 · 阈值 '+boundary,'#3464a2',boundary,1,3],
+    ['cos','Q3 方向余弦','相邻两个窗口','#5f7582',0,1,3]];
+  specs.splice(2,0,['norm','LoRA 更新范数','所有 BA 的联合范数','#46676c',null,1,2]);
+  if(sampled())specs.push([sampled(),'抽测信噪比','本规则实际输入','#914c80',0.1,1,3]);
+  if(signal==='LAR_current')specs.push(['prob','分层 LAR 预测','每百步 · 阈值 0.5','#93456e',0.5,1,3]);
+  if(signal.startsWith('t')&&Number(signal.slice(1)))specs.push([signal,'单一时刻收益',signal+' · 均值 ×10⁴','#96511d',0,10000,2]);
+  tracks=[];
+  $('charts').innerHTML=specs.map(([k,title,hint,c,ref,f,precision])=>{
+    const ys=pts.filter(q=>q[k]!=null).map(q=>q[k]*f);
+    if(!ys.length)return '<div class="plot"><div><b>'+title+'</b></div><p class="note">当前权重或更新密度不足，无法计算。</p></div>';
+    if(ref!=null)ys.push(ref);
+    if(k==='loss')ys.push(base*1.05);
+    const lo=Math.min(...ys),hi=Math.max(...ys);
+    const y=v=>h-14-(v-lo)/(hi-lo||1)*(h-28);
+    let content='';
+    if(k==='loss')content+='<rect x="'+left+'" y="'+y(base*1.05)+'" width="'+(w-left-18)+'" height="'+(y(base)-y(base*1.05))+'" fill="#d4efe2"/>';
+    for(const a of [lo,hi])content+=line(left,y(a),w-18,y(a),'#e0e7e7')+txt(left-7,y(a)+4,fmt(a,k==='loss'?4:2),'end');
+    if(ref!=null)content+=line(left,y(ref),w-18,y(ref),'#ad8d75','3 3',1.1);
+    for(const [t,color] of [[choice.gate>0&&!signal.startsWith('warm_')?choice.gate:problem.gate,colors.gate],[choice.cost,colors.confirm],[problem.best,colors.best],[choice.selected,colors.selected]]){
+      if(t!=null)content+=line(x(t),4,x(t),h-4,color,'4 4',1.3);
+    }
+    let path='',pen='M';
+    for(const q of pts){
+      if(q[k]==null){if(k!=='prob')pen='M';continue}
+      path+=pen+x(q.step)+','+y(q[k]*f)+' ';pen='L';
+    }
+    content+='<path d="'+path+'" stroke="'+c+'" stroke-width="2" fill="none" stroke-linejoin="round"/>';
+    for(const p of pts){
+      if(p[k]==null)continue;
+      const seen=p.step===choice.selected,oracle=p.step===problem.best&&k==='loss';
+      if(n<12||seen||oracle||k==='prob')content+=circle(x(p.step),y(p[k]*f),seen?colors.selected:oracle?colors.best:c,seen||oracle?4.8:3);
+    }
+    content+='<line id="cursor-'+k+'" y1="3" y2="'+(h-3)+'" stroke="'+colors.cursor+'" stroke-width="1.3"/><circle id="mark-'+k+'" r="3.3" fill="'+colors.cursor+'" stroke="white"/>';
+    tracks.push({k,y,f,precision});
+    return '<div class="plot"><div><b>'+title+'</b><strong id="value-'+k+'" style="color:'+c+'"></strong><small>'+hint+'</small></div>'+frame(w,h,content,title)+'</div>';
+  }).join('');
+  let ticks='';
+  for(let s=200;s<=1000;s+=narrow?200:100)ticks+=txt(x(s),15,s,'middle');
+  $('steps').innerHTML=frame(w,24,ticks,'训练步数');
+}
+function inspect(value){
+  step=Math.min(1000,Math.max(200,Math.round(value/panel.grid)*panel.grid));
+  $('slider').value=step;
+  $('point').textContent='第 '+step+' 步';
+  const p=problem.points.find(q=>q.step===step);
+  if(!p)return;
+  const base=Math.min(...problem.points.map(q=>q.loss));
+  for(const {k,y,f,precision} of tracks){
+    const cursor=$('cursor-'+k),mark=$('mark-'+k);
+    cursor.setAttribute('x1',plotX(step));cursor.setAttribute('x2',plotX(step));
+    mark.setAttribute('visibility',p[k]==null?'hidden':'visible');
+    mark.setAttribute('cx',plotX(step));mark.setAttribute('cy',y((p[k]??0)*f));
+    $('value-'+k).textContent=fmt(p[k]==null?null:p[k]*f,precision);
+  }
+  const gate=choice.gate>0&&!signal.startsWith('warm_')?choice.gate:problem.gate;
+  const required=width*(['rank_Q3','rank_joint'].includes(signal)?2:1);
+  const waiting=choice.gate>0&&signal!=='carry_Q2'&&signal!=='rank_only'&&!signal.startsWith('warm_');
+  const state=gate===null?'尚未测到秩稳定':step<gate?'秩尚未稳定':waiting&&step<gate+required?'秩已稳定，稳定后的样本尚不足所需窗口':'秩已稳定 '+(step-gate)+' 步';
+  $('detail').innerHTML='<b>'+state+'</b>　这一步距最低损失 <b>'+pct(100*(p.loss/base-1))+'</b>，当前窗口含 '+p.n+' 次有效更新。'+(sampled()?'抽测规则使用其中 '+p[sampled()+'_n']+' 次。':'')+'4 组训练噪声中 '+p.positive+' 组累计收益为正。<br><span class="note">分时刻的平均单步收益 ×10⁴　'+[875,625,375,125].map(t=>'t='+t+'　'+fmt(p['t'+t]*10000,2)).join('　/　')+'</span>';
+}
+function account(){
+  const blocks=problem.blocks;
+  $('decomp').hidden=!blocks.length;
+  if(!blocks.length)return;
+  const w=Math.max(320,$('paired').clientWidth),h=166,gap=(w-82)/blocks.length;
+  const vals=blocks.flatMap(q=>[q.direct,q.transfer,q.net]),lo=Math.min(0,...vals),hi=Math.max(0,...vals);
+  const x=i=>60+(i+.5)*gap,y=v=>h-28-(h-46)*(v-lo)/(hi-lo||1);
+  let content=line(58,y(0),w-18,y(0),'#8f9d9f');
+  for(const a of [lo,hi])content+=txt(49,y(a)+4,fmt(a,3),'end');
+  for(const [i,q] of blocks.entries()){
+    for(const [offset,v,c] of [[-.30,q.direct,'#087862'],[.01,q.transfer,'#c75b30']]){
+      content+='<rect x="'+(x(i)+offset*gap)+'" y="'+Math.min(y(0),y(v))+'" width="'+gap*.28+'" height="'+Math.abs(y(v)-y(0))+'" fill="'+c+'" rx="1"><title>截至 '+q.step+' 步　'+fmt(v,5)+'</title></rect>';
+    }
+    if(gap>=39||q.step%200===0)content+=txt(x(i),h-5,q.step,'middle');
+  }
+  content+='<polyline points="'+blocks.map((q,i)=>x(i)+','+y(q.net)).join(' ')+'" fill="none" stroke="#1e3a50" stroke-width="1.6"/>';
+  blocks.forEach((q,i)=>content+=circle(x(i),y(q.net),'#1e3a50',3.6));
+  $('paired').innerHTML='<div class="tags"><span style="--c:#087862">批内贡献</span><span style="--c:#c75b30">批外贡献</span><span style="--c:#1e3a50">合计</span></div>'+frame(w,h,content,'不同区间的训练收益分解');
+}
+options($('dataset'),Object.entries(datasets).filter(([id])=>available||id.startsWith('old')),dataset);
+$('assets').innerHTML='<a href="windows-28.png">28 类对照图</a>'+(available?'　·　<a href="windows-4.png">四类逐步采集图</a>　·　<a href="phases.png">双种子训练轨迹</a>':'');
+$('dataset').onchange=e=>{dataset=e.target.value;reset()};
+$('seed').onchange=e=>{seed=Number(e.target.value);reset()};
+$('method').onchange=e=>{signal=e.target.value;reset()};
+$('group').onchange=e=>{group=e.target.value;reset()};
+$('slider').oninput=e=>inspect(Number(e.target.value));
+$('next').onclick=()=>inspect(step+panel.grid);
+$('prev').onclick=()=>inspect(step-panel.grid);
+document.addEventListener('click',event=>{
+  const b=event.target.closest('button');if(!b)return;
+  const d=b.dataset;
+  if(d.width){width=Number(d.width);reset()}
+  if(d.method){signal=d.method;reset()}
+  if(d.case!=null){group=panel.cases[Number(d.case)].group;reset();$('trajectory').scrollIntoView({behavior:'smooth'})}
+  if(d.go)inspect(Number(d.go));
+});
+function locate(e){
+  const svg=e.target.closest('svg');if(!svg)return;
+  const b=svg.getBoundingClientRect();
+  inspect(200+800*((e.clientX-b.left)*plotW/b.width-left)/(plotW-left-18));
+}
+$('charts').addEventListener('pointermove',e=>{if(e.pointerType==='mouse')locate(e)});
+$('charts').addEventListener('click',locate);
+let timer;
+window.addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(()=>{intervalView();draw();account();inspect(step)},100)});
+reset();
+</script></body></html>

@@ -1,0 +1,9 @@
+site,group,checkpoints,elements,mae,max_abs,max_score_shift,prior,replay,same
+local,capsule/poke,10,5120,0.0001686,0.0011665,0.013892,800,800,1
+local,grid/glue,10,5120,0.0001738,0.0014245,0.004261,700,700,1
+local,pcb1/melt,10,5120,0.0001692,0.0014397,0.007628,500,500,1
+local,leather/cut,10,5120,0.0001697,0.0011713,0.0031405,600,600,1
+lab,capsule/poke,10,5120,0,0,0,800,800,1
+lab,grid/glue,10,5120,0,0,0,700,700,1
+lab,pcb1/melt,10,5120,0,0,0,500,500,1
+lab,leather/cut,10,5120,0,0,0,600,600,1
