@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>分开学习两段噪声，缺陷掩膜变好了吗？</title>
+<style>
+:root{--ink:#142e3b;--muted:#516977;--rule:#cedcd9;--teal:#006955;--bg:#f5f5ef;--orange:#a03f24}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,"Noto Sans CJK SC",sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+main,.bar,header>div{width:min(1240px,94%);margin:auto}
+header{background:#132e39;color:#f9faf7;padding:34px 0 25px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(25px,3.5vw,42px);letter-spacing:-.03em;line-height:1.32;margin:.32em 0}
+header p{color:#d4e4e5}header b,header a{color:#93e7d2}
+header b,.chapter{letter-spacing:.08em;font-size:13px;font-weight:700}
+nav{background:#fff;border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:4}
+.bar,.tools,.legend{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px}
+.bar{padding:12px 0}.bar b{margin-left:auto}.bar a{color:var(--teal);text-decoration:none}
+select,button,input{font:inherit;color:var(--ink);accent-color:var(--teal)}
+button,select{padding:6px 10px;background:#fff;border:1px solid #b5cac5;border-radius:5px}
+button,a,select,input{cursor:pointer}button:hover{background:#e6f6f0}
+section{margin:32px 0;scroll-margin-top:95px}
+.chapter{color:var(--teal);margin-right:12px}
+h2{font-size:23px;line-height:1.3;margin-bottom:9px}h3{font-size:17px;margin:0 0 8px}
+p{max-width:90ch}p+p{margin-top:.5em}
+.hint,.legend,figcaption,small{color:var(--muted);font-size:13px}.hint{margin:10px 0 0}
+.box{background:white;border:1px solid var(--rule);border-radius:10px;padding:18px;margin-top:14px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid #e1e9e6}
+th{font-weight:600;color:var(--muted);font-size:13px}
+tr:last-child td{border:0}
+td:first-child,th:first-child{text-align:left;padding-left:6px}
+td.best{color:var(--teal);background:#e0f5eb;font-weight:750}
+td.highlight{font-weight:bold;background:#f3f4e8}
+span.arm{display:inline-block;font-weight:750;border-radius:4px;text-align:center;color:white;width:26px;margin-right:6px}
+button.primary{color:white;background:var(--teal);border-color:var(--teal)}
+label{white-space:nowrap}
+.route{display:grid;grid-template-columns:145px 1fr 1fr 1fr 1fr;align-items:center;font-size:13px;min-width:580px;gap:4px 1px}
+.route span{text-align:center;background:#e6edee;padding:4px 2px;border-radius:3px}.route .new{background:#cceee2;color:#035744}.route .hi{background:#fae2ca;color:#8b3814}
+.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.tools{margin-bottom:16px}.tools input[type=range]{width:min(25vw,260px)}.tools select{max-width:250px}
+.strip{display:grid;gap:9px;grid-template-columns:repeat(5,minmax(0,1fr))}.strip figure{margin:0;min-width:0}
+canvas{width:100%;display:block;image-rendering:pixelated;aspect-ratio:1;background:#142935;border-radius:5px}
+figure b{display:block;font-size:14px;margin-bottom:5px}figcaption{font-size:12px;margin-top:4px}
+.line{height:1px;background:var(--rule);margin:16px 0}
+.legend{margin:10px 0}.swatch{width:11px;height:11px;background:#fff;display:inline-block;margin-right:6px;vertical-align:middle;border-radius:2px;border:1px solid #a8b5b5}
+.up{color:var(--teal)}.down{color:var(--orange)}.dim{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:0 22px}
+.grid button{display:grid;grid-template-columns:minmax(144px,1.8fr) repeat(4,1fr);align-items:center;gap:4px;font-size:13px;width:100%;text-align:right;padding:5px 4px;border:none;border-radius:4px;border-bottom:1px solid #ebf0ee}
+.grid button>span:first-child{text-align:left;word-break:break-word}
+.grid button span+span{padding:5px 3px;border-radius:3px}
+.grid button.active{outline:2px solid var(--teal)}
+.grid button:disabled{cursor:default;color:var(--muted);background:white;font-weight:bold}
+svg{width:100%;display:block}details{margin:18px 0 0}summary{cursor:pointer;font-weight:700}
+footer{padding:20px 0 48px;color:var(--muted);border-top:1px solid var(--rule)}
+@media(max-width:960px){.duo,.grid{grid-template-columns:1fr}.bar a,.bar b{display:none}.box{padding:12px}.bar{gap:10px}.bar select{max-width:54vw}}
+@media(max-width:600px){body{font-size:14px}.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.grid button{font-size:11px;grid-template-columns:1.4fr repeat(4,1fr)}nav{position:relative}.tools{gap:8px}.tools input[type=range]{width:45vw}h2{font-size:20px}section{margin:22px 0}.bar select{max-width:85vw}}
+</style>
+</head>
+<body>
+<header><div><b>QWEN IMAGE 2.1　 /　 T2I 掩膜实验　 /　 2026.12.23</b>
+<h1>分开学习两段噪声，缺陷掩膜变好了吗？</h1>
+<p>6 个产品 · 28 类缺陷 · 每类固定 64 + 32 个种子 · 五条路线共 13,440 次生成</p></div></header>
+<nav><div class="bar">
+<label>面板 <select id="panel"><option value="main">主组 · 每类 64 张</option><option value="check">复核 · 每类 32 张</option></select></label>
+<label>缺陷 <select id="group"></select></label>
+<b>跳转</b><a href="#summary">总表</a><a href="#examples">同种子对照</a><a href="#loss">验证损失</a><a href="#classes">逐类变化</a>
+</div></nav>
+<main>
+<section id="summary">
+<h2><span class="chapter">01</span>五条路线的取舍</h2>
+<p id="headline"></p>
+<div class="box"><h3 id="total"></h3><div id="all" class="scroll"></div>
+<p class="hint">每类先单独计分，再等权平均。绿色标出列内最优值。验证集独立于采样种子，切换面板时保持不变。细节距离和面积距离越小，分布越接近每类 3 张真实留出掩膜。</p></div>
+<div class="duo">
+<div class="box"><h3>沿去噪方向读取实际权重</h3><div class="scroll">
+<div class="route"><b>噪声从高到低</b><span>1000 → 750</span><span>750 → 500</span><span>500 → 250</span><span>250 → 0</span>
+<b>A　全段 300</b><span style="grid-column:span 4">原训练 300 步</span>
+<b>B　全段 800</b><span style="grid-column:span 4">原训练 800 步</span>
+<b>C　推理切换</b><span style="grid-column:span 2">原 300</span><span style="grid-column:span 2">原 800</span>
+<b>E　末段续训</b><span style="grid-column:span 3">原 300</span><span class="new">续训 500</span>
+<b>H　独立分段</b><span class="hi" style="grid-column:span 2">高噪声从头 300</span><span class="new" style="grid-column:span 2">低噪声从头 500</span></div></div>
+<p class="hint">按 t 范围等宽标示。40 次 Euler 更新按真实时间切换，C、H 为 25 + 15 次，E 为 33 + 7 次。切点归入较高噪声段。</p></div>
+<div class="box"><h3>同种子下改了什么</h3><div class="scroll" id="effects"></div>
+<p class="hint">五路都有效才比较。质心按原画布像素计，形状距离按去尺度对齐后的 1−IoU 计。高频为未对齐差图中半径 ≥16 周期的能量占比。位置变动也会移动边缘。</p></div>
+</div>
+</section>
+<section id="examples">
+<h2><span class="chapter">02</span>同一份噪声，逐张查看轮廓和边缘</h2>
+<p id="which"></p>
+<div class="box">
+<div class="tools">
+<button id="prev" aria-label="上一个种子">←</button><select id="seed" aria-label="选择种子"></select><button id="next" aria-label="下一个种子">→</button>
+<input id="index" type="range" min="0" aria-label="种子序号"><button class="primary" id="typical">回到典型种子</button>
+<label><input id="zoom" type="checkbox" checked> 统一裁剪</label><small id="frame"></small>
+</div>
+<div class="strip" id="masks"></div>
+<div class="line"></div>
+<div class="strip" id="overlays"></div>
+<div class="legend"><span><i class="swatch" style="background:#eff6f8"></i>共同前景</span><span><i class="swatch" style="background:#ff9261"></i>仅左侧方案有</span><span><i class="swatch" style="background:#3fe2c8"></i>仅右侧方案有</span><span>每张差图都保留原位，未重新对齐。</span></div>
+<details id="preview"><summary>展开第 25 步的轮廓预览 · t ≈ 513.4</summary>
+<p class="hint">模型从当前带噪潜变量单步估计干净掩膜。A、C、E 到这里使用同一份权重和轨迹。预览只供观察，后续继续从带噪潜变量生成。预览区三张使用同一视野。</p>
+<div class="strip" id="prefix"></div><div id="motion" class="scroll"></div><p class="hint">只统计 C、H 的预览与终图都有效的配对。位移残差是预览与终图中两方案质心差向量的变化量，单位为原画布像素。</p></details>
+<p class="hint">“典型种子”在五条路线都有效的样本中，按多组质心、面积、轮廓和高频变化的秩，选取最接近中位数的一组。可浏览全部种子，包括无效结果。</p>
+</div>
+<div class="box"><h3 id="localTitle"></h3><div class="scroll" id="local"></div></div>
+</section>
+<section id="loss">
+<h2><span class="chapter">03</span>哪一档噪声改变了验证损失？</h2>
+<div class="tools"><label>汇总范围 <select id="scope"><option value="all">28 类平均</option><option value="one">当前缺陷</option></select></label></div>
+<div class="duo">
+<div class="box"><h3 id="valTitle"></h3><div class="scroll" id="times"></div>
+<p class="hint">四个 t 等权。每档每类用 3 张真实掩膜 × 4 组固定噪声。逐档根据真实加噪输入计算速度 MSE，无法衡量换权重后累积的轨迹误差。</p></div>
+<div class="box"><h3>各档相对 C 的损失变化</h3><div id="band"></div><p class="hint">左侧为降低，右侧为升高。柱长表示相对该档 C 的百分比，四行共用线性刻度。</p></div>
+</div>
+<details class="box"><summary>诊断各分支在训练范围以外的表现</summary><div class="scroll" id="cross"></div>
+<p class="hint">浅底标出分支训练范围。这是将同一套权重强行用于四档验证的结果，生成与正式计分时仍按上面的规则切换。</p></details>
+<details class="box" id="training"><summary id="trainTitle"></summary><div id="curves"></div><p class="hint">每点是连续 50 次训练更新的 MSE 均值。横轴为各分支已完成的总步数。三条线采样的噪声分布各异，只适合看各自的变化，不能直接用高度选模型。</p></details>
+</section>
+<section id="classes">
+<h2><span class="chapter">04</span>逐类核对收益与代价</h2>
+<div class="tools"><select id="cmp" aria-label="对比路线"></select><small>显示前者减后者。绿色表示改善，橙色表示退步。点击一行查看对应掩膜。</small></div>
+<div class="box"><div class="scroll" id="diff"></div><p class="hint">按产品整组有放回重抽 10,000 次，列出配对差的 2.5%–97.5% 分位。只有 6 个产品，只作稳定性参考。</p></div>
+<div class="box"><h3>排除接近训练模板的样本</h3><p id="filtered"></p><p class="hint">任一方无效，或任一方与训练模板原尺度或去尺度 IoU ≥ 0.8，则剔除整对。筛选后的统计只用于敏感性检查，缺少配对的类别不计入均值。</p></div>
+<div class="box"><div id="map" class="grid"></div></div>
+</section>
+<footer>每类仅训练一次，训练种子 23。主组与复核共用权重和真实留出图。模板近似率为有效生成图与同类训练图在平移及八种刚性对称下最大 IoU ≥ 0.8 的次数除以全部尝试。去尺度时裁剪后统一长边 256。细节指标只涉及二值形状，不代表照片纹理或下游分类准确率。</footer>
+</main>
+<script type="application/json" id="evidence">__EVIDENCE__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), D=JSON.parse($("evidence").textContent);
+const arms=[..."ABCEH"], colors={A:"#58738e",B:"#715a96",C:"#097762",E:"#b65822",H:"#1c55a1"};
+const keys=Object.keys(D.gallery.main), opts=(values,labels=values)=>values.map((k,i)=>`<option value="${k}">${labels[i]}</option>`).join("");
+const label=k=>`<span class="arm" style="background:${colors[k]}">${k}</span>`, td=(x,c="")=>`<td class="${c}">${x}</td>`;
+function table(id,heads,rows){
+  $(id).innerHTML="<table><thead><tr>"+heads.map(v=>"<th>"+v+"</th>").join("")+"</tr></thead><tbody>"+rows.map(v=>"<tr>"+v.join("")+"</tr>").join("")+"</tbody></table>";
+}
+const pct=x=>(x*100).toFixed(2)+"%", sign=(x,n)=>(x>0?"+":"")+x.toFixed(n);
+const names={A:"全段 300",B:"全段 800",C:"推理切换",E:"末段续训",H:"独立分段"};
+const columns=[
+ ["loss","验证 MSE", -1,6],["diversity","多样性",1,4],["held_iou","留图 IoU",1,-1],["gap_fine","细节 W₁",-1,4],["gap_rough","周长指标 W₁",-1,3],["w1_pp","面积 W₁",-1,3],["near_rate","近模板",-1,-1],["scaled_rate","去尺度近似",-1,-1]
+];
+const points=["t875","t625","t375","t125"], mode=()=>$("panel").value, group=()=>$("group").value;
+const cohort=(list,one=false)=>D[list].filter(r=>r.panel===mode()&&(!one||r.group===group()));
+const series=()=>D.gallery[mode()][group()];
+function comparison(id,rows,cols=columns,generated=true){
+  const tail=generated?["有效 / 尝试","原图复制"]:[];
+  const best=cols.map(([k,,d])=>Math.max(...rows.map(v=>d*v[k])));
+  table(id,["方案",...cols.map(([,l,d])=>l+(d===1?" ↑":" ↓")),...tail],
+    rows.map(v=>[td(label(v.arm)+(generated?names[v.arm]:"")),...cols.map(([k,,d,n],i)=>td(n<0?pct(v[k]):v[k].toFixed(n),best[i]===d*v[k]?"best":"")),...(generated?[td(v.valid+" / "+(v.attempts||v.n)),td(v.copies)]:[])]));
+}
+function summary(){
+  const rows=cohort("arms"), base=rows.find(r=>r.arm==="C"), test=rows.find(r=>r.arm==="H");
+  $("total").textContent=$("panel").selectedIndex?"复核组 · 每条路线 896 次尝试":"主组 · 每条路线 1,792 次尝试";
+  $("headline").textContent=`C 的验证损失最低。H 相对 C 的细节距离下降 ${pct(1-test.gap_fine/base.gap_fine)}，形状多样性减少 ${(base.diversity-test.diversity).toFixed(4)}，近模板率增加 ${((test.near_rate-base.near_rate)*100).toFixed(2)} 个百分点。`;
+  comparison("all",rows);
+  table("effects",["替换","配对","质心位移","形状距离","高频占比"],["AC","AE","CE","CH","BH"].map(k=>{
+    const r=cohort("changes").find(v=>v.comparison===k);
+    return [td([...k].join(" → ")),td(r.attempts),td(r.centroid.toFixed(2)+" px"),td(r.aligned_change.toFixed(3)),td(pct(1-r.share16))];
+  }));
+}
+function create(id,labels){
+  $(id).innerHTML=labels.map(k=>`<figure><b>${k}</b><canvas width="256" height="256" role="img" aria-label="${k}"></canvas><figcaption></figcaption></figure>`).join("");
+}
+create("masks",arms.map(k=>k+"　"+names[k]));
+const combos=["AC","AE","CE","CH","BH"];
+create("overlays",combos.map(k=>[...k].join(" → ")));
+create("prefix",["A / C / E　原 300","B　原 800","H　高噪声 300"]);
+function box(images){
+  if(!$("zoom").checked)return [0,0,256];
+  let x0=256,x1=0,y0=256,y1=0;
+  for(const a of images)for(let j=0;j<65536;j++)if(a[j]){
+    const x=j%256,y=j>>8;x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1);
+  }
+  if(x1<x0)return [0,0,256];
+  const w=Math.min(256,Math.max(22,Math.ceil(1.2*Math.max(y1-y0+1,x1-x0+1))));
+  const origin=u=>Math.min(256-w,Math.max(0,Math.floor((u+1-w)/2)));
+  return [origin(x0+x1),origin(y0+y1),w];
+}
+const palette=[[20,41,53,255],[239,246,248,255],[255,146,97,255],[63,226,200,255]];
+function paint(id,i,mask,caption,[x,y,w]){
+  const el=$(id).children[i],canvas=el.querySelector("canvas");
+  canvas.width=canvas.height=w;
+  const c=canvas.getContext("2d"),pixels=c.createImageData(w,w);
+  for(let j=0;j<w*w;j++)pixels.data.set(palette[mask[x+j%w+(y+Math.floor(j/w))*256]],j*4);
+  c.putImageData(pixels,0,0);
+  el.querySelector("figcaption").textContent=caption;
+}
+let ticket=0;
+function draw(index){
+  const s=series(),i=(index+s.frames.length)%s.frames.length,frame=s.frames[i],serial=++ticket;
+  $("index").value=i;$("seed").value=i;
+  const img=new Image();
+  img.onload=()=>{
+    if(serial!==ticket)return;
+    const pad=document.createElement("canvas");pad.width=pad.height=256;
+    const ctx=pad.getContext("2d",{willReadFrequently:true});
+    const images=Array.from({length:8},(_,j)=>{
+      ctx.drawImage(img,-j*256,0);
+      const q=ctx.getImageData(0,0,256,256).data;
+      return Uint8Array.from({length:65536},(_,z)=>Number(q[4*z]>127));
+    });
+    const window=box(images.slice(0,5)),prefix=box(images.slice(5));
+    $("frame").textContent=`视野 ${window[2]} × ${window[2]} px`+(i===s.center?"　典型种子":"");
+    images.forEach((a,j)=>{
+      const pixels=a.reduce((a,b)=>a+b,0), caption=pct(pixels/65536)+" · "+pixels+" px";
+      if(j<5)paint("masks",j,a,caption+(frame.ok[j]?"":" · 无效"),window);
+      else paint("prefix",j-5,a,caption,prefix);
+    });
+    combos.forEach(([l,r],j)=>{
+      const a=images[arms.indexOf(l)],b=images[arms.indexOf(r)];
+      let joint=0,union=0;
+      const diff=a.map((v,t)=>{if(v||b[t])union++;if(v&&b[t]){joint++;return 1}return v?2:b[t]?3:0});
+      paint("overlays",j,diff,union?"原位 IoU "+(joint/union).toFixed(3):"均为空",window);
+    });
+  };
+  img.src="data:image/png;base64,"+frame.png;
+}
+function gallery(){
+  const s=series(),ids=s.frames.map((v,i)=>i);
+  $("which").textContent=group()+"　·　"+s.first+"–"+(s.first+ids.length-1);
+  $("seed").innerHTML=opts(ids,ids.map(i=>"种子 "+(s.first+i)));
+  $("index").max=ids.length-1;
+  $("localTitle").textContent=group()+"　·　同类全部 "+ids.length+" 个种子";
+  comparison("local",cohort("stages",true));
+  table("motion",["C 与 H 的质心间距","有效配对","第 25 步","终图","位移残差"],[false,true].map(one=>{
+    const rows=cohort("preview",one);
+    return [td(one?group():"28 类平均"),td(rows.reduce((s,v)=>s+v.n,0)),...["pre_px","final_px","residual_px"].map(k=>td(avg(rows.map(r=>r[k])).toFixed(2)+" px"))];
+  }));
+  draw(s.center);
+}
+const avg=rows=>rows.reduce((s,v)=>s+v,0)/rows.length;
+function chartLoss(rows){
+  const ref=rows.find(v=>v.arm==="C"),codes=["A","B","E","H"];
+  const ds=points.map(k=>codes.map(c=>100*(rows.find(v=>v.arm===c)[k]/ref[k]-1)));
+  const maximum=Math.max(.5,...ds.flat().map(Math.abs)),scale=173/maximum;
+  let html='<svg viewBox="0 0 560 288" role="img" aria-label="各噪声档相对 C 的损失变化"><g fill="#526974" font-size="12">';
+  codes.forEach((k,i)=>{const x=146+i*73;html+=`<rect x="${x}" y="4" width="13" height="13" rx="3" fill="${colors[k]}"/><text x="${x+19}" y="15">${k}</text>`});
+  html+='<path d="M310 24V270" stroke="#8c9fa5"/>';
+  ds.forEach((vs,j)=>{
+    const y=29+62*j;
+    html+=`<text x="2" y="${y+30}">t = ${points[j].slice(1)}</text>`;
+    vs.forEach((v,i)=>{
+      const width=Math.abs(v)*scale,x=v<0?310-width:310,b=y+i*13;
+      html+=`<rect x="${x}" y="${b}" width="${width}" height="9" rx="2" fill="${colors[codes[i]]}"/><text x="${v<0?x-4:x+width+4}" y="${b+9}" text-anchor="${v<0?"end":"start"}" fill="${colors[codes[i]]}">${sign(v,2)}%</text>`;
+    });
+    html+=`<path d="M2 ${y+56}h550" stroke="#e2ecea"/>`;
+  });
+  $("band").innerHTML=html+'</g></svg>';
+}
+function train(){
+  const data=D.curve.filter(v=>v.group===group());
+  const series=[["E","E 续训",colors.E],["high","H 高噪声",colors.B],["low","H 低噪声",colors.H]];
+  const peak=Math.max(...data.map(v=>v.mse))*1.05, X=x=>72+x*850/800,Y=y=>223-y*173/peak;
+  let h='<svg viewBox="0 0 970 263" role="img" aria-label="各分支训练损失"><g font-size="13" fill="#49606b">';
+  for(let i=0;i<=4;i++){
+    const v=i*peak/4,y=Y(v);
+    h+=`<path d="M72 ${y}H922" stroke="#d9e4e1"/><text x="4" y="${y+4}">${v.toFixed(4)}</text>`;
+  }
+  for(let i=0;i<=8;i++)h+=`<text x="${X(i*100)}" y="247" text-anchor="middle">${i*100}</text>`;
+  series.forEach(([code,name,color],i)=>{
+    const pts=data.filter(v=>v.arm===code).map(v=>[X(v.step),Y(v.mse),v]);
+    h+=`<text x="${310+125*i}" y="24" fill="${color}">● ${name}</text><polyline fill="none" stroke="${color}" stroke-width="2.2" points="${pts.map(([x,y])=>x+","+y).join(" ")}"/>`;
+    for(const [x,y,v] of pts)h+=`<circle cx="${x}" cy="${y}" r="3.3" fill="${color}"><title>${name} · ${v.step} 步 · ${v.mse.toFixed(6)}</title></circle>`;
+  });
+  $("trainTitle").textContent=group()+" · 查看分支训练曲线";
+  $("curves").innerHTML=h+"</g></svg>";
+}
+function loss(){
+  const all=$("scope").value==="all",rows=all?D["validation-means"]:D.validation.filter(v=>v.group===group());
+  $("valTitle").textContent=(all?"28 类均值":group())+" · 等权验证 MSE";
+  comparison("times",rows,[[ "loss","均值",-1,6],...points.map(k=>[k,k,-1,6])],false);
+  chartLoss(rows);
+  const cc=D["cross-time"].filter(r=>all||r.group===group());
+  table("cross",["分支",...points],Object.entries({base:"原 300",E:"E 续训后",high:"H 高噪声",low:"H 低噪声"}).map(([arm,l])=>
+    [td(l),...points.map((k,j)=>td(avg(cc.filter(r=>r.arm===arm).map(r=>r[k])).toFixed(6),
+      (arm==="base"||(arm==="E"&&j===3)||(arm==="high"&&j<2)||(arm==="low"&&j>=2))?"highlight":""))]));
+  train();
+}
+function deltas(){
+  const cmp=$("cmp").value,[a,b]=cmp.split("-"), all=cohort("stages");
+  const rows=cohort("contrasts").filter(r=>r.comparison===cmp);
+  const j=cohort("joint").find(r=>r.comparison===cmp);
+  $("filtered").textContent=`${a} 相对 ${b}，全量有 ${j.both}/28 类在留图 IoU 与细节距离上同时改善，两组种子均改善的有 ${j.both_panels} 类。本面板筛选后保留 ${j.filtered_groups} 类、${j.filtered_pairs} 对，留图 IoU 变化 ${sign(j.delta_iou*100,2)} 个百分点，细节距离变化 ${sign(j.delta_fine,5)}。`;
+  const metric=([k,l,d,n])=>({k,l,d,n:n<0?2:n,scale:n<0?100:1,unit:n<0?" pp":""});
+  table("diff",["指标","平均配对差","按产品重抽区间","改善 / 持平 / 退步"],columns.map(metric).map(({k,l,d,n,scale,unit})=>{
+    const r=rows.find(v=>v.metric===k), f=v=>sign(v*scale,n), win=d>0?r.positive:r.negative;
+    return [td(l),td(f(r.delta)+unit,r.delta*d>0?"up":"down"),td("["+f(r.lo)+", "+f(r.hi)+"]"+unit),td([win,28-r.positive-r.negative,r.positive+r.negative-win].join(" / "))];
+  }));
+  const metrics=[columns[0],columns[1],columns[3],columns[6]].map(metric);
+  const deltas=keys.map(g=>{
+    const row=c=>all.find(v=>v.arm===c&&v.group===g);
+    return metrics.map(v=>(row(a)[v.k]-row(b)[v.k])*v.scale);
+  });
+  const mx=metrics.map((v,i)=>Math.max(1e-8,...deltas.map(x=>Math.abs(x[i]))));
+  const heads="<button disabled><span>缺陷</span><span>MSE</span><span>多样性</span><span>细节 W₁</span><span>近似 pp</span></button>";
+  $("map").innerHTML=[0,14].map(offset=>"<div>"+heads+keys.slice(offset,offset+14).map((g,j)=>{
+    const cells=deltas[offset+j].map((v,i)=>{
+      const m=metrics[i],a=Math.abs(v)/mx[i],rgb=v*m.d>0?"0,126,87":"204,83,35";
+      return `<span style="background:rgba(${rgb},${a ? 0.06+0.24*a : 0})">${sign(v,m.n)}</span>`;
+    }).join("");
+    return `<button data-key="${g}" class="${g===group()?"active":""}"><span>${g.replace("/","/<wbr>")}</span>${cells}</button>`;
+  }).join("")+"</div>").join("");
+}
+function refresh(){summary();gallery();loss();deltas()}
+$("group").innerHTML=opts(keys);$("group").value="grid/glue";
+$("cmp").innerHTML=opts(["H-C","E-C","H-B","E-A","H-A","E-B","H-E"]);$("panel").onchange=$("group").onchange=refresh;
+$("prev").onclick=()=>draw(+$("index").value-1);
+$("next").onclick=()=>draw(+$("index").value+1);
+$("seed").onchange=()=>draw(+$("seed").value);
+$("zoom").onchange=$("index").oninput=()=>draw(+$("index").value);
+$("typical").onclick=()=>draw(series().center);
+$("scope").onchange=loss;$("cmp").onchange=deltas;
+$("map").onclick=e=>{const b=e.target.closest("[data-key]");if(b){$("group").value=b.dataset.key;refresh();$("examples").scrollIntoView()}};
+refresh();
+</script>
+</body>
+</html>

@@ -27,15 +27,15 @@ def tile(masks):
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def central(examples):
-    """Choose an actual seed near the median absolute change in all four counterfactual pairs."""
+def central(examples, pairs=PAIRS):
+    """Choose an actual seed near the median absolute change in the selected counterfactual pairs."""
     good = [j for j, x in enumerate(examples) if x]
     require(good, "No jointly valid examples")
     x = np.array(
         [
             [
                 examples[i][name][k]
-                for name in PAIRS
+                for name in pairs
                 for k in ("centroid", "area_change", "aligned_change", "high16")
             ]
             for i in good

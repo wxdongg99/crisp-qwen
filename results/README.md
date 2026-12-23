@@ -5,6 +5,7 @@
 
 历史结果保留当时的指标和参考命令。旧入口见[复现版本](../historical/README.md)。
 
+- [分阶段训练 E、H 和固定种子的五路掩膜对照](20261223-t2i-specialists/README.md)
 - [28 类掩膜 LoRA 分噪声阶段干预](20261222-t2i-split/README.md)
 - [噪声时间步、分层 LAR 与轮廓和细节的停训实验](20261222-t2i-noise-phase/README.md)
 - [分层 LAR、验证最低点与噪声复核](20261222-t2i-loss-lar/README.md)
