@@ -1,4 +1,5 @@
 # 实验记录
+- [真实 AdamW 更新的跨模板收益、噪声分歧与免验证选步](20261223-t2i-gain/README.md)
 - [训练模板间的梯度与免验证选步 P1–P6](20261223-t2i-grad/README.md)
 - [完成状态、批次回执和组件约定](20261223-receipts/README.md)
 - [批量恢复、快照和组件改进回归](20261222-workflow-audit/README.md)

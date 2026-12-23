@@ -27,7 +27,7 @@ if [[ $mode == --core ]]; then
   "$python_bin" -m unittest tests.test_holdout tests.test_lora_budget tests.test_lifetime \
     tests.test_model_download tests.test_zju_normals tests.test_zju_rotation \
     tests.test_zju_pairs tests.test_zju_maskbank tests.test_zju_run tests.test_dataset_workflow tests.test_mvtec_transfer tests.test_t2i_masks tests.test_t2i_validation tests.test_t2i_policy tests.test_t2i_transfer \
-    tests.test_experiment tests.test_conditions tests.test_crisp_evaluation tests.test_t2i_spectra tests.test_t2i_dense tests.test_t2i_resume tests.test_t2i_warning tests.test_t2i_trends tests.test_t2i_matched tests.test_reliability tests.test_architecture tests.test_product_pipeline tests.test_t2i_loss_position tests.test_t2i_phase tests.test_t2i_split tests.test_t2i_specialists tests.test_t2i_gradients tests.test_batch_contracts
+    tests.test_experiment tests.test_conditions tests.test_crisp_evaluation tests.test_t2i_spectra tests.test_t2i_dense tests.test_t2i_resume tests.test_t2i_warning tests.test_t2i_trends tests.test_t2i_matched tests.test_reliability tests.test_architecture tests.test_product_pipeline tests.test_t2i_loss_position tests.test_t2i_phase tests.test_t2i_split tests.test_t2i_specialists tests.test_t2i_gradients tests.test_t2i_gain tests.test_batch_contracts
   exit
 fi
 "$python_bin" -c 'import sys; print("Qwen", sys.version); import diffusers, peft, torch'

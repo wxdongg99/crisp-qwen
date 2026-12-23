@@ -1,0 +1,14 @@
+{
+  "seal": "b8b07096ac2d0be5599df13a6b8a65bb5f3f99ba0efe0ce76c0fafc1b4b2e0e1",
+  "replicates": [
+    23,
+    47
+  ],
+  "files": {
+    "audit.json": "60b88f28ca4ce835c062ca2cc5bfeeacb1c05b35350aa22a575ef3adffd3439f",
+    "comparisons.csv": "be2091adf6c16dec188e45c79cde4afd845dcd6d41ecb540351d858bb8ec6b77",
+    "loss.csv": "2022aff31d8b7ac71b63c5b63d291f674b7c1da2b141c85a201ac373c8ca7faa",
+    "selected.csv": "66cad3521288a0a00744480795bb50db98d48b3970f56a6d545c807dafece53e",
+    "summary.csv": "d2bb8f864f061297360e42739d04938f67a1b39b3a9f6ddc7601d29a3d84f037"
+  }
+}

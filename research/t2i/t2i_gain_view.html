@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>真实训练更新的跨模板收益</title>
+<style>
+:root{--ink:#152f3d;--teal:#007664;--line:#d7e0de;--muted:#506573;--paper:#f5f6f0;--orange:#b6461a;--blue:#226996;--purple:#804798}
+*{box-sizing:border-box} body{margin:0;background:var(--paper);font:15px/1.65 system-ui,"Noto Sans CJK SC",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+main,header>div,nav>div{width:min(1220px,94%);margin:auto}
+header{background:#12303b;color:white;padding:34px 0}header b{color:#8bdfc5;letter-spacing:.12em;font-size:13px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3.6vw,40px);margin:.17em 0}h2{font-size:23px;line-height:1.45}h3{font-size:16px}
+p{max-width:100ch}header p{color:#d5e8e8}
+nav{position:sticky;top:0;z-index:3;background:white;border-bottom:1px solid var(--line)}nav>div{padding:11px 0}
+a{color:var(--teal);text-decoration:none}nav a:first-of-type{margin-left:auto}
+nav>div,.row,.legend{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+section{margin:29px 0;scroll-margin-top:90px}h2 span{font-size:14px;color:var(--teal);letter-spacing:.08em;margin-right:12px}
+article,.tile{background:white;border:1px solid var(--line);border-radius:10px;padding:17px 19px;min-width:0}
+article{margin-top:14px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
+.tile strong{display:block;font-size:25px;line-height:1.55}.tile small,.hint,.legend,footer{font-size:13px;color:var(--muted)}
+.tile small{display:block}.hint{margin-top:9px}.good{color:var(--teal)}.warn{color:var(--orange)}
+select,button{font:inherit;color:var(--ink);border:1px solid #b5c8c6;background:white;padding:5px 9px;border-radius:6px;cursor:pointer;max-width:100%}
+button:hover{background:#ecf6ef}button.selected{border-color:var(--teal);color:var(--teal);background:#e6f6ef}
+input[type=range]{flex:1;min-width:150px;cursor:pointer;accent-color:var(--teal)}label{max-width:100%}
+article .row{margin:5px 0 12px}.scroll{overflow-x:auto}table{border-collapse:collapse;font-size:14px;white-space:nowrap;text-align:right;width:100%}
+td,th{padding:7px 10px;border-bottom:1px solid #e8edeb}th{font-size:13px;color:var(--muted)}tr:last-child td{border:0}
+td:first-child,th:first-child{text-align:left}.selected td{background:#e7f5f0;font-weight:650}tbody tr:hover td{background:#eef5fa}
+svg{display:block;width:100%;min-width:680px}svg text{font-family:inherit} .plot{cursor:crosshair}.legend i{display:inline-block;width:12px;height:4px;margin-right:6px;vertical-align:middle}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+#scatter svg{min-width:400px}.strip{display:grid;grid-template-columns:108px 1fr;gap:4px 8px;align-items:center;font-size:13px}
+.band{display:flex;gap:2px;height:17px}.band button{flex:1;min-width:0;padding:0;border:0;border-radius:2px}.band button.here{outline:2px solid var(--ink);z-index:1}.strip b{text-align:right}
+#route{margin-top:7px;font-weight:650}.note{border-left:3px solid var(--teal);padding:6px 12px;background:#edf7f3;margin-top:14px}
+#groups button{text-align:left;padding:2px 8px;font-size:13px}summary{cursor:pointer;font-weight:bold}footer{padding:24px 0 48px;border-top:1px solid var(--line)}
+@media(max-width:1050px){.split,.cards{grid-template-columns:repeat(2,minmax(0,1fr))}nav a{display:none}nav{position:relative}section{scroll-margin-top:12px}}
+@media(max-width:760px){.split{grid-template-columns:minmax(0,1fr);gap:0}.row{gap:6px}.tile{padding:10px}.tile strong{font-size:20px}article{padding:12px}.cards{gap:6px}}
+</style>
+<header><div><b>QWEN IMAGE 2.1　 /　 MASK LORA　 /　 2026.12.23</b>
+<h1>一次真实的 AdamW 更新，能告诉我们何时停训吗？</h1>
+<p>28 类缺陷　·　两个独立训练种子　·　每次测四档噪声，每档四组独立加噪　·　所有选择先封存，再对照验证损失</p></div></header>
+<nav><div>
+<label>训练种子 <select id="seed"><option>23</option><option>47</option></select></label>
+<label>轨迹 <select id="panel"><option value="main">28 类 · 百步</option><option value="dense30">4 类 · 十步，回看 30 步</option><option value="dense50">4 类 · 十步，回看 50 步</option></select></label>
+<label>缺陷 <select id="group"></select></label>
+<a href="#overview">结果</a><a href="#trace">轨迹</a><a href="#repeats">噪声</a><a href="#classes">逐类</a><a href="#compute">开销</a>
+</div></nav>
+<main>
+<section id="overview"><h2><span>01</span>不用验证损失，选到的权重有多接近最低点？</h2>
+<p>每类先计算所选权重比最低验证损失高出的百分比，然后等权平均。两组训练种子分开计分。主规则同时看跨模板相对收益、高低噪声分歧和四组投票。</p>
+<div id="cards" class="cards"></div>
+<article><div class="row"><h3>对照表</h3><label>范围 <select id="scope"></select></label><label><input id="all" type="checkbox"> 展开全部规则</label></div>
+<div id="scores" class="scroll"></div><p class="hint">上方卡片跟随训练种子和轨迹。表内可另选产品。分层 LAR 沿用上轮对各缺陷封存的步数，在这次训练曲线上计分。训练至包含等待确认消耗的步数，整段实验实际跑到 1,000 步。</p></article>
+</section>
+<section id="trace"><h2><span>02</span>同一次更新，批内和批外模板分别获益了吗？</h2>
+<article><div class="row"><label>选步规则 <select id="method"></select></label><label>曲线 <select id="channel"><option value="ratio">相对收益</option><option value="gain">自身和跨模板收益</option><option value="split">高低噪声分歧</option><option value="noise">四组跨模板收益</option></select></label>
+<label>噪声档 <select id="band"><option value="-1">四档平均</option><option value="0">t = 875</option><option value="1">t = 625</option><option value="2">t = 375</option><option value="3">t = 125</option></select></label></div>
+<div id="route"></div><div class="legend" id="legend"></div>
+<div class="scroll plot" id="loss"></div><div class="scroll plot" id="signal"></div>
+<div class="row"><button id="back">前一步</button><input id="step" type="range" min="0" aria-label="检查时间"><button id="forward">后一步</button>
+<button id="pick">所选步</button><button id="best">验证最低点</button><strong id="at"></strong></div>
+<div id="caption" class="note"></div>
+<p class="hint">橙色实线为所选权重，绿虚线为事后最低点。灰线随滑块或点击移动。比值分母很小时会放大波动，规则使用跨模板收益除以两种收益的绝对值之和，每档、每组分别计算。高低分歧始终比较完整两个噪声段。</p>
+</article>
+<div class="split">
+<article><h3>当前检查点的四档噪声</h3><div class="scroll" id="times"></div>
+<p class="hint">自身指这次更新用到的原模板，跨模板指同类训练集中这次未参与的原模板。正值表示独立加噪后的平均损失降低。自身平均收益不为正时，原始比值显示为“—”。</p>
+<div id="matched" class="note"></div></article>
+<article><h3>四组独立噪声下的迁移方向</h3><div class="scroll" id="scatter"></div>
+<p class="hint">横轴为自身收益，纵轴为跨模板收益。落在右下角，表示批内原模板受益、批外原模板受损。每档四个点，使用完全相同的参数更新。</p></article></div></section>
+<section id="repeats"><h2><span>03</span>换一组噪声，结论会变吗？</h2>
+<article><div class="row"><h3>每个检查点的跨模板收益</h3><span id="scale" class="hint"></span></div>
+<div class="strip" id="strips"></div>
+<p class="hint">青色为正，橙色为负，颜色深浅按同一张图内的绝对值缩放。每格都可以点击。末行画出主规则候选预警，预警需连续两次才会选择第一次的存档。</p>
+<div id="replicate" class="note"></div></article>
+<article><h3>当前轨迹组的噪声稳定性</h3>
+<div id="agreement" class="scroll"></div>
+<p class="hint">两两同号率按每个检查点的 6 对噪声计算。机会一致率由正负边际频率计算。κ 扣除边际偏斜带来的偶然一致，接近 0 表示额外一致性很弱。</p></article></section>
+<section id="classes"><h2><span>04</span>逐类看两次独立训练</h2>
+<article><div id="groups" class="scroll"></div>
+<p class="hint">每个缺陷的两列分属两次独立训练。点击名称可跳到该类轨迹。两次共用真实验证图，因而不能把两个种子的分数当作两份独立测试集。</p></article></section>
+<section id="compute"><h2><span>05</span>额外开销</h2>
+<article><div class="scroll" id="timing"></div><p class="hint">研究版计时包含全部源、四档四组噪声、真实批次复测与参数变化核对。额外百分比相对扣除探针时间后的实测训练时长估算。不同训练进程共享设备，包含存盘和调度波动。轻量版成本另由独立计时对照估算。</p></article></section>
+<footer>主规则逐组判断，四档平均归一化收益不大于零，或高段不再受益而低段跨模板和自身仍在改善时，记一票。至少 3 票且实际训练批次损失下降才出现一次预警。验证损失只在封存之后用于图表与计分。密集组为同一训练轨迹的更细采样。</footer>
+</main>
+<script id="evidence" type="application/json">__GAIN__</script>
+<script>
+"use strict";
+const $=k=>document.getElementById(k),d=JSON.parse($("evidence").textContent);
+const labels={joint:"主规则 · 三项联合",ratio:"归一化收益比",raw:"原始收益比",divergence:"高低噪声分歧",stable:"跨模板收益 · 多数",cross:"跨模板平均收益",first_two:"联合 · 噪声 1、2",last_two:"联合 · 噪声 3、4",cumulative:"累计得分 · 离线",sparse:"每 200 步检查",lean:"轻量版 · 两个模板",fixed500:"固定 500 步",LAR_prior:"分层 LAR · 旧选步"};
+for(let i=0;i<4;i++){labels["draw"+i]="联合 · 噪声 "+(i+1);labels["cross_"+d.times[i]]="仅跨模板 t="+d.times[i]}
+const panels={main:"全部 28 类",dense30:"4 类 · 30 步窗口",dense50:"4 类 · 50 步窗口",source10:"历史开发 10 类",transfer18:"历史迁移 18 类"};
+const color=["#215b8a","#ab4e22","#067361","#854391"],txt="#49616e";
+const pct=(v,n=2)=>v.toFixed(n)+"%",sign=(v,n=3)=>(v>0?"+":"")+v.toFixed(n),frac=v=>pct(100*v,1),num=v=>v===""||v==null?"—":v.toFixed(3);
+function avg(arr){return arr.reduce((a,b)=>a+b,0)/arr.length}
+function median(arr){let v=arr.slice().sort((a,b)=>a-b),j=Math.floor(v.length/2);return (v[j]+v[v.length-1-j])/2}
+function opts(values,map={}){return values.map(k=>'<option value="'+k+'">'+(map[k]||k)+'</option>').join("")}
+function table(id,header,rows,active=-1){$(id).innerHTML="<table><thead><tr>"+header.map(k=>"<th>"+k+"</th>").join("")+"</tr></thead><tbody>"+rows.map((row,i)=>'<tr class="'+(i===active?"selected":"")+'">'+row.map(c=>"<td>"+c+"</td>").join("")+"</tr>").join("")+"</tbody></table>"}
+const seed=()=>+$("seed").value,panel=()=>$("panel").value,method=()=>$("method").value,field=()=>$("band").value;
+const current=()=>d.runs.find(q=>q.seed===seed()&&q.panel===panel()&&q.group===$("group").value);
+const runs=()=>d.runs.filter(q=>q.panel===panel()&&q.seed===seed());
+const series=()=>current().series, at=()=>+$("step").value;
+function scoreboard(){
+ const sub=d.summary.filter(q=>q.seed===seed()),primary=sub.find(q=>q.scope===panel()&&q.method==="joint"),base=sub.find(q=>q.scope===panel()&&q.method==="fixed500");
+ const card=(title,n,hint,css="")=>'<div class="tile"><small>'+title+'</small><strong class="'+css+'">'+n+'</strong><small>'+hint+'</small></div>';
+ $("cards").innerHTML=card("主规则平均超额",pct(primary.mean_pct),"目标 ≤ 2%",primary.mean_pct<=2?"good":"warn")+card("超额不超过 5%",primary.within5+" / "+primary.n,"目标至少 "+Math.ceil(.9*primary.n)+" 类",primary.within5>=.9*primary.n?"good":"warn")+card("固定 500 步平均超额",pct(base.mean_pct),"同一训练轨迹，配对比较")+card("比固定 500 步更低",primary.wins+" / "+primary.n,"相同 "+primary.ties+" 类 · 更高 "+(primary.n-primary.wins-primary.ties)+" 类");
+ const keys=["joint","fixed500","LAR_prior","cross","ratio","raw","divergence","stable","lean","sparse","cumulative"];
+ const rows=sub.filter(q=>q.scope===$("scope").value&&($("all").checked||keys.includes(q.method))).sort((a,b)=>a.mean_pct-b.mean_pct);
+ table("scores",["规则","平均超额 ↓","中位数","P90","≤ 2%","≤ 5%","偏早 / 命中 / 偏晚","选中步","训练至"],rows.map(q=>[labels[q.method],pct(q.mean_pct),pct(q.median_pct),pct(q.p90_pct),q.within2+"/"+q.n,q.within5+"/"+q.n,[q.early,q.exact,q.late].join(" / "),q.mean_step.toFixed(1),q.mean_cost.toFixed(1)]),rows.findIndex(q=>q.method==="joint"))
+}
+const svgText=(x,y,t,c=txt,a="start")=>'<text x="'+x+'" y="'+y+'" text-anchor="'+a+'" font-size="13" fill="'+c+'">'+t+'</text>';
+const line=(x,y,u,v,c,attr="")=>'<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+c+'" '+attr+'/>';
+const legend=(c,t)=>'<span><i style="background:'+c+'"></i>'+t+'</span>';
+const scaleX=s=>70+898*(s-200)/800;
+const band=q=>+field()<0?q:q.t[+field()];
+function values(q){
+ const x=band(q);
+ switch($("channel").value){
+  case "ratio":return [["归一化收益",x.ratio,color[0]]];
+  case "gain":return [["自身收益 (%)",x.own*100,color[0]],["跨模板收益 (%)",x.cross*100,color[1]]];
+  case "split":return [["高噪声",q.high,color[3]],["低噪声",q.low,color[0]],["低 − 高",q.gap,color[2]]];
+  case "noise":return Array.from({length:4},(_,j)=>["噪声 "+(j+1)+" (%)",x["x"+j]*100,color[j]]);
+ }
+}
+function draw(id,lines,pick,title){
+ const rows=series(),vals=lines.flatMap(q=>q[0]),min=Math.min(0,...vals),max=Math.max(0,...vals),Y=y=>151-110*(y-min)/(max-min||1);
+ let h='<svg viewBox="0 0 1000 181" role="img" aria-label="'+title+'">'+svgText(70,18,title,"#163240");
+ for(let s=200;s<=1000;s+=100)h+=line(scaleX(s),30,scaleX(s),154,"#e4ece9")+svgText(scaleX(s),173,s,txt,"middle");
+ for(let i=0;i<=4;i++){const v=min+(max-min)*i/4;h+=line(70,Y(v),968,Y(v),"#e4ebe9")+svgText(63,Y(v)+4,v.toFixed(2),txt,"end")}
+ h+=line(70,Y(0),968,Y(0),"#9aa9ad");
+ for(let [v,c] of lines){
+  h+='<polyline fill="none" stroke="'+c+'" stroke-width="1.9" points="'+v.map((z,j)=>scaleX(rows[j].step)+","+Y(z)).join(" ")+'"/>';
+  h+='<circle cx="'+scaleX(rows[at()].step)+'" cy="'+Y(v[at()])+'" r="4.2" fill="'+c+'"/>';
+ }
+ for(let [s,c,dash] of [[pick.selected,"#c74e1f",""],[pick.best,color[2],'stroke-dasharray="6 4"'],[rows[at()].step,"#607682",'stroke-dasharray="2 3"']]){
+  h+=line(scaleX(s),26,scaleX(s),155,c,'stroke-width="2" '+dash);
+ }
+ $(id).innerHTML=h+"</svg>";const el=$(id).querySelector("svg");
+ el.onclick=e=>{const q=el.getBoundingClientRect();jump(200+((e.clientX-q.left)/q.width*1000-70)*800/898)}
+}
+function scatter(q){
+ const xs=q.t.flatMap((t,i)=>[0,1,2,3].map(k=>[t.own,t["x"+k],color[i],d.times[i],k+1]));
+ // Use individual draw values on both axes, never a duplicated mean.
+ for(const v of xs)v[0]=q.t[d.times.indexOf(v[3])].own_draws[v[4]-1];
+ const span=Math.max(.0001,...xs.flatMap(a=>[Math.abs(a[0]),Math.abs(a[1])]))*1.1;
+ const X=v=>272+195*v/span,Y=v=>142-111*v/span;
+ let h='<svg viewBox="0 0 530 305" role="img" aria-label="自身与跨模板收益的配对散点图"><rect x="272" y="142" width="195" height="111" fill="#fff0e9"/>';
+ for(const t of [-1,-.5,0,.5,1]){
+  const v=t*span;
+  h+=line(77,Y(v),467,Y(v),t?"#dee6e3":"#728d95")+line(X(v),31,X(v),253,t?"#dee6e3":"#728d95")+svgText(69,Y(v)+4,pct(v*100,2),txt,"end")+svgText(X(v),271,pct(v*100,2),txt,"middle")
+ }
+ h+=svgText(77,17,"跨模板 ↑")+svgText(272,296,"自身收益 →",txt,"middle");
+ for(const [x,y,c,t,i] of xs)h+='<circle cx="'+X(x)+'" cy="'+Y(y)+'" r="5.4" fill="'+c+'" opacity=".8" stroke="white"><title>t='+t+'，噪声 '+i+'，自身 '+pct(100*x,4)+'，跨模板 '+pct(100*y,4)+'</title></circle>';
+ $("scatter").innerHTML=h+"</svg>"
+}
+function strips(q){
+ const data=series(), ids=[0,1,2,3], scale=Math.max(.00001,...data.flatMap(t=>ids.map(j=>Math.abs(band(t)["x"+j]))));
+ $("scale").textContent="最深颜色 ±"+pct(100*scale,3);
+ let h="";
+ for(const j of [...ids,4]){
+   h+="<b>"+(j===4?"主规则预警":"噪声 "+(j+1))+'</b><div class="band">';
+   data.forEach((r,i)=>{
+     const v=band(r)["x"+j], alarm=r.votes>=3&&r.batch>0;
+     const label=r.step+" 步 · "+(j===4?r.votes+" 票，"+(alarm?"预警":"未预警"):pct(100*v,4));
+     const c=j===4?(alarm?"#563875":"#edf0ed"):"rgba("+(v>0?"0,127,103":"204,73,24")+","+(.08+.9*Math.sqrt(Math.abs(v)/scale))+")";
+     h+='<button data-i="'+i+'" title="'+label+'" aria-label="'+label+'" style="background:'+c+'" class="'+(i===at()?"here":"")+'"></button>';
+   });h+="</div>";
+ }
+ $("strips").innerHTML=h;
+ const a=current().choices, picks=ids.map(j=>a["draw"+j].selected);
+ $("replicate").textContent="噪声 1–4 单独选步　"+picks.join(" / ")+"　·　噪声 1 + 2 选 "+a.first_two.selected+"，噪声 3 + 4 选 "+a.last_two.selected+"　·　四组联合选 "+a.joint.selected;
+}
+function render(){
+ const r=current(),pick=r.choices[method()],q=r.series[at()],m=values(q),b=band(q);
+ $("route").textContent=r.group+" · "+labels[method()]+"　选择 "+pick.selected+" 步，训练至 "+pick.cost+" 步，最低点 "+pick.best+" 步，超额 "+pct(pick.excess);
+ $("legend").innerHTML=legend("#c74e1f","所选步")+legend(color[2],"事后最低点")+m.map(z=>legend(z[2],z[0])).join("");
+ draw("loss",[[r.series.map(z=>100*(z.loss/pick.minimum-1)),"#28486b"]],pick,"验证损失相对最低点的超额 (%)");
+ draw("signal",m.map((z,i)=>[r.series.map(v=>values(v)[i][1]),z[2]]),pick,$("channel").selectedOptions[0].textContent+" · "+($("channel").value==="split"?"高低两段":$("band").selectedOptions[0].textContent));
+ $("at").textContent=q.step+" 步";
+ $("caption").textContent="总验证 MSE "+q.loss.toFixed(6)+" · 归一化收益 "+sign(b.ratio)+" · 跨模板收益 "+pct(b.cross*100,3)+" · 主规则 "+q.votes+"/4 票，"+(q.votes>=3&&q.batch>0?"本次预警":"本次未预警");
+ table("times",["t","自身","跨模板","原始比","归一化","负向票"],q.t.map((t,i)=>[legend(color[i],d.times[i]),pct(t.own*100,3),pct(t.cross*100,3),num(t.raw),num(t.ratio),t.negative+"/4"]),+field());
+ $("matched").textContent="窗口内观测 "+q.observations+" 次，最近一次在 "+q.last+" 步。用实际训练批次的原噪声复测，平均收益 "+pct(q.batch*100,2)+"。";
+ scatter(q);strips(q);
+}
+function jump(s){const a=series();$("step").value=a.reduce((b,q,j)=>Math.abs(q.step-s)<Math.abs(a[b].step-s)?j:b,0);render()}
+function loadGroup(){
+ const old=method(),keys=Object.keys(current().choices);
+ $("method").innerHTML=opts(keys,labels);$("method").value=keys.includes(old)?old:"joint";
+ $("step").max=series().length-1;jump(current().choices[method()].selected);
+}
+function outcomes(){
+ const rows=d.runs.filter(x=>x.panel===panel()&&x.seed===23);
+ table("groups",["缺陷",...d.seeds.flatMap(s=>["种子 "+s+" 所选","最低点","超额"])],rows.map(r=>{
+  const pair=d.seeds.map(k=>d.runs.find(q=>q.panel===panel()&&q.seed===k&&q.group===r.group).choices[method()]);
+  return ['<button data-group="'+r.group+'">'+r.group+"</button>",...pair.flatMap(c=>[c.selected,c.best,'<b class="'+(c.excess<=5?"good":"warn")+'">'+pct(c.excess)+"</b>"])]
+ }),rows.findIndex(q=>q.group===$("group").value));
+ const stability=d.noise.filter(q=>q.panel===panel()&&q.seed===seed());
+ table("agreement",["t","窗口数","正收益占比","四组同号","两两同号","机会一致率","κ","前后两对同号"],stability.map(q=>[q.t==="mean"?"四档平均":q.t,q.n,frac(q.positive),frac(q.unanimous),frac(q.agreement),frac(q.chance),num(q.kappa),frac(q.halves)]));
+ const groups=d.timing.filter(q=>q.seed===seed());
+ table("timing",["原图数量","缺陷数","平均探针次数","位移中位数","研究版开销中位数","每 50 步估计","稀疏估计"],[...new Set(groups.map(r=>r.n))].sort((a,b)=>a-b).map(n=>{
+  const v=groups.filter(q=>q.n===n);return [n,v.length,avg(v.map(q=>q.probes)).toFixed(1),median(v.map(q=>q.delta)).toFixed(5),...["overhead_pct","every50_pct","sparse_pct"].map(k=>pct(median(v.map(q=>q[k]))))]}));
+}
+function change(){
+ const a=runs().map(v=>v.group),g=$("group").value;
+ $("group").innerHTML=opts(a);
+ if(a.includes(g))$("group").value=g;
+ $("scope").value=panel();
+ loadGroup();scoreboard();outcomes();
+}
+$("scope").innerHTML=opts([...Object.keys(panels),...new Set(d.summary.map(z=>z.scope).filter(v=>!panels[v]))],panels);
+$("seed").onchange=$("panel").onchange=change;
+$("scope").onchange=$("all").onchange=scoreboard;
+$("group").onchange=()=>{loadGroup();outcomes()};
+$("method").onchange=()=>{jump(current().choices[method()].selected);outcomes()};
+$("channel").onchange=$("band").onchange=$("step").oninput=render;
+$("back").onclick=()=>{$("step").stepDown();render()};$("forward").onclick=()=>{$("step").stepUp();render()};
+$("pick").onclick=()=>jump(current().choices[method()].selected);$("best").onclick=()=>jump(current().choices[method()].best);
+$("strips").onclick=e=>{if(e.target.dataset.i!==undefined){$("step").value=e.target.dataset.i;render()}};
+$("groups").onclick=e=>{if(e.target.dataset.group){$("group").value=e.target.dataset.group;loadGroup();outcomes();$("trace").scrollIntoView()}};
+change()
+</script></html>
