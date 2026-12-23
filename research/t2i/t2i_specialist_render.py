@@ -9,13 +9,18 @@ from crisp_qwen.core.hashing import hash_bytes, digest
 from crisp_qwen.generation.qwen.vae import pipeline, resolve_vae
 from research.t2i.t2i_dense_probe import activate
 from research.t2i.t2i_dense_render import copy_adapter
-from research.t2i.t2i_specialists import route, WEIGHTS
+from research.t2i.t2i_specialists import route, WEIGHTS, EH, FG, CUTS
 from research.t2i.t2i_split_render import BATCH, STEPS, decode_masks, schedule, segment
 
 
-def cuts(times):
-    result = {k: sum(route(k, t) == v for t in times) for k, v in (("E", "base"), ("H", "high"))}
-    require(result == {"E": 33, "H": 25}, "Expected original 40-step schedule")
+def cuts(times, methods="EH"):
+    require(
+        methods in ("EH", "FG") and len(times) == STEPS and np.all(np.diff(times) < 0),
+        "Unexpected grid or comparison",
+    )
+    result = {k: sum(route(k, t) == route(k, 1000) for t in times) for k in methods}
+    expected = {"E": 33, "F": 29, "G": 25, "H": 25}
+    require(all(result[k] == expected[k] for k in methods), "Expected original 40-step schedule")
     return result
 
 
@@ -23,11 +28,11 @@ def weight(root, i, k):
     return root / "weights" / f"{i}-{k}"
 
 
-def ready(root, i):
-    return all((weight(root, i, k) / "complete.json").is_file() for k in ("E", "high", "low"))
+def ready(root, i, arms=EH):
+    return all((weight(root, i, k) / "complete.json").is_file() for k in arms)
 
 
-def inputs(root, job):
+def inputs(root, job, arms=EH):
     from safetensors.torch import load_file
 
     i = job["index"]
@@ -38,13 +43,13 @@ def inputs(root, job):
     )
     adapters = {"base": load_file(str(cond / WEIGHTS), device="cuda")}
     sha = {"base": job["weight"]}
-    for k in ("E", "high", "low"):
+    for k in arms:
         folder = weight(root, i, k)
         m = read(folder / "complete.json")
         path = folder / WEIGHTS
         require(
             (m["group"], m["index"], m["arm"], m["weight"]) == (job["group"], i, k, digest(path))
-            and m["parent"] == (job["weight"] if k == "E" else None),
+            and m["parent"] == (job["weight"] if k in CUTS else None),
             "Wrong specialist",
         )
         adapters[k] = load_file(str(path), device="cuda")
@@ -58,14 +63,14 @@ def signature(x):
     return [hash_bytes(a) for a in x.contiguous().view(torch.uint8).cpu().numpy()]
 
 
-def sample(pipe, sched, job, root, verify):
+def sample(pipe, sched, job, root, verify, methods="EH"):
     import torch
     from crisp_qwen.generation.qwen.compat import QwenImage21KVCache
 
-    text, states, sha = inputs(root, job)
+    text, states, sha = inputs(root, job, FG if methods == "FG" else EH)
     prompt = text.repeat(BATCH, 1, 1)
     net = pipe.transformer
-    split = cuts(sched.timesteps.tolist())
+    split = cuts(sched.timesteps.tolist(), methods)
 
     def generators():
         return [torch.Generator(device="cuda").manual_seed(seed) for seed in job["seeds"]]
@@ -81,20 +86,25 @@ def sample(pipe, sched, job, root, verify):
         z, clean = segment(net, prompt, x.clone(), sched, 0, end, kv)
         return z, clean, kv
 
-    a, _, cache = prime("base", split["H"])
+    first, last = sorted(split.values())
+    a, _, cache = prime("base", first)
     require(signature(a) == job["anchor"], "A's high trajectory differs from the archive")
-    mid, _ = segment(net, prompt, a.clone(), sched, split["H"], split["E"], cache)
-    end, _ = segment(net, prompt, mid.clone(), sched, split["E"], STEPS, cache)
+    second, _ = segment(net, prompt, a.clone(), sched, first, last, cache)
+    end, _ = segment(net, prompt, second.clone(), sched, last, STEPS, cache)
     require(signature(end) == job["control"], "A's end latent differs from the archive")
     images = [decode_masks(pipe, end)]
-    traces = dict(initial=job["initial"], A=signature(end), E_branch=signature(mid))
-    for method, lower in (("E", "E"), ("H", "low")):
-        if method == "H":
-            mid, preview, _ = prime("high", split["H"])
-            traces["H_branch"] = signature(mid)
-        # The disposable first step supplies the *low* adapter's cache. Its output is discarded.
-        _, _, cache = prime(lower, 1)
+    traces = dict(initial=job["initial"], A=signature(end))
+    preview = None
+    for method in methods:
         at = split[method]
+        lower = route(method, 1)
+        if method == "H":
+            mid, preview, _ = prime("high", at)
+        else:
+            mid = a if at == first else second
+        traces[method + "_branch"] = signature(mid)
+        # The disposable first step supplies the low adapter's own text cache.
+        _, _, cache = prime(lower, 1)
         y, _ = segment(net, prompt, mid.clone(), sched, at, STEPS, cache)
         if verify:
 
@@ -115,7 +125,8 @@ def sample(pipe, sched, job, root, verify):
             require(torch.equal(y, ref), f"Official callback mismatch {method}")
         images.append(decode_masks(pipe, y))
         traces[method] = signature(y)
-    images.append(decode_masks(pipe, preview))
+    if preview is not None:
+        images.append(decode_masks(pipe, preview))
     return np.packbits(np.stack(images), axis=-1), sha, traces
 
 
@@ -124,6 +135,7 @@ def run(args):
     from diffusers import QwenImage21Pipeline
 
     root = args.root
+    arms = FG if args.methods == "FG" else EH
     plan = read(root / "conditions/jobs.json")
     assigned = set(args.jobs.read_text().split())
     todo = {r["key"]: r for r in plan["jobs"] if r["key"] in assigned}
@@ -155,15 +167,17 @@ def run(args):
                 if (dest / "full.json").is_file():
                     m = read(dest / "full.json")
                     require(
-                        m["job"] == task and m["sha"] == digest(dest / "masks.npz"),
+                        m["job"] == task
+                        and m["sha"] == digest(dest / "masks.npz")
+                        and set(m["weights"]) == {"base", *arms},
                         "Changed prior result",
                     )
                     del todo[key]
                     continue
-                if not ready(root, task["index"]):
+                if not ready(root, task["index"], arms):
                     continue
                 with locked(root / "logs" / (key + ".lock")), staged_dir(dest) as tmp:
-                    arr, weights, trace = sample(pipe, sched, task, root, first)
+                    arr, weights, trace = sample(pipe, sched, task, root, first, args.methods)
                     np.savez_compressed(tmp / "masks.npz", masks=arr)
                     atomic_json(
                         tmp / "full.json",
@@ -199,4 +213,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "jobs", "model"):
         p.add_argument(name, type=Path)
+    p.add_argument("--methods", choices=("EH", "FG"), default="EH")
     run(p.parse_args())

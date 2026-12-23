@@ -15,7 +15,14 @@ from research.t2i.t2i_resume import Shuffle, fingerprint, seal, runtime_rng
 from crisp_qwen.generation.qwen.vae import FIX_SHA, FILE
 
 # Inclusive raw training times, initial and terminal update numbers.
-ARMS = {"E": (1, 249, 300, 800), "high": (500, 1000, 0, 300), "low": (1, 499, 0, 500)}
+CUTS = {"E": 250, "F": 375, "G": 500}
+ARMS = {
+    **{name: (1, cut - 1, 300, 800) for name, cut in CUTS.items()},
+    "high": (500, 1000, 0, 300),
+    "low": (1, 499, 0, 500),
+}
+EH = ("E", "high", "low")
+FG = ("F", "G")
 SEED = 23
 
 
@@ -27,9 +34,9 @@ def restrict(u, arm):
 
 
 def route(method, t):
-    require(method in ("E", "H") and 0 < t <= 1000, "Unknown routing request")
-    if method == "E":
-        return "E" if t < 250 else "base"
+    require((method in CUTS or method == "H") and 0 < t <= 1000, "Unknown routing request")
+    if method in CUTS:
+        return method if t < CUTS[method] else "base"
     return "low" if t < 500 else "high"
 
 
@@ -111,7 +118,7 @@ def instrument(module, arm, job, identity):
             return self.optim
 
         def load_state(self, folder, *a, **kw):
-            require(arm == "E" and Path(folder).name == "checkpoint-300", "Unplanned resume")
+            require(base == 300 and Path(folder).name == "checkpoint-300", "Unplanned resume")
             super().load_state(folder, *a, **kw)
             restore(self, Path(folder), cursor)
             atomic_json(

@@ -41,7 +41,7 @@ label{white-space:nowrap}
 .route span{text-align:center;background:#e6edee;padding:4px 2px;border-radius:3px}.route .new{background:#cceee2;color:#035744}.route .hi{background:#fae2ca;color:#8b3814}
 .duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
 .tools{margin-bottom:16px}.tools input[type=range]{width:min(25vw,260px)}.tools select{max-width:250px}
-.strip{display:grid;gap:9px;grid-template-columns:repeat(5,minmax(0,1fr))}.strip figure{margin:0;min-width:0}
+.strip{display:grid;gap:9px;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr))}.strip figure{margin:0;min-width:0}
 canvas{width:100%;display:block;image-rendering:pixelated;aspect-ratio:1;background:#142935;border-radius:5px}
 figure b{display:block;font-size:14px;margin-bottom:5px}figcaption{font-size:12px;margin-top:4px}
 .line{height:1px;background:var(--rule);margin:16px 0}
@@ -62,7 +62,7 @@ footer{padding:20px 0 48px;color:var(--muted);border-top:1px solid var(--rule)}
 <body>
 <header><div><b>QWEN IMAGE 2.1　 /　 T2I 掩膜实验　 /　 2026.12.23</b>
 <h1>分开学习两段噪声，缺陷掩膜变好了吗？</h1>
-<p>6 个产品 · 28 类缺陷 · 每类固定 64 + 32 个种子 · 五条路线共 13,440 次生成</p></div></header>
+<p id="intro">6 个产品 · 28 类缺陷 · 每类固定 64 + 32 个种子 · 五条路线共 13,440 次生成</p></div></header>
 <nav><div class="bar">
 <label>面板 <select id="panel"><option value="main">主组 · 每类 64 张</option><option value="check">复核 · 每类 32 张</option></select></label>
 <label>缺陷 <select id="group"></select></label>
@@ -70,8 +70,16 @@ footer{padding:20px 0 48px;color:var(--muted);border-top:1px solid var(--rule)}
 </div></nav>
 <main>
 <section id="summary">
-<h2><span class="chapter">01</span>五条路线的取舍</h2>
+<h2><span class="chapter">01</span><span id="summary-title">五条路线的取舍</span></h2>
 <p id="headline"></p>
+<div id="rankings" class="box" hidden>
+<h3>按四档总验证 MSE 选模</h3>
+<div class="tools"><label>验证范围 <select id="product"></select></label></div>
+<div id="ranking" class="scroll"></div>
+<p class="hint">四档真实 t、四组固定噪声、三张留出图和各缺陷均等权。绿色标出本范围的最低均值。切换生成面板不会改变损失。F 与 E 都只有 t=125 落入续训区间，G 还覆盖 t=375。</p>
+<details><summary>更换噪声或整组移除一个产品，排名会变吗？</summary><div id="stability" class="scroll"></div>
+<p class="hint">每行重新计算剩余缺陷的等权均值，训练权重不变。这里的噪声指验证加噪，与生成种子分开。</p></details>
+</div>
 <div class="box"><h3 id="total"></h3><div id="all" class="scroll"></div>
 <p class="hint">每类先单独计分，再等权平均。绿色标出列内最优值。验证集独立于采样种子，切换面板时保持不变。细节距离和面积距离越小，分布越接近每类 3 张真实留出掩膜。</p></div>
 <div class="duo">
@@ -81,10 +89,10 @@ footer{padding:20px 0 48px;color:var(--muted);border-top:1px solid var(--rule)}
 <b>B　全段 800</b><span style="grid-column:span 4">原训练 800 步</span>
 <b>C　推理切换</b><span style="grid-column:span 2">原 300</span><span style="grid-column:span 2">原 800</span>
 <b>E　末段续训</b><span style="grid-column:span 3">原 300</span><span class="new">续训 500</span>
-<b>H　独立分段</b><span class="hi" style="grid-column:span 2">高噪声从头 300</span><span class="new" style="grid-column:span 2">低噪声从头 500</span></div></div>
-<p class="hint">按 t 范围等宽标示。40 次 Euler 更新按真实时间切换，C、H 为 25 + 15 次，E 为 33 + 7 次。切点归入较高噪声段。</p></div>
+<b id="hroute">H　独立分段</b><span class="hi" style="grid-column:span 2">高噪声从头 300</span><span class="new" style="grid-column:span 2">低噪声从头 500</span></div></div>
+<p class="hint"><span id="switches">按 t 范围等宽标示。40 次 Euler 更新按真实时间切换，C、H 为 25 + 15 次，E 为 33 + 7 次。切点归入较高噪声段。</span></p></div>
 <div class="box"><h3>同种子下改了什么</h3><div class="scroll" id="effects"></div>
-<p class="hint">五路都有效才比较。质心按原画布像素计，形状距离按去尺度对齐后的 1−IoU 计。高频为未对齐差图中半径 ≥16 周期的能量占比。位置变动也会移动边缘。</p></div>
+<p class="hint"><span id="valid-routes">五路都有效才比较。</span>质心按原画布像素计，形状距离按去尺度对齐后的 1−IoU 计。高频为未对齐差图中半径 ≥16 周期的能量占比。位置变动也会移动边缘。</p></div>
 </div>
 </section>
 <section id="examples">
@@ -101,9 +109,9 @@ footer{padding:20px 0 48px;color:var(--muted);border-top:1px solid var(--rule)}
 <div class="strip" id="overlays"></div>
 <div class="legend"><span><i class="swatch" style="background:#eff6f8"></i>共同前景</span><span><i class="swatch" style="background:#ff9261"></i>仅左侧方案有</span><span><i class="swatch" style="background:#3fe2c8"></i>仅右侧方案有</span><span>每张差图都保留原位，未重新对齐。</span></div>
 <details id="preview"><summary>展开第 25 步的轮廓预览 · t ≈ 513.4</summary>
-<p class="hint">模型从当前带噪潜变量单步估计干净掩膜。A、C、E 到这里使用同一份权重和轨迹。预览只供观察，后续继续从带噪潜变量生成。预览区三张使用同一视野。</p>
+<p class="hint">模型从当前带噪潜变量单步估计干净掩膜。<span id="shared">A、C、E</span> 到这里使用同一份权重和轨迹。预览只供观察，后续继续从带噪潜变量生成。预览区三张使用同一视野。</p>
 <div class="strip" id="prefix"></div><div id="motion" class="scroll"></div><p class="hint">只统计 C、H 的预览与终图都有效的配对。位移残差是预览与终图中两方案质心差向量的变化量，单位为原画布像素。</p></details>
-<p class="hint">“典型种子”在五条路线都有效的样本中，按多组质心、面积、轮廓和高频变化的秩，选取最接近中位数的一组。可浏览全部种子，包括无效结果。</p>
+<p class="hint">“典型种子”在上轮 A、B、C、E、H 都有效的样本中，按多组质心、面积、轮廓和高频变化的秩，选取最接近中位数的一组。可浏览全部种子，包括无效结果。</p>
 </div>
 <div class="box"><h3 id="localTitle"></h3><div class="scroll" id="local"></div></div>
 </section>
@@ -115,9 +123,10 @@ footer{padding:20px 0 48px;color:var(--muted);border-top:1px solid var(--rule)}
 <p class="hint">四个 t 等权。每档每类用 3 张真实掩膜 × 4 组固定噪声。逐档根据真实加噪输入计算速度 MSE，无法衡量换权重后累积的轨迹误差。</p></div>
 <div class="box"><h3>各档相对 C 的损失变化</h3><div id="band"></div><p class="hint">左侧为降低，右侧为升高。柱长表示相对该档 C 的百分比，四行共用线性刻度。</p></div>
 </div>
+<div class="box" id="midpoint" hidden><h3>单独诊断 t=312 · 不参与总分或排名</h3><p class="hint">E 和 F 的切点之间没有原验证点。这里只把 t=375 换成 312，复用同一份加噪随机数，核对其余三档逐值相同。E 使用原 300，F 使用续训权重。</p><div id="probe-table" class="scroll"></div></div>
 <details class="box"><summary>诊断各分支在训练范围以外的表现</summary><div class="scroll" id="cross"></div>
 <p class="hint">浅底标出分支训练范围。这是将同一套权重强行用于四档验证的结果，生成与正式计分时仍按上面的规则切换。</p></details>
-<details class="box" id="training"><summary id="trainTitle"></summary><div id="curves"></div><p class="hint">每点是连续 50 次训练更新的 MSE 均值。横轴为各分支已完成的总步数。三条线采样的噪声分布各异，只适合看各自的变化，不能直接用高度选模型。</p></details>
+<details class="box" id="training"><summary id="trainTitle"></summary><div id="curves"></div><p class="hint">每点是连续 50 次训练更新的 MSE 均值。横轴为各分支已完成的总步数。各条线采样的噪声分布各异，只适合看各自的变化，不能直接用高度选模型。</p></details>
 </section>
 <section id="classes">
 <h2><span class="chapter">04</span>逐类核对收益与代价</h2>
@@ -132,32 +141,56 @@ footer{padding:20px 0 48px;color:var(--muted);border-top:1px solid var(--rule)}
 <script>
 "use strict";
 const $=id=>document.getElementById(id), D=JSON.parse($("evidence").textContent);
-const arms=[..."ABCEH"], colors={A:"#58738e",B:"#715a96",C:"#097762",E:"#b65822",H:"#1c55a1"};
+const extended=Boolean(D.ranking),arms=[...(extended?"ABCEFGH":"ABCEH")], colors={A:"#58738e",B:"#715a96",C:"#097762",E:"#b65822",F:"#99506d",G:"#007797",H:"#1c55a1"};
 const keys=Object.keys(D.gallery.main), opts=(values,labels=values)=>values.map((k,i)=>`<option value="${k}">${labels[i]}</option>`).join("");
 const label=k=>`<span class="arm" style="background:${colors[k]}">${k}</span>`, td=(x,c="")=>`<td class="${c}">${x}</td>`;
 function table(id,heads,rows){
   $(id).innerHTML="<table><thead><tr>"+heads.map(v=>"<th>"+v+"</th>").join("")+"</tr></thead><tbody>"+rows.map(v=>"<tr>"+v.join("")+"</tr>").join("")+"</tbody></table>";
 }
 const pct=x=>(x*100).toFixed(2)+"%", sign=(x,n)=>(x>0?"+":"")+x.toFixed(n);
-const names={A:"全段 300",B:"全段 800",C:"推理切换",E:"末段续训",H:"独立分段"};
+const names={A:"全段 300",B:"全段 800",C:"推理切换",E:"续训 < 250",F:"续训 < 375",G:"续训 < 500",H:"独立分段"};
 const columns=[
- ["loss","验证 MSE", -1,6],["diversity","多样性",1,4],["held_iou","留图 IoU",1,-1],["gap_fine","细节 W₁",-1,4],["gap_rough","周长指标 W₁",-1,3],["w1_pp","面积 W₁",-1,3],["near_rate","近模板",-1,-1],["scaled_rate","去尺度近似",-1,-1]
+ ["loss","验证 MSE", -1,6],["diversity","多样性",1,4],["held_iou","留图 IoU",1,-1],["gap_fine","细节 W₁",-1,4],["gap_rough","周长 W₁",-1,3],["w1_pp","面积 W₁",-1,3],["near_rate","近模板",-1,-1],["scaled_rate","去尺度近似",-1,-1]
 ];
 const points=["t875","t625","t375","t125"], mode=()=>$("panel").value, group=()=>$("group").value;
 const cohort=(list,one=false)=>D[list].filter(r=>r.panel===mode()&&(!one||r.group===group()));
 const series=()=>D.gallery[mode()][group()];
 function comparison(id,rows,cols=columns,generated=true){
-  const tail=generated?["有效 / 尝试","原图复制"]:[];
+  const tail=generated?["有效 / 尝试","复制数"]:[];
   const best=cols.map(([k,,d])=>Math.max(...rows.map(v=>d*v[k])));
   table(id,["方案",...cols.map(([,l,d])=>l+(d===1?" ↑":" ↓")),...tail],
     rows.map(v=>[td(label(v.arm)+(generated?names[v.arm]:"")),...cols.map(([k,,d,n],i)=>td(n<0?pct(v[k]):v[k].toFixed(n),best[i]===d*v[k]?"best":"")),...(generated?[td(v.valid+" / "+(v.attempts||v.n)),td(v.copies)]:[])]));
+}
+function ranking(){
+  const rows=D.ranking.filter(r=>r.scope===$("product").value);
+  const ref=rows.find(r=>r.arm==="C");
+  table("ranking",["名次","方案","总 MSE ↓","相对 C","逐类差值中位数","低于 C 的类数","该类最优次数"],
+    rows.map(r=>[td(r.rank),td(label(r.arm)+names[r.arm]),td(r.loss.toFixed(7),r.rank===1?"best":""),td(sign(100*r.delta_C/ref.loss,2)+"%"),td(sign(r.median_delta_C,6)),td(r.lower_C+" / "+r.defects),td(r.best+" / "+r.defects)]));
+}
+function extendedSetup(){
+  document.documentElement.style.setProperty("--cols",7);
+  $("intro").textContent="6 个产品 · 28 类缺陷 · 每类固定 64 + 32 个种子 · 七条路线共 18,816 次生成";
+  $("summary-title").textContent="总验证损失与生成质量";
+  $("rankings").hidden=false;
+  const sets=[...new Set(D.ranking.map(x=>x.scope))];
+  $("product").innerHTML=opts(sets,sets.map(k=>k==="all"?"28 类等权":k));
+  $("product").onchange=ranking;ranking();
+  table("stability",["条件","最低",...arms],D.sensitivity.map(v=>[td(v.scope.replace("omit_","移除 ").replace("draw_","噪声 ")),td(label(v.best)),...arms.map(k=>td(v[k].toFixed(6),v.best===k?"best":""))]));
+  $("hroute").insertAdjacentHTML("beforebegin",'<b>F　续训</b><span style="grid-column:span 4;background:linear-gradient(90deg,#e6edee 62.5%,#cceee2 62.5%)">原 300　→　t &lt; 375 续训 500</span><b>G　续训</b><span style="grid-column:span 2">原 300</span><span class="new" style="grid-column:span 2">续训 500</span>');
+  $("switches").textContent="40 次 Euler 更新。C、G、H 各用 25 + 15 次，E 为 33 + 7 次，F 为 29 + 11 次。切点归入较高噪声段。";
+  $("valid-routes").textContent="A、B、C、F、G 均有效才比较。";
+  $("shared").textContent="A、C、E、F、G";
 }
 function summary(){
   const rows=cohort("arms"), base=rows.find(r=>r.arm==="C"), test=rows.find(r=>r.arm==="H");
   $("total").textContent=$("panel").selectedIndex?"复核组 · 每条路线 896 次尝试":"主组 · 每条路线 1,792 次尝试";
   $("headline").textContent=`C 的验证损失最低。H 相对 C 的细节距离下降 ${pct(1-test.gap_fine/base.gap_fine)}，形状多样性减少 ${(base.diversity-test.diversity).toFixed(4)}，近模板率增加 ${((test.near_rate-base.near_rate)*100).toFixed(2)} 个百分点。`;
+  if(extended){
+    const overall=D.ranking.filter(r=>r.scope==="all"),fresh=overall.filter(r=>"EFGH".includes(r.arm))[0];
+    $("headline").textContent=`全体中 ${overall[0].arm} 的等权验证损失最低（${overall[0].loss.toFixed(6)}）。只比较 E、F、G、H 时，${fresh.arm} 最低（${fresh.loss.toFixed(6)}）。下方生成指标用于检查代价。`;
+  }
   comparison("all",rows);
-  table("effects",["替换","配对","质心位移","形状距离","高频占比"],["AC","AE","CE","CH","BH"].map(k=>{
+  table("effects",["替换","配对","质心位移","形状距离","高频占比"],(extended?["AC","AF","CF","AG","CG","FG"]:["AC","AE","CE","CH","BH"]).map(k=>{
     const r=cohort("changes").find(v=>v.comparison===k);
     return [td([...k].join(" → ")),td(r.attempts),td(r.centroid.toFixed(2)+" px"),td(r.aligned_change.toFixed(3)),td(pct(1-r.share16))];
   }));
@@ -166,9 +199,9 @@ function create(id,labels){
   $(id).innerHTML=labels.map(k=>`<figure><b>${k}</b><canvas width="256" height="256" role="img" aria-label="${k}"></canvas><figcaption></figcaption></figure>`).join("");
 }
 create("masks",arms.map(k=>k+"　"+names[k]));
-const combos=["AC","AE","CE","CH","BH"];
+const combos=extended?["AC","CE","CF","CG","CH","EF","FG"]:["AC","AE","CE","CH","BH"];
 create("overlays",combos.map(k=>[...k].join(" → ")));
-create("prefix",["A / C / E　原 300","B　原 800","H　高噪声 300"]);
+create("prefix",[extended?"原 300 · 五路共用":"A / C / E　原 300","B　原 800","H　高噪声 300"]);
 function box(images){
   if(!$("zoom").checked)return [0,0,256];
   let x0=256,x1=0,y0=256,y1=0;
@@ -198,17 +231,17 @@ function draw(index){
     if(serial!==ticket)return;
     const pad=document.createElement("canvas");pad.width=pad.height=256;
     const ctx=pad.getContext("2d",{willReadFrequently:true});
-    const images=Array.from({length:8},(_,j)=>{
+    const images=Array.from({length:arms.length+3},(_,j)=>{
       ctx.drawImage(img,-j*256,0);
       const q=ctx.getImageData(0,0,256,256).data;
       return Uint8Array.from({length:65536},(_,z)=>Number(q[4*z]>127));
     });
-    const window=box(images.slice(0,5)),prefix=box(images.slice(5));
+    const window=box(images.slice(0,arms.length)),prefix=box(images.slice(arms.length));
     $("frame").textContent=`视野 ${window[2]} × ${window[2]} px`+(i===s.center?"　典型种子":"");
     images.forEach((a,j)=>{
       const pixels=a.reduce((a,b)=>a+b,0), caption=pct(pixels/65536)+" · "+pixels+" px";
-      if(j<5)paint("masks",j,a,caption+(frame.ok[j]?"":" · 无效"),window);
-      else paint("prefix",j-5,a,caption,prefix);
+      if(j<arms.length)paint("masks",j,a,caption+(frame.ok[j]?"":" · 无效"),window);
+      else paint("prefix",j-arms.length,a,caption,prefix);
     });
     combos.forEach(([l,r],j)=>{
       const a=images[arms.indexOf(l)],b=images[arms.indexOf(r)];
@@ -234,26 +267,27 @@ function gallery(){
 }
 const avg=rows=>rows.reduce((s,v)=>s+v,0)/rows.length;
 function chartLoss(rows){
-  const ref=rows.find(v=>v.arm==="C"),codes=["A","B","E","H"];
+  const ref=rows.find(v=>v.arm==="C"),codes=arms.filter(k=>k!=="C");
   const ds=points.map(k=>codes.map(c=>100*(rows.find(v=>v.arm===c)[k]/ref[k]-1)));
   const maximum=Math.max(.5,...ds.flat().map(Math.abs)),scale=173/maximum;
-  let html='<svg viewBox="0 0 560 288" role="img" aria-label="各噪声档相对 C 的损失变化"><g fill="#526974" font-size="12">';
-  codes.forEach((k,i)=>{const x=146+i*73;html+=`<rect x="${x}" y="4" width="13" height="13" rx="3" fill="${colors[k]}"/><text x="${x+19}" y="15">${k}</text>`});
-  html+='<path d="M310 24V270" stroke="#8c9fa5"/>';
+  let html='<svg viewBox="0 0 560 388" role="img" aria-label="各噪声档相对 C 的损失变化"><g fill="#526974" font-size="12">';
+  codes.forEach((k,i)=>{const x=82+i*73;html+=`<rect x="${x}" y="4" width="13" height="13" rx="3" fill="${colors[k]}"/><text x="${x+19}" y="15">${k}</text>`});
+  html+='<path d="M310 24V380" stroke="#8c9fa5"/>';
   ds.forEach((vs,j)=>{
-    const y=29+62*j;
+    const y=29+90*j;
     html+=`<text x="2" y="${y+30}">t = ${points[j].slice(1)}</text>`;
     vs.forEach((v,i)=>{
       const width=Math.abs(v)*scale,x=v<0?310-width:310,b=y+i*13;
       html+=`<rect x="${x}" y="${b}" width="${width}" height="9" rx="2" fill="${colors[codes[i]]}"/><text x="${v<0?x-4:x+width+4}" y="${b+9}" text-anchor="${v<0?"end":"start"}" fill="${colors[codes[i]]}">${sign(v,2)}%</text>`;
     });
-    html+=`<path d="M2 ${y+56}h550" stroke="#e2ecea"/>`;
+    html+=`<path d="M2 ${y+84}h550" stroke="#e2ecea"/>`;
   });
   $("band").innerHTML=html+'</g></svg>';
 }
 function train(){
   const data=D.curve.filter(v=>v.group===group());
   const series=[["E","E 续训",colors.E],["high","H 高噪声",colors.B],["low","H 低噪声",colors.H]];
+  if(extended)series.splice(1,0,["F","F 续训",colors.F],["G","G 续训",colors.G]);
   const peak=Math.max(...data.map(v=>v.mse))*1.05, X=x=>72+x*850/800,Y=y=>223-y*173/peak;
   let h='<svg viewBox="0 0 970 263" role="img" aria-label="各分支训练损失"><g font-size="13" fill="#49606b">';
   for(let i=0;i<=4;i++){
@@ -263,7 +297,7 @@ function train(){
   for(let i=0;i<=8;i++)h+=`<text x="${X(i*100)}" y="247" text-anchor="middle">${i*100}</text>`;
   series.forEach(([code,name,color],i)=>{
     const pts=data.filter(v=>v.arm===code).map(v=>[X(v.step),Y(v.mse),v]);
-    h+=`<text x="${310+125*i}" y="24" fill="${color}">● ${name}</text><polyline fill="none" stroke="${color}" stroke-width="2.2" points="${pts.map(([x,y])=>x+","+y).join(" ")}"/>`;
+    h+=`<text x="${175+135*i}" y="24" fill="${color}">● ${name}</text><polyline fill="none" stroke="${color}" stroke-width="2.2" points="${pts.map(([x,y])=>x+","+y).join(" ")}"/>`;
     for(const [x,y,v] of pts)h+=`<circle cx="${x}" cy="${y}" r="3.3" fill="${color}"><title>${name} · ${v.step} 步 · ${v.mse.toFixed(6)}</title></circle>`;
   });
   $("trainTitle").textContent=group()+" · 查看分支训练曲线";
@@ -274,10 +308,16 @@ function loss(){
   $("valTitle").textContent=(all?"28 类均值":group())+" · 等权验证 MSE";
   comparison("times",rows,[[ "loss","均值",-1,6],...points.map(k=>[k,k,-1,6])],false);
   chartLoss(rows);
+  if(D.probe){
+    $("midpoint").hidden=false;
+    const samples=D.probe.filter(v=>all||v.group===group());
+    const values=arms.map(k=>avg(samples.map(v=>v[k])));
+    table("probe-table",["范围",...arms],[[td(all?"28 类均值":group()),...values.map(v=>td(v.toFixed(6),v===Math.min(...values)?"best":""))]]);
+  }
   const cc=D["cross-time"].filter(r=>all||r.group===group());
-  table("cross",["分支",...points],Object.entries({base:"原 300",E:"E 续训后",high:"H 高噪声",low:"H 低噪声"}).map(([arm,l])=>
+  table("cross",["分支",...points],Object.entries({base:"原 300",E:"E 续训后",...(extended?{F:"F 续训后",G:"G 续训后"}:{}),high:"H 高噪声",low:"H 低噪声"}).map(([arm,l])=>
     [td(l),...points.map((k,j)=>td(avg(cc.filter(r=>r.arm===arm).map(r=>r[k])).toFixed(6),
-      (arm==="base"||(arm==="E"&&j===3)||(arm==="high"&&j<2)||(arm==="low"&&j>=2))?"highlight":""))]));
+      (arm==="base"||((arm==="E"||arm==="F")&&j===3)||(arm==="G"&&j>=2)||(arm==="high"&&j<2)||(arm==="low"&&j>=2))?"highlight":""))]));
   train();
 }
 function deltas(){
@@ -307,7 +347,8 @@ function deltas(){
 }
 function refresh(){summary();gallery();loss();deltas()}
 $("group").innerHTML=opts(keys);$("group").value="grid/glue";
-$("cmp").innerHTML=opts(["H-C","E-C","H-B","E-A","H-A","E-B","H-E"]);$("panel").onchange=$("group").onchange=refresh;
+if(extended)extendedSetup();
+$("cmp").innerHTML=opts(extended?["F-C","G-C","G-F","F-E","G-E","F-H","G-H","H-C","E-C","F-A","G-A","F-B","G-B","H-B","E-A","H-A","E-B","H-E"]:["H-C","E-C","H-B","E-A","H-A","E-B","H-E"]);$("panel").onchange=$("group").onchange=refresh;
 $("prev").onclick=()=>draw(+$("index").value-1);
 $("next").onclick=()=>draw(+$("index").value+1);
 $("seed").onchange=()=>draw(+$("seed").value);

@@ -83,7 +83,7 @@ def reference_latent(pipe, mask, index):
     return ((z - channels(config.latents_mean)) * (1.0 / channels(config.latents_std))).bfloat16()
 
 
-def fixed_input(pipe, mask, index, *, noise_seed=NOISE_SEED):
+def fixed_input(pipe, mask, index, *, noise_seed=NOISE_SEED, schedule_indices=TIMES):
     """Encode once with dedicated generators. Four paired noisy inputs per reference."""
     import torch
     from crisp_qwen.generation.qwen.compat import pack_latents
@@ -91,10 +91,14 @@ def fixed_input(pipe, mask, index, *, noise_seed=NOISE_SEED):
     require(len(pipe.scheduler.timesteps) == 1000, "Unexpected flow scheduler")
     rng = torch.Generator(device="cuda").manual_seed(noise_seed + index)
     z = reference_latent(pipe, mask, index)
+    require(
+        len(schedule_indices) == len(TIMES) and all(0 <= i < 1000 for i in schedule_indices),
+        "Invalid validation schedule",
+    )
     z = z.expand(len(TIMES), -1, -1, -1, -1)
     noise = torch.randn(z.shape, dtype=z.dtype, device="cuda", generator=rng)
-    times = pipe.scheduler.timesteps[list(TIMES)].cuda()
-    sigma = pipe.scheduler.sigmas[list(TIMES)].to("cuda", z.dtype)[:, None, None, None, None]
+    times = pipe.scheduler.timesteps[list(schedule_indices)].cuda()
+    sigma = pipe.scheduler.sigmas[list(schedule_indices)].to("cuda", z.dtype)[:, None, None, None, None]
     tokens = pack_latents(pipe, (1.0 - sigma) * z + sigma * noise)
     return tokens, noise - z, times / 1000, sigma.flatten()
 
