@@ -5,9 +5,15 @@ import os
 from crisp_qwen.evaluation.native.spec import methods, tasks
 import hashlib
 import json
+import numpy as np
 
-from crisp_qwen.evaluation.native.protocol import EPOCHS, selection, check_pair
-from crisp_qwen.core.metrics import METRICS
+from crisp_qwen.evaluation.native.protocol import (
+    EPOCHS,
+    selection,
+    check_pair,
+    classification_window,
+)
+from crisp_qwen.core.metrics import METRICS, PRIMARY_CLASSIFICATION, CLASSIFICATION_WINDOW
 from crisp_qwen.core.reports import flat as flat
 from crisp_qwen.core.io import locked, read, require, staged_dir, atomic_json, atomic_text, write_csv
 from crisp_qwen.core.hashing import digest
@@ -15,7 +21,6 @@ from crisp_qwen.core.hashing import digest
 
 def conditions(root, plan):
     """The pair identity covers the exact ordered normal and mask delivered to the editor."""
-    import numpy as np
     from PIL import Image
     from crisp_qwen.core.hashing import hash_bytes
     from crisp_qwen.core.images import fingerprint, mark
@@ -187,6 +192,19 @@ def _fit(root, p, task, seed):
         torch.cuda.empty_cache()
 
 
+def classification_primary(data, source, meta):
+    truth = source / "truth_cls.npy"
+    require(
+        digest(truth) == meta["hashes"][truth.name] == data["run"]["real"][truth.name],
+        "Changed classification ground truth",
+    )
+    return {
+        PRIMARY_CLASSIFICATION: classification_window(
+            data["history"], np.load(truth, allow_pickle=False), len(data["run"]["classes"])
+        )
+    }
+
+
 def rows_for(root, p):
     base = root / "eval" / p.method
     result = []
@@ -221,6 +239,8 @@ def rows_for(root, p):
                 selected.update({key: winner["metrics"][key] for key in keys})
                 final.update({key: last["metrics"][key] for key in keys})
                 if task == "cls":
+                    if len(data["history"]) >= CLASSIFICATION_WINDOW[-1]:
+                        row["primary"] = classification_primary(data, base / "inputs" / method, meta)
                     peak = max(data["history"], key=lambda r: r["metrics"]["accuracy"])
                     row.update(
                         best_global_epoch=peak["epoch"],
@@ -255,7 +275,9 @@ def report(root, p):
         mask_policy=p.mask_policy if hasattr(p, "mask_policy") else "strict",
         dispatch=getattr(p, "dispatch_sha", None),
     )
-    summary = aggregate(rows)
+    if protocol["epochs"]["cls"] >= CLASSIFICATION_WINDOW[-1]:
+        protocol["classification_primary"] = PRIMARY_CLASSIFICATION
+    summary = aggregate(rows, classification_primary=protocol.get("classification_primary"))
     summary_text = markdown(summary)
     lines = [
         f"# {p.spec['name']} · {p.category}",
@@ -263,7 +285,7 @@ def report(root, p):
         summary_text,
         "",
         f"评测使用 {rows[0]['defects']} 张真实缺陷图，定位另用 {rows[0]['normals']} 张正常图。缺陷图包括生成器诊断样本。",
-        "分类存档以原生最后一批准确率选轮，表中 Top-1 按全部真实缺陷图计算。逐种子表另列全样本最高轮。定位按 AUROC-I、AUROC-P、AP-P、PRO 之和选轮，并列取最早一轮。测评数据参与了选轮。",
+        "分类存档沿用原生最后一批准确率选轮，补充表的 Top-1 按全部真实缺陷图计算。逐种子表另列全样本最高轮。定位按 AUROC-I、AUROC-P、AP-P、PRO 之和选轮，并列取最早一轮。测评数据参与了选轮。",
         "",
         "|缺陷|有效文件|不同掩膜|跳过|复用|生成面积中位数|训练掩膜面积中位数|",
         "|---|---:|---:|---:|---:|---:|---:|",

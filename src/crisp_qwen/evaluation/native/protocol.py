@@ -2,9 +2,50 @@
 
 import math
 from crisp_qwen.core.io import require
+from crisp_qwen.core.metrics import CLASSIFICATION_WINDOW
 
 EPOCHS = {"cls": 30, "loc": 200}
 SEEDS = [0, 1, 7, 19, 42]
+
+
+def classification_window(history, truth, classes):
+    """Fixed epoch mean of macro recall, in [0,1]. Do not pool predictions or pick a winner."""
+    import numpy as np
+
+    labels = np.asarray(truth)
+    require(
+        labels.ndim == 1
+        and labels.dtype.kind in "iu"
+        and classes >= 2
+        and np.array_equal(np.unique(labels), np.arange(classes)),
+        "Missing or invalid class labels",
+    )
+    require(
+        [row["epoch"] for row in history] == list(range(1, len(history) + 1))
+        and len(history) >= CLASSIFICATION_WINDOW[-1],
+        "Incomplete classification window",
+    )
+    labels = labels.astype(np.intp, copy=False)
+    counts = np.bincount(labels, minlength=classes)
+    values = []
+    for epoch in CLASSIFICATION_WINDOW:
+        scores = history[epoch - 1]["metrics"]
+        pred = np.asarray(scores["predicted"])
+        require(
+            pred.shape == labels.shape
+            and pred.dtype.kind in "iu"
+            and ((0 <= pred) & (pred < classes)).all(),
+            "Invalid epoch predictions",
+        )
+        hits = pred == labels
+        require(
+            scores["n"] == labels.size
+            and scores["correct"] == int(hits.sum())
+            and scores["accuracy"] == float(hits.mean()),
+            "Inconsistent epoch scores",
+        )
+        values.append(float(np.mean(np.bincount(labels[hits], minlength=classes) / counts)))
+    return math.fsum(values) / len(values)
 
 
 def classification_scores(predicted, truth):

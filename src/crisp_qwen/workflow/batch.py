@@ -177,7 +177,7 @@ def combine(files, allow_partial, allow_mixed):
         "Wrong methods or seeds",
     )
     rows.sort(key=lambda r: (r["category"], r["method"], r["seed"]))
-    metrics = aggregate(rows)
+    metrics = aggregate(rows, classification_primary=protocol.get("classification_primary"))
     summary = dict(protocol=protocol, runs=runs, metrics=metrics, missing=missing, versions=versions)
     return summary, rows, workers, bindings
 

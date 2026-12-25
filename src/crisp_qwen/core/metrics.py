@@ -13,3 +13,6 @@ def pixel_ap(gt, scores):
 
 
 METRICS = ("auroc_i", "ap_i", "auroc_p", "ap_p", "pro")
+
+CLASSIFICATION_WINDOW = range(21, 31)
+PRIMARY_CLASSIFICATION = f"macro_recall_{CLASSIFICATION_WINDOW.start}_{CLASSIFICATION_WINDOW[-1]}"

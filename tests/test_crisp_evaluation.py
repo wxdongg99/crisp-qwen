@@ -23,6 +23,70 @@ class CrispContracts(unittest.TestCase):
         self.assertEqual(evaluator.selection("cls", y), 1)
         self.assertAlmostEqual(y["accuracy"], 1 / 101)
 
+    def test_macro_recall_uses_fixed_epochs_and_all_classes(self):
+        from crisp_qwen.evaluation.native.protocol import classification_window
+
+        truth = np.array([0, 0, 0, 1])
+        # Nine class-imbalanced epochs give 50% macro and 75% Top-1. Only epoch 30 is perfect.
+        history = [
+            dict(
+                epoch=i,
+                metrics=evaluator.classification_scores(
+                    truth if i == 30 else (np.zeros_like(truth) if 21 <= i <= 29 else 1 - truth), truth
+                ),
+            )
+            for i in range(1, 32)
+        ]
+        self.assertAlmostEqual(classification_window(history, truth, 2), 0.55)
+        self.assertAlmostEqual(classification_window(history[:30], truth, 2), 0.55)
+        for records in (history[:29], history[:20] + history[21:], history[:-1] + [history[-2]]):
+            with self.assertRaises(ValueError):
+                classification_window(records, truth, 2)
+        with self.assertRaises(ValueError):
+            classification_window(history, truth, 3)
+        history[20]["metrics"]["predicted"] = [1, 1, 1, 1]
+        with self.assertRaises(ValueError):
+            classification_window(history, truth, 2)
+
+    def test_window_aggregate_paired_legacy_and_single_class(self):
+        from crisp_qwen.core.reports import aggregate, markdown, flat
+
+        rows = []
+        for name, base in (("qwen", 0.6), ("crisp", 0.4)):
+            for seed in (0, 1):
+                for cat in ("first", "second", "one_class"):
+                    values = {"auroc_p": 0.7}
+                    row = dict(
+                        category=cat, seed=seed, method=name, selected=values, final=values, epochs={}
+                    )
+                    if cat != "one_class":
+                        values["accuracy"] = 0.9
+                        row["primary"] = {
+                            "macro_recall_21_30": base + seed * 0.1 + 0.2 * (cat == "second")
+                        }
+                    rows.append(row)
+        result = aggregate(rows)
+        self.assertAlmostEqual(result["qwen"]["primary"]["macro_recall_21_30"]["mean"], 0.75)
+        self.assertEqual(result["qwen"]["primary"]["macro_recall_21_30"]["categories"], 2)
+        self.assertAlmostEqual(result["qwen − crisp"]["primary"]["macro_recall_21_30"]["mean"], 0.2)
+        self.assertIn("21–30", markdown(result))
+        self.assertEqual(flat(rows[0])["primary_macro_recall_21_30"], 0.6)
+        rows[0].pop("primary")
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            aggregate(rows)
+        for r in rows:
+            r.pop("primary", None)
+        self.assertNotIn("primary", aggregate(rows)["qwen"])
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            aggregate(rows, classification_primary="macro_recall_21_30")
+        self.assertNotIn(
+            "primary",
+            aggregate(
+                [r for r in rows if r["category"] == "one_class"],
+                classification_primary="macro_recall_21_30",
+            )["qwen"],
+        )
+
     def test_detector_selection_excludes_image_ap_and_preserves_first_tie(self):
         x = dict(auroc_i=0.5, auroc_p=0.75, ap_p=0.25, pro=0.5, ap_i=1.0)
         self.assertEqual(evaluator.selection("loc", x), 2.0)

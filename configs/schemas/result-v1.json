@@ -23,6 +23,14 @@
       "type": "integer",
       "minimum": 0
     },
+    "primary": {
+      "type": "object",
+      "required": ["macro_recall_21_30"],
+      "additionalProperties": false,
+      "properties": {
+        "macro_recall_21_30": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
     "selected": {
       "type": "object",
       "minProperties": 1,

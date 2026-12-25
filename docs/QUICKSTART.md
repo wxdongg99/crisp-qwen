@@ -57,7 +57,7 @@ tools/experiment --run "$OUTPUT_ROOT/candle-smoke" --dataset visa --category can
   --mask-policy valid --samples 4 --steps 2 --render-steps 2 --eval-epochs 1 --seeds 0
 ```
 
-省略 `--labels` 时，按配置列出的缺陷或实际 `test/` 子目录自动发现。省略短跑预算参数时，每种缺陷默认训练 2,000 步、生成 500 张。下游采用 new_crisp 的分类 30 轮、定位 200 轮协议。只需要生成数据时指定 `--stages prepare,train,render`。
+省略 `--labels` 时，按配置列出的缺陷或实际 `test/` 子目录自动发现。省略短跑预算参数时，每种缺陷默认训练 2,000 步、生成 500 张。下游采用 new_crisp 的分类 30 轮、定位 200 轮协议。分类主指标为第 21–30 轮宏召回的平均值，另报原生选轮及末轮 Top-1。只需要生成数据时指定 `--stages prepare,train,render`。
 
 |数据|目录或规则|
 |---|---|
