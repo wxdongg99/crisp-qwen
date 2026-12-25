@@ -1,4 +1,5 @@
 # 实验记录
+- [三种共享掩膜训练预算生成的最终 RGB 照片 IC-LPIPS 与底图对照](20261225-t2i-photo-iclpips/README.md)
 - [共享 EMA 50N 的三组分类与形状分布对照](20261225-t2i-shared-50n/README.md)
 - [共享掩膜 LoRA 的 EMA 与训练步数，六产品双种子验证](20261225-t2i-shared-ema/README.md)
 - [长时间模板隔离、样本数量先验与真实 EMA](20261223-t2i-isolation/README.md)
