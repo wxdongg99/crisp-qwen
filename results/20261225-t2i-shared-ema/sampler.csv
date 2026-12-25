@@ -1,0 +1,13 @@
+tag,step,epoch,offset,batches,sampler,rng,scheduler
+capsule-73,500,4,80,105,True,True,True
+capsule-101,500,4,80,105,True,True,True
+leather-101,500,6,50,75,True,True,True
+carpet-73,500,6,50,75,True,True,True
+tile-101,500,6,50,75,True,True,True
+chewinggum-73,500,8,20,60,True,True,True
+chewinggum-101,500,8,20,60,True,True,True
+grid-73,500,6,50,75,True,True,True
+grid-101,500,6,50,75,True,True,True
+leather-73,500,6,50,75,True,True,True
+carpet-101,500,6,50,75,True,True,True
+tile-73,500,6,50,75,True,True,True

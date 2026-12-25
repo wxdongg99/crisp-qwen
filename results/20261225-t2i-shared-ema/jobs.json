@@ -1,0 +1,204 @@
+{
+  "capsule-73": {
+    "group": "capsule",
+    "seed": 73,
+    "n": 34,
+    "steps": 3400,
+    "seed_groups": [
+      "capsule/crack",
+      "capsule/faulty_imprint",
+      "capsule/poke",
+      "capsule/scratch",
+      "capsule/squeeze"
+    ],
+    "panel": "6fae4ae916be9837681a35f366f7a31dc86b1d5e7ba1e18b4c35ac31d2ab0838",
+    "raw500": "05b6501504b701097dc5a1d34c3a859fe39f8f9ad279aeae1a6800b98313d4b4",
+    "prior_sha": "73670f338d921e98bb44eb5d63bda07b06d19f1ed2088fed1fda6affde66dcb9",
+    "per_class": 84
+  },
+  "capsule-101": {
+    "group": "capsule",
+    "seed": 101,
+    "n": 34,
+    "steps": 3400,
+    "seed_groups": [
+      "capsule/crack",
+      "capsule/faulty_imprint",
+      "capsule/poke",
+      "capsule/scratch",
+      "capsule/squeeze"
+    ],
+    "panel": "6fae4ae916be9837681a35f366f7a31dc86b1d5e7ba1e18b4c35ac31d2ab0838",
+    "raw500": "21840645f824138de25c8efb8a3068c67783a079a9e88af9ee5a4e800cf85bf7",
+    "prior_sha": "8163e4f5961e24f4ceed1deb1d973b91458f1f01575f067ed2898ed8db33b94f",
+    "per_class": 84
+  },
+  "leather-73": {
+    "group": "leather",
+    "seed": 73,
+    "n": 29,
+    "steps": 2900,
+    "seed_groups": [
+      "leather/color",
+      "leather/cut",
+      "leather/fold",
+      "leather/glue",
+      "leather/poke"
+    ],
+    "panel": "09dfc166a94c3354cfb9b1ae98bee863cf55f8d0d9236142d3534e1f32d83280",
+    "raw500": "a7047d40cd4eac360ab5913428e7c1eb5a338d8eb84061b42027bddff6b15820",
+    "prior_sha": "af6613be7d4ee6dd591f9b99982e04c71d7c8edbc251a5d83554d291e9fa3491",
+    "per_class": 60
+  },
+  "leather-101": {
+    "group": "leather",
+    "seed": 101,
+    "n": 29,
+    "steps": 2900,
+    "seed_groups": [
+      "leather/color",
+      "leather/cut",
+      "leather/fold",
+      "leather/glue",
+      "leather/poke"
+    ],
+    "panel": "09dfc166a94c3354cfb9b1ae98bee863cf55f8d0d9236142d3534e1f32d83280",
+    "raw500": "bc5f824a515d522e1db03e5e8c9036fb43b374281275554c12fbb0bb22005fd7",
+    "prior_sha": "bb191da9026b225675e3f713ca22a4a4318c6adf3bb77f2f0e0b29c31059af46",
+    "per_class": 60
+  },
+  "carpet-73": {
+    "group": "carpet",
+    "seed": 73,
+    "n": 27,
+    "steps": 2700,
+    "seed_groups": [
+      "carpet/color",
+      "carpet/cut",
+      "carpet/hole",
+      "carpet/metal_contamination",
+      "carpet/thread"
+    ],
+    "panel": "861661c952de037036d8faab8de56b28c79f82dd0e3c2474ab64f1bb2dba4e04",
+    "raw500": "228d42b92afb884a29474de476fddd2519184a276cf81b0a6f1cdfff4874cf56",
+    "prior_sha": "0bd76a8e3c62c6ec6363afb9064588f4067a24c3d5b6ef8cc9509a5c772d5c8e",
+    "per_class": 60
+  },
+  "carpet-101": {
+    "group": "carpet",
+    "seed": 101,
+    "n": 27,
+    "steps": 2700,
+    "seed_groups": [
+      "carpet/color",
+      "carpet/cut",
+      "carpet/hole",
+      "carpet/metal_contamination",
+      "carpet/thread"
+    ],
+    "panel": "861661c952de037036d8faab8de56b28c79f82dd0e3c2474ab64f1bb2dba4e04",
+    "raw500": "b321b4a35b8fe90554a30f40e76d970ee02d4d5b66865d5c088c25b652f154de",
+    "prior_sha": "3f3d2b492cd5cda0d33b8d20d412bb17b22fe8d5394b7d3aeea6c85429702bfc",
+    "per_class": 60
+  },
+  "tile-73": {
+    "group": "tile",
+    "seed": 73,
+    "n": 27,
+    "steps": 2700,
+    "seed_groups": [
+      "tile/crack",
+      "tile/glue_strip",
+      "tile/gray_stroke",
+      "tile/oil",
+      "tile/rough"
+    ],
+    "panel": "ac565a1f41ec745c95094e06f8d8d4c750af79dad9bb6ec58504024662dfc82f",
+    "raw500": "0947811dff3f875d243f3e8a3427ed774e5dfa06ecb53f0f0e17c39091914f16",
+    "prior_sha": "4a83ea0439bae2e7f31a4dd0c0f398696b85df41296e3433b18b31075863371e",
+    "per_class": 60
+  },
+  "tile-101": {
+    "group": "tile",
+    "seed": 101,
+    "n": 27,
+    "steps": 2700,
+    "seed_groups": [
+      "tile/crack",
+      "tile/glue_strip",
+      "tile/gray_stroke",
+      "tile/oil",
+      "tile/rough"
+    ],
+    "panel": "ac565a1f41ec745c95094e06f8d8d4c750af79dad9bb6ec58504024662dfc82f",
+    "raw500": "c1594bdbc50e2007891c011f4f29393b0546e89b801a60d3d96733d315c9b4ff",
+    "prior_sha": "694dadfc034bdd071498c3d63e49084271e248ebb162f38545c5931d471ef3d6",
+    "per_class": 60
+  },
+  "chewinggum-73": {
+    "group": "chewinggum",
+    "seed": 73,
+    "n": 18,
+    "steps": 1800,
+    "seed_groups": [
+      "chewinggum/chunk_of_gum_missing",
+      "chewinggum/corner_missing",
+      "chewinggum/scratches",
+      "chewinggum/similar_colour_spot"
+    ],
+    "panel": "9e4701e92e3b7981a8e452cc70e68c873a2d984ab9b480f9d529cf3fd345e535",
+    "raw500": "e15ad1549722ab47704956c663161b12e23617ecc824521465f51a51e6b0009e",
+    "prior_sha": "cdfbeba6b30089079ca49983b25f4f86466f52809f72dfa2390f239ab6600292",
+    "per_class": 60
+  },
+  "chewinggum-101": {
+    "group": "chewinggum",
+    "seed": 101,
+    "n": 18,
+    "steps": 1800,
+    "seed_groups": [
+      "chewinggum/chunk_of_gum_missing",
+      "chewinggum/corner_missing",
+      "chewinggum/scratches",
+      "chewinggum/similar_colour_spot"
+    ],
+    "panel": "9e4701e92e3b7981a8e452cc70e68c873a2d984ab9b480f9d529cf3fd345e535",
+    "raw500": "966ecc86480f9447e85762b5d93163753102c4709a122c3f9b2a7208cae8adcb",
+    "prior_sha": "b2fda3338a43250ca4712d57da1ab0d67b0dc45bb283684aa9e711b1b997584b",
+    "per_class": 60
+  },
+  "grid-73": {
+    "group": "grid",
+    "seed": 73,
+    "n": 17,
+    "steps": 1700,
+    "seed_groups": [
+      "grid/bent",
+      "grid/broken",
+      "grid/glue",
+      "grid/metal_contamination",
+      "grid/thread"
+    ],
+    "panel": "f063fbb0c353ec591f9fe79363566b8a2ce94f01be3eb9589b96fe856e4702a8",
+    "raw500": "7b96566f08c4e70b51cfedc40f210c642041715783d6934f774c0f16b954af79",
+    "prior_sha": "31feaedc3f407a098871a1af25bb1c2ee2b4ff73b90c41acfcf6c7c046508497",
+    "per_class": 60
+  },
+  "grid-101": {
+    "group": "grid",
+    "seed": 101,
+    "n": 17,
+    "steps": 1700,
+    "seed_groups": [
+      "grid/bent",
+      "grid/broken",
+      "grid/glue",
+      "grid/metal_contamination",
+      "grid/thread"
+    ],
+    "panel": "f063fbb0c353ec591f9fe79363566b8a2ce94f01be3eb9589b96fe856e4702a8",
+    "raw500": "95872fa25853718f295b963e92bc7fc0147513755070e70ff0f7f8832cf558a4",
+    "prior_sha": "ec80e2328a966a15fec5101c11f2354ea549c8d9187f76b85d2228c0af17ebdc",
+    "per_class": 60
+  }
+}

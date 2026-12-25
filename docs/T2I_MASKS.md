@@ -1,6 +1,10 @@
 # 用 Qwen-Image-2.1 文生图 LoRA 生成缺陷掩膜
 
-**最新默认值见[逐类 200–1,000 步实验和无验证特征诊断](../results/20261221-mvtec-mask-sweep/README.md)。** 适配同一批训练标注时，Grid 和 Leather 使用独立 LoRA 与各自步数。另见[上一轮 500、1k、2k 对照](../results/20261221-mvtec-t2i-independent/README.md)。原 CRISP 掩膜库继续保留。
+**未匹配预设的新产品，默认使用一份共享 LoRA 训练 500 步。** 每个产品单独准备训练面板，同一产品内的缺陷类用不同提示词区分。与[既有训练标注和设置](../configs/mvtec_mask_schedule.json)匹配的 Grid、Leather 仍按[原预设](../results/20261221-mvtec-mask-sweep/README.md)逐类训练。具体条件见[预算选择代码](../research/t2i/t2i_policy.py)。
+
+[六产品共享 LoRA 的 EMA 与训练步数实验](../results/20261225-t2i-shared-ema/README.md)对比了同次训练的原始 500 步、EMA 500 步以及两者在 100N 步的损失。N 只计该产品训练集里不同的原始掩膜。实验不改动默认生成器。新的[产品分类报告](PRODUCT_BENCHMARK.md)以第 21–30 轮平均宏召回为主，旧实验保留原先的评价规则。
+
+另见[500、1k、2k 对照](../results/20261221-mvtec-t2i-independent/README.md)。原 CRISP 掩膜库继续保留。
 
 以下为首轮先导实验。这里的共享 LoRA 使用形状描述和重复原始标注。 在 Grid 和 Leather 的十种缺陷上，每类固定 16 个种子。该模型的 160 张输出都通过了非空和边界检查，160 份二值像素图互不相同。它仍有类别混淆与面积偏小的问题。原 CRISP 掩膜库和 Img2Img 默认训练流程保持不变。
 
