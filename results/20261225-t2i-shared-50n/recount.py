@@ -5,12 +5,14 @@ from collections import defaultdict
 import hashlib
 import json
 from pathlib import Path
-from statistics import mean
+from statistics import mean, stdev
+from itertools import product
+from math import sqrt
 import sys
 
 ARMS = ("shared", "ema50", "sharedema")
 SEEDS = ("73", "101")
-CLASSES = ("0", "1", "7")
+CLASSIFIERS = ("0", "1", "7")
 PRODUCTS = ("grid", "chewinggum", "leather", "capsule", "carpet", "tile")
 
 
@@ -35,8 +37,68 @@ def check(actual, expected):
     require(abs(actual - float(expected)) < 1e-9, (actual, expected))
 
 
+def classifier_stats(rows, arms, products, masks, classifiers):
+    """Report classifier-seed SD of means and pooled within-bank SD separately."""
+    rows = list(rows)
+    values = {(r["product"], r["mask"], r["classifier"]): r for r in rows}
+    if len(values) != len(rows) or set(values) != set(product(products, masks, classifiers)):
+        raise ValueError("Missing or duplicate classifier fit")
+    for arm in arms:
+        for category in (*products, "all"):
+            cats = products if category == "all" else (category,)
+            for mask in ("both", *masks):
+                selected = masks if mask == "both" else (mask,)
+                banks = [
+                    [float(values[p, m, s][arm]) for s in classifiers] for p, m in product(cats, selected)
+                ]
+                by_seed = list(map(mean, zip(*banks)))
+                # The residual degrees of freedom are identical for every complete bank.
+                within = sqrt(mean(stdev(bank) ** 2 for bank in banks))
+                yield dict(
+                    product=category,
+                    mask=mask,
+                    arm=arm,
+                    banks=len(banks),
+                    n_classifier_seeds=len(by_seed),
+                    **dict(zip((f"seed_{s}" for s in classifiers), by_seed)),
+                    macro=mean(by_seed),
+                    sd=stdev(by_seed),
+                    within_bank_sd=within,
+                )
+
+
+def seed_rows(root, hits):
+    """Cross-check every classifier score against its per-image counts before aggregation."""
+    archived = load(root, "classification/seeds")
+    require(len(archived) == len(PRODUCTS) * len(SEEDS) * len(CLASSIFIERS) * 4, "seed rows")
+    for window, subset in product(("21-30", "30"), ("full", "strict")):
+        panel = [r for r in hits if subset == "full" or r["strict"] == "1"]
+        by_fit = groups(panel, lambda r: (r["product"], r["mask"], r["classifier"]))
+        rows = [r for r in archived if (r["window"], r["subset"]) == (window, subset)]
+        for r in rows:
+            values = by_fit[r["product"], r["mask"], r["classifier"]]
+            classes = groups(values, lambda v: v["defect"])
+            for arm in ARMS:
+                field = arm if window == "21-30" else arm + "_last"
+                scale = 10 if window == "21-30" else 100
+                check(
+                    scale * mean(mean(int(v[field]) for v in group) for group in classes.values()), r[arm]
+                )
+        for summary in classifier_stats(rows, ARMS, PRODUCTS, SEEDS, CLASSIFIERS):
+            yield dict(window=window, subset=subset, **summary)
+
+
 def scores(root):
     hits = load(root, "classification/hits")
+    expected = list(seed_rows(root, hits))
+    saved = load(root, "classification/seed_stats")
+    require(len(saved) == len(expected), "seed summary count")
+    for row, ref in zip(saved, expected):
+        for k, v in ref.items():
+            if isinstance(v, str):
+                require(row[k] == v, k)
+            else:
+                check(v, row[k])
     totals = load(root, "classification/summary")
     details = load(root, "classification/products")
     shifts = load(root, "classification/contrasts")
@@ -48,7 +110,7 @@ def scores(root):
     for v in by_image.values():
         require(
             len(v) == 6
-            and {(r["mask"], r["classifier"]) for r in v} == {(x, y) for x in SEEDS for y in CLASSES}
+            and {(r["mask"], r["classifier"]) for r in v} == {(x, y) for x in SEEDS for y in CLASSIFIERS}
             and len({r["strict"] for r in v}) == 1,
             "pairing",
         )
@@ -147,4 +209,11 @@ def main(root):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent)
+    if sys.argv[1:] == ["--seed-stats"]:
+        folder = Path(__file__).resolve().parent
+        stats = list(seed_rows(folder, load(folder, "classification/hits")))
+        writer = csv.DictWriter(sys.stdout, fieldnames=list(stats[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(stats)
+    else:
+        main(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent)
