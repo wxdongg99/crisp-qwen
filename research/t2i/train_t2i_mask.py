@@ -11,7 +11,17 @@ from statistics import mean
 from tempfile import TemporaryDirectory
 
 from crisp_qwen.data.spec import component
-from research.t2i.t2i_policy import PRESET, budgets
+from research.t2i.t2i_policy import (
+    PRESET,
+    DEFAULT,
+    MULTIPLIERS,
+    RAW,
+    DECAY,
+    budgets,
+    strategy_for,
+    product_counts,
+)
+from research.t2i.t2i_ema import WEIGHTS, export_ema
 from research.t2i.t2i_resume import fingerprint, latest, verify_state
 from research.t2i.t2i_validation import TIMES, POSTERIOR_SEED, NOISE_SEED, validation_ids, summary
 from crisp_qwen.core.io import ROOT, atomic_json, locked, read, require, staged_dir, write_csv
@@ -20,7 +30,6 @@ from crisp_qwen.generation.qwen.vae import add_vae, default_model, resolve_vae
 
 TRAINER = ROOT / "third_party/diffusers/examples/dreambooth/train_dreambooth_lora_qwenimage21.py"
 SOURCE_SHA = "affa894119a44b557790b1b9450af192a4a825ab33bae211273831f2615fa867"
-WEIGHTS = "pytorch_lora_weights.safetensors"
 
 
 def verify(panel, arm):
@@ -59,24 +68,61 @@ def verify(panel, arm):
     return meta, split
 
 
-def export_snapshots(root, manifest, runs, steps):
-    """Index requested upstream checkpoints without copying optimizer files or weights."""
+def selected_groups(groups, key):
+    if key is None:
+        return list(groups)
+    result = [g for g in groups if g == key or g.split("/")[0] == key]
+    require(result, f"Unknown training route {key}")
+    return result
+
+
+def dest_for(root, key):
+    if key is None:
+        return root
+    return root.joinpath(*(component(part) for part in key.split("/")))
+
+
+def routes(manifest, weights, policy):
+    receipt = dict(manifest=manifest, weights=weights)
+    if policy:
+        receipt["policy"] = policy
+    return receipt
+
+
+def export_snapshots(root, manifest, runs, steps, *, tag=None, verify=False):
+    """Publish inference adapters. Optimizer checkpoints always keep raw parameters."""
     if not steps:
         return
-    with staged_dir(root / "snapshots") as stage:
+    from contextlib import nullcontext
+
+    policy = (tag or {}).get("policy")
+    parent = root / "snapshots"
+    with nullcontext(parent) if verify else staged_dir(parent) as stage:
         for step in steps:
             weights = {}
             for key, folder in runs.items():
-                src = folder / f"checkpoint-{step}" / WEIGHTS
-                out = stage / str(step)
-                if key is not None:
-                    category, defect = map(component, key.split("/"))
-                    out = out / category / defect
-                out.mkdir(parents=True, exist_ok=True)
+                cp = folder / f"checkpoint-{step}"
+                if tag:
+                    verify_state(cp, step, fingerprint([tag, key]))
+                src = cp / WEIGHTS
+                out = dest_for(stage / str(step), key)
+                if not verify:
+                    out.mkdir(parents=True, exist_ok=True)
                 require(src.is_file() and src.stat().st_size, f"Missing snapshot {src}")
-                os.link(src, out / WEIGHTS)
-                weights[key or "shared"] = digest(src)
-            atomic_json(stage / str(step) / "routes.json", dict(manifest=manifest, weights=weights))
+                if policy and policy["decay"]:
+                    export_ema(cp, step, out / WEIGHTS, verify=verify)
+                elif not verify:
+                    os.link(src, out / WEIGHTS)
+                else:
+                    require(digest(out / WEIGHTS) == digest(src), "Raw snapshot changed")
+                weights[key or "shared"] = digest(out / WEIGHTS)
+            meta = dict(policy, steps={k: step for k in weights}) if policy else None
+            receipt = routes(manifest, weights, meta)
+            target = stage / str(step) / "routes.json"
+            if verify:
+                require(read(target) == receipt, "Snapshot changed")
+            else:
+                atomic_json(target, receipt)
 
 
 def command(model, folder, out, size, steps, seed, checkpoint_steps=250, *, job=None, label=None):
@@ -151,7 +197,12 @@ def collect_validation(root, runs, plan):
         return
     rows = []
     for step in plan["steps"]:
-        scores = {key: float(history[key][step]["val_loss"]) for key in runs}
+        scores = {}
+        for key in runs:
+            record = history[key][step]
+            for label in selected_groups(plan["ids"], key):
+                require(label == key or label in record, f"Missing per-defect validation for {label}")
+                scores[label] = float(record[label] if label in record else record["val_loss"])
         train = mean(float(history[key][step]["train_loss"]) for key in runs) if step else None
         rows.append(dict(step=step, train_loss=train, **summary(scores, plan["ids"])))
     write_csv(root / "validation.csv", rows)
@@ -195,6 +246,8 @@ def worker_command(job, tag, meta, key, model, folder, out, start):
             panel=tag["options"]["panel"],
             manifest=tag["manifest"],
             groups=list(meta["groups"]),
+            active_groups=selected_groups(meta["groups"], key),
+            ema_steps=n if tag.get("policy", {}).get("decay") else None,
             steps=schedule,
             ids=plan["ids"] if plan else {},
             feature_steps=list(range(0, n + 1, interval)) if interval else [],
@@ -208,17 +261,20 @@ def worker_command(job, tag, meta, key, model, folder, out, start):
     return argv
 
 
-def launch(args):
-    require(digest(TRAINER) == SOURCE_SHA, "Check the upstream trainer revision before running")
-    require(args.panel is not None, "A new run requires --panel")
-    data = args.panel.resolve()
-    meta, split = verify(data, args.arm)
+def training_plan(args, data, meta, saved):
+    args.legacy = bool(saved and "strategy" not in saved["options"])
+    strategy = strategy_for(args)
     lengths, checkpoint, preset = budgets(meta, args, read(PRESET))
+    ema = strategy in MULTIPLIERS
     require(meta["per_class"] % 4 == 0, "Use multiples of four targets per label")
     require(
         checkpoint > 0
         and len(set(args.export_steps)) == len(args.export_steps)
-        and all(0 < s <= min(lengths.values()) and s % checkpoint == 0 for s in args.export_steps),
+        and all(
+            0 < s <= min(lengths.values())
+            and (s % checkpoint == 0 or (ema and all(s == n for n in lengths.values())))
+            for s in args.export_steps
+        ),
         "Exports need distinct checkpoint multiples available for every selected LoRA",
     )
     plan, _ = monitoring(meta, lengths, checkpoint, args.validation_steps, args.alignment_steps)
@@ -236,7 +292,7 @@ def launch(args):
         alignment_steps=args.alignment_steps,
         export_steps=args.export_steps,
         seed=args.seed,
-        independent=None not in lengths,
+        independent=strategy is None and None not in lengths,
         validation=plan,
         options=dict(
             panel=str(data),
@@ -252,11 +308,67 @@ def launch(args):
             export_steps=args.export_steps,
         ),
     )
+    if not args.legacy:
+        tag["options"]["strategy"] = strategy
+    if strategy:
+        tag["policy"] = dict(
+            strategy=strategy,
+            counts=product_counts(meta),
+            decay=DECAY if ema else None,
+            scope="product" if None not in lengths else "shared",
+            steps=tag["steps_by_group"],
+        )
+        print("Shared T2I", tag["policy"], flush=True)
+    return tag, lengths, vae
+
+
+def targets(cache, data, arm, split, key):
+    folder = data / arm
+    if key is None:
+        return folder
+    subset = dest_for(Path(cache) / "targets", key)
+    subset.mkdir(parents=True)
+    part = [row for g in selected_groups(split, key) for row in split[g]]
+    for row in part:
+        name = row["file_name"]
+        (subset / name).symlink_to(folder / name)
+    (subset / "metadata.jsonl").write_text("".join(json.dumps(r) + "\n" for r in part))
+    return subset
+
+
+def finish_route(tag, key, out, start, n):
+    ema = tag.get("policy", {}).get("decay")
+    if not ema and start != n:
+        return
+    # A crash after the final checkpoint must not add an update or expose raw weights as EMA.
+    src = out / f"checkpoint-{n}"
+    verify_state(src, n, fingerprint([tag, key]))
+    if ema:
+        export_ema(src, n, out / WEIGHTS)
+    elif not (out / WEIGHTS).exists():
+        os.link(src / WEIGHTS, out / WEIGHTS)
+    else:
+        from safetensors.torch import load_file
+
+        a, b = (load_file(str(p / WEIGHTS)) for p in (src, out))
+        require(
+            a.keys() == b.keys() and all(a[k].equal(b[k]) for k in a),
+            "Final adapter differs from checkpoint",
+        )
+
+
+def launch(args):
+    require(digest(TRAINER) == SOURCE_SHA, "Check the upstream trainer revision before running")
+    require(args.panel is not None, "A new run requires --panel")
+    data = args.panel.resolve()
+    meta, split = verify(data, args.arm)
     root = args.out.resolve()
+    saved = read(root / "training.json") if args.resume else None
+    tag, lengths, vae = training_plan(args, data, meta, saved)
     registry = root / "completed.json"
     completed = {}
     if args.resume:
-        require(read(root / "training.json") == tag, "Different T2I configuration or data")
+        require(saved == tag, "Different T2I configuration or data")
         if registry.is_file():
             completed = read(registry)
         require(set(completed) <= set(tag["steps_by_group"]), "Unknown completed route")
@@ -276,64 +388,44 @@ def launch(args):
         runs = {}
         for key, n in lengths.items():
             route = key or "shared"
-            out = root / key if key else root
+            out = dest_for(root, key)
             runs[key] = out
             if finished(out, completed, route):
                 print("Verified completed adapter", route, flush=True)
                 continue
             start = latest(out) if args.resume else 0
-            require(start <= n and start % checkpoint == 0, "Checkpoint outside the run schedule")
+            require(
+                start <= n
+                and (
+                    start % tag["checkpoint_steps"] == 0
+                    or (tag.get("policy", {}).get("decay") and start == n)
+                ),
+                "Checkpoint outside the run schedule",
+            )
             if start:
                 print("Restoring", route, "from", start, flush=True)
             elif args.resume:
                 require(not (out / WEIGHTS).exists(), "Unregistered adapter without a checkpoint")
                 print("No saved update for", route, "starting at step zero", flush=True)
-            folder = data / args.arm
-            if key is not None:
-                category, defect = map(component, key.split("/"))
-                subset = Path(cache) / "targets" / category / defect
-                subset.mkdir(parents=True)
-                for row in split[key]:
-                    name = row["file_name"]
-                    (subset / name).symlink_to(folder / name)
-                (subset / "metadata.jsonl").write_text("".join(json.dumps(r) + "\n" for r in split[key]))
-                folder = subset
-            if start == n:
-                # A crash after the final checkpoint but before the final export must not add an update.
-                src = out / f"checkpoint-{n}"
-                verify_state(src, n, fingerprint([tag, key]))
-                if not (out / WEIGHTS).exists():
-                    os.link(src / WEIGHTS, out / WEIGHTS)
-                else:
-                    from safetensors.torch import load_file
-
-                    a, b = (load_file(str(p / WEIGHTS)) for p in (src, out))
-                    require(
-                        a.keys() == b.keys() and all(a[k].equal(b[k]) for k in a),
-                        "Final adapter differs from checkpoint",
-                    )
-            else:
+            if start < n:
+                folder = targets(cache, data, args.arm, split, key)
                 cmd = worker_command(job, tag, meta, key, model, folder, out, start)
                 subprocess.run(cmd, check=True, env=env)
+            finish_route(tag, key, out, start, n)
             completed[route] = digest(out / WEIGHTS)
             atomic_json(registry, completed)
-        if plan:
-            collect_validation(root, runs, plan)
+        if tag["validation"]:
+            collect_validation(root, runs, tag["validation"])
         weights = {key or "shared": digest(folder / WEIGHTS) for key, folder in runs.items()}
-        if args.resume and (root / "snapshots").exists():
-            for step in args.export_steps:
-                view = root / "snapshots" / str(step)
-                expected = {
-                    k or "shared": digest(v / f"checkpoint-{step}" / WEIGHTS) for k, v in runs.items()
-                }
-                require(
-                    read(view / "routes.json") == dict(manifest=tag["manifest"], weights=expected)
-                    and all(digest(view / (k or "") / WEIGHTS) == expected[k or "shared"] for k in runs),
-                    "Snapshot changed",
-                )
-        else:
-            export_snapshots(root, tag["manifest"], runs, args.export_steps)
-        atomic_json(root / "routes.json", dict(manifest=tag["manifest"], weights=weights))
+        export_snapshots(
+            root,
+            tag["manifest"],
+            runs,
+            args.export_steps,
+            tag=tag,
+            verify=args.resume and (root / "snapshots").exists(),
+        )
+        atomic_json(root / "routes.json", routes(tag["manifest"], weights, tag.get("policy")))
 
 
 if __name__ == "__main__":
@@ -355,12 +447,19 @@ if __name__ == "__main__":
     )
     p.set_defaults(independent=None)
     p.add_argument(
+        "--strategy",
+        choices=[*MULTIPLIERS, RAW],
+        help=f"Shared LoRA per product (default {DEFAULT}). Explicit --steps and --independent retain raw training.",
+    )
+    p.add_argument(
         "--alignment-steps",
         type=int,
         default=0,
         help="Log training-only head diagnostics every N updates. Zero disables them.",
     )
-    p.add_argument("--steps", type=int, help="Override all per-defect optimizer budgets")
+    p.add_argument(
+        "--steps", type=int, help="Manual raw LoRA budget. Mutually exclusive with --strategy."
+    )
     p.add_argument("--checkpoint-steps", type=int, help="Override the interval for saving training state")
     p.add_argument(
         "--export-steps",
@@ -377,6 +476,8 @@ if __name__ == "__main__":
     )
     p.add_argument("--seed", type=int, default=23)
     a = p.parse_args()
+    if a.strategy and (a.independent or a.steps is not None):
+        p.error("--strategy conflicts with --independent and --steps")
     with locked(a.out.parent / ("." + a.out.name + ".train.lock")):
         if a.resume:
             file = a.out / "training.json"

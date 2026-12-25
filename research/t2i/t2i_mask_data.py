@@ -84,13 +84,17 @@ def build(
     spec = profile(dataset)
     require(spec["layout"] == "anomalydiffusion", "Expected product/defect folders")
     groups, rows, masks = collect(root, spec, categories)
-    if descriptions is None and not plain_prompts:
-        descriptions, default_count = data_defaults(spec, groups)
+    if not plain_prompts:
+        texts, default_count = (
+            data_defaults(spec, groups)
+            if descriptions is None
+            else (json.loads(descriptions.read_text()), None)
+        )
         if per_class is None:
             per_class = default_count
-    if descriptions is not None:
-        texts = json.loads(descriptions.read_text())
         for key, group in groups.items():
+            if descriptions is None and key not in texts:
+                continue
             shape = texts.get(key)
             require(isinstance(shape, str) and shape.strip(), f"Missing shape description for {key}")
             group["prompt"] = (
@@ -101,7 +105,8 @@ def build(
     for g in groups.values():
         n = len(g["support"])
         multiple = multiple * n // math.gcd(multiple, n)
-    per_class = multiple if per_class is None else per_class
+    # The pinned trainer consumes complete batches of four per label.
+    per_class = multiple * 4 // math.gcd(multiple, 4) if per_class is None else per_class
     require(
         0 < per_class <= 4096 and per_class % multiple == 0,
         f"Use a positive multiple of {multiple} up to 4096",

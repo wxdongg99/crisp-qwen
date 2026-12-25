@@ -6,9 +6,9 @@ from pathlib import Path
 import numpy as np
 
 from research.t2i.t2i_validation import TIMES, fixed_input, references, summary, velocity_error
-from research.t2i.train_t2i_mask import WEIGHTS
+from research.t2i.t2i_routes import MaskAdapters
 from research.t2i.t2i_mask_render import condition
-from crisp_qwen.core.io import atomic_json, read, require, staged_dir, write_csv
+from crisp_qwen.core.io import atomic_json, require, staged_dir, write_csv
 from crisp_qwen.core.hashing import digest
 from crisp_qwen.generation.qwen.vae import add_vae, default_model, pipeline, resolve_vae
 
@@ -49,14 +49,8 @@ def run(args):
     selected = (
         validation if args.split == "validation" else {k: v["evaluation"] for k, v in groups.items()}
     )
-    root = args.lora_root or args.lora
-    ids = list(groups) if args.lora_root else (["shared"] if args.lora else [])
-    weights = {k: digest((root / k if args.lora_root else root) / WEIGHTS) for k in ids}
-    if args.lora_root or (root and (root / "routes.json").exists()):
-        require(
-            read(root / "routes.json") == dict(manifest=digest(manifest), weights=weights),
-            "Mismatched adapter or panel",
-        )
+    adapters = MaskAdapters(args, manifest, groups)
+    weights = adapters.weights
     rows = []
     with staged_dir(args.out) as out, torch.inference_mode():
         pipe = pipeline(
@@ -67,14 +61,8 @@ def run(args):
             # timestep frequency buffer. Loading BF16 parameters alone leaves it FP32.
             pipe.transformer.to(dtype=torch.bfloat16)
         prompts, _ = condition(pipe, groups, False)
-        if args.lora:
-            pipe.load_lora_weights(str(root), local_files_only=True)
-        for j, label in enumerate(groups):
-            if args.lora_root:
-                name = f"branch{j}"
-                pipe.load_lora_weights(str(root / label), adapter_name=name, local_files_only=True)
-                pipe.set_adapters(name)
-                require(pipe.get_active_adapters() == [name], "Incorrect branch")
+        for label in groups:
+            adapters.activate(pipe, label)
             for idx in selected[label]:
                 info = meta["rows"][idx]
                 require(info["role"] == "evaluation" and info["group"] == label, "Unexpected reference")
@@ -105,6 +93,7 @@ def run(args):
             out / "receipt.json",
             dict(
                 weights=weights,
+                policy=adapters.policy,
                 summary=stats,
                 split=args.split,
                 precision="trainer_bf16" if args.split == "validation" else "pipeline",
@@ -127,7 +116,7 @@ if __name__ == "__main__":
         default="evaluation",
         help="Use validation for the live training protocol. Evaluation retains the full historical panel and pipeline precision.",
     )
-    source = p.add_mutually_exclusive_group(required=True)
+    source = p.add_mutually_exclusive_group()
     source.add_argument("--base", action="store_true", help="Evaluate the unadapted model at step 0")
     for flag in ("lora", "lora-root"):
         source.add_argument("--" + flag, type=Path)

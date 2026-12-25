@@ -15,10 +15,10 @@ tools/experiment --run "$OUTPUT_ROOT/grid-01" --dataset mvtec --category grid --
 tools/experiment --run "$OUTPUT_ROOT/grid-01" --resume --gpus 0,1
 ```
 
-- 默认 ZJU 按布种独立训练。MVTec、VisA 按产品下的每种缺陷独立训练。用 `--stages data` 检查数据，使用 `--dry-run` 预览任务。
+- Img2Img 默认在 ZJU 按布种独立训练，在 MVTec、VisA 按产品下的每种缺陷独立训练。用 `--stages data` 检查数据，使用 `--dry-run` 预览任务。
 - 完整批次用 `tools/experiment --run "$RUN" --verify-batch` 复核汇总。要同时复核本机各阶段输出，使用 `--resume`。
 - [产品基准](docs/PRODUCT_BENCHMARK.md)说明多产品、工作机分片、原存档重放和五种子评测。
-- [T2I 掩膜](docs/T2I_MASKS.md)介绍独立的文本生成掩膜研究线。
+- [T2I 掩膜](docs/T2I_MASKS.md)默认每个产品共享一份 EMA 50N LoRA。训练时可用 `--strategy raw500` 或 `--strategy ema100n` 做消融。
 - [代码与复现约定](docs/REPO_LAYOUT.md)说明冻结快照、显存检查、评测恢复和组件边界。
 
 ## 开发与结果

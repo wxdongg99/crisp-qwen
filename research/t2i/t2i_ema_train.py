@@ -12,8 +12,8 @@ from research.t2i.t2i_gain_bank import DENSE, batches, END
 from research.t2i.t2i_resume import fingerprint
 from research.t2i.t2i_window_select import NEW_SEEDS
 from research.t2i.train_t2i_mask import WEIGHTS, SOURCE_SHA
+from research.t2i.t2i_ema import DECAY, Shadow, factor_names
 
-DECAY = 0.99
 SHADOW = "ema_fp32.safetensors"
 STATS = "ema.json"
 
@@ -23,49 +23,19 @@ def budget(job):
     return 1500 if job["group"] == "pcb1/melt" else END
 
 
-class Shadow:
-    """Average actual A and B separately. The product of averages differs from the average of BA."""
-
-    def __init__(self, parameters, decay=DECAY):
-        require(0 < decay < 1 and len(parameters) > 0, "Bad EMA")
-        self.live = list(parameters)
-        self.values = [p.detach().float().clone() for p in self.live]
-        self.decay = decay
-        self.step = 0
-
-    def update(self, step):
-        import torch
-
-        require(step == self.step + 1, "Missed or duplicate EMA update")
-        with torch.no_grad():
-            torch._foreach_mul_(self.values, self.decay)
-            torch._foreach_add_(
-                self.values, [p.detach().float() for p in self.live], alpha=1 - self.decay
-            )
-        self.step = step
-
-
 class Average(Observer):
-    extra_code = (Path(__file__),)
+    extra_code = (Path(__file__), Path(__file__).with_name("t2i_ema.py"))
     conditions = (DECAY,)
     extra_files = (STATS,)
 
     def attach(self, *args):
-        from peft import get_peft_model_state_dict
-
         super().attach(*args)
         self.schedule = {}
         self.measuring = False
         self.shadow = Shadow(self.params)
         self.ema_files = {}
         self.events = []
-        state = get_peft_model_state_dict(self.net)
-        keys = {v.data_ptr(): "transformer." + k for k, v in state.items()}
-        require(
-            len(keys) == len(self.params) and set(keys) == {p.data_ptr() for p in self.params},
-            "PEFT factors differ from optimizer",
-        )
-        self.names = [keys[p.data_ptr()] for p in self.params]
+        self.names = factor_names(self.net, self.params)
 
     def after(self, opt, args, kw):
         import torch
@@ -128,6 +98,10 @@ def ema_records(root, job, seed):
     code = [
         digest(root / "research/t2i" / f"t2i_{f}.py") for f in ("gain_train", "gain_bank", "ema_train")
     ]
+    # Historic snapshots predate the shared EMA implementation.
+    helper = root / "research/t2i/t2i_ema.py"
+    if helper.exists():
+        code.append(digest(helper))
     check = fingerprint([job, seed, total, SOURCE_SHA, *code, DECAY])
     require(
         launch["key"] == receipt["key"] == check

@@ -1,6 +1,7 @@
 """Attach held-out loss and training-only alignment probes to one pinned DreamBooth worker."""
 
 import argparse
+from contextlib import nullcontext
 import importlib.util
 from pathlib import Path
 from statistics import mean
@@ -8,6 +9,7 @@ from statistics import mean
 from research.t2i.t2i_validation import build_banks, on_device, summary, validate
 from research.t2i.t2i_alignment import Trace, measure, first_signal
 from research.t2i.train_t2i_mask import TRAINER, SOURCE_SHA
+from research.t2i.t2i_ema import AdapterEMA
 from research.t2i.t2i_resume import (
     Shuffle,
     fingerprint,
@@ -23,11 +25,28 @@ from crisp_qwen.core.io import read, require, staged_dir, write_csv
 
 
 def monitored_accelerator(
-    base, schedule, inputs, ids, output, *, probes=None, feature_steps=(), cursor=None, resume=None
+    base,
+    schedule,
+    inputs,
+    ids,
+    output,
+    *,
+    probes=None,
+    feature_steps=(),
+    cursor=None,
+    resume=None,
+    ema_steps=None,
 ):
     """Inject only into the isolated trainer module. Use Accelerate's public model/log methods."""
 
     class MonitoredAccelerator(base):
+        ema = None
+
+        def prepare_optimizer(self, optimizer, *args, **kwargs):
+            if ema_steps:
+                self.raw_optimizer = optimizer
+            return super().prepare_optimizer(optimizer, *args, **kwargs)
+
         def prepare_model(self, model, *args, **kwargs):
             require(self.num_processes == 1, "Launch one process per mask model")
             self.denoiser = super().prepare_model(model, *args, **kwargs)
@@ -35,6 +54,8 @@ def monitored_accelerator(
 
         def init_trackers(self, *args, **kwargs):
             super().init_trackers(*args, **kwargs)
+            if ema_steps:
+                self.ema = AdapterEMA(self.unwrap_model(self.denoiser), self.raw_optimizer)
             self.history = []
             self.interval = []
             self.traces = {key: Trace() for key in (probes or {})}
@@ -78,6 +99,8 @@ def monitored_accelerator(
                 names.append("alignment.csv")
             with staged_dir(dest) as folder:
                 super().save_state(str(folder))
+                if self.ema:
+                    self.ema.save(folder, step)
                 # Off-grid probes need just the preceding change vector, never all observations.
                 if self.alignment and 0 < self.alignment[-1]["step"] < step:
                     torch.save(
@@ -95,6 +118,8 @@ def monitored_accelerator(
                 "Unexpected T2I resume",
             )
             super().load_state(input_dir)
+            if self.ema:
+                self.ema.restore(Path(input_dir), resume["step"])
             require(runtime_rng() == resume["rng"], "Global RNG restore failed")
             cpu = torch.get_rng_state()
             cursor.restore(Path(input_dir), resume["step"], lambda: torch.set_rng_state(cpu))
@@ -141,7 +166,8 @@ def monitored_accelerator(
             return metrics
 
         def measure(self, step):
-            stats = summary(validate(self.denoiser, inputs), ids)
+            with self.ema.applied() if self.ema else nullcontext():
+                stats = summary(validate(self.denoiser, inputs), ids)
             train = mean(self.interval) if self.interval else None
             self.history.append(dict(step=step, train_loss=train, **stats))
             write_csv(output / "validation.csv", self.history)
@@ -159,6 +185,10 @@ def monitored_accelerator(
         def log(self, values, step=None, **kwargs):
             # The pinned trainer logs once per optimizer update (gradient accumulation is one).
             if "loss" in values:
+                if self.ema:
+                    require(self.ema.shadow.step == step, "AdamW and EMA steps differ")
+                    if step == ema_steps and self.pending is None:
+                        self.pending = output / f"checkpoint-{step}"
                 if schedule:
                     self.interval.append(values["loss"])
                 if step in schedule or step in feature_steps:
@@ -217,7 +247,7 @@ def run(plan_path, label, argv):
         gc.collect()
         torch.cuda.empty_cache()
     bank = torch.load(cache, map_location="cpu", weights_only=True) if enabled else {}
-    keys = [label] if label else list(plan["groups"])
+    keys = plan.get("active_groups") or ([label] if label else list(plan["groups"]))
     ids = {k: plan["ids"][k] for k in keys} if plan["steps"] else {}
     inputs = on_device(bank["validation"], keys) if ids else {}
     require(all(len(inputs[k][1]) == len(v) for k, v in ids.items()), "Bad validation cache")
@@ -232,6 +262,7 @@ def run(plan_path, label, argv):
         feature_steps=plan["feature_steps"],
         cursor=cursor,
         resume=resume,
+        ema_steps=plan.get("ema_steps"),
     )
     trainer.main(args)
 

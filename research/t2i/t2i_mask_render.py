@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from crisp_qwen.data.spec import component
+from research.t2i.t2i_routes import MaskAdapters
 from crisp_qwen.core.io import atomic_json, read, require, staged_dir
 from crisp_qwen.core.hashing import digest, hash_bytes
 from crisp_qwen.generation.qwen.vae import add_vae, default_model, pipeline, resolve_vae
@@ -57,18 +58,14 @@ def condition(pipe, groups, negative):
     return states, empty
 
 
-def generate(pipe, states, empty, stage, args, groups):
+def generate(pipe, states, empty, stage, args, groups, *, adapters=None):
     import torch
 
     rows = []
-    for number, key in enumerate(groups):
+    for key in groups:
         category, defect = map(component, key.split("/"))
-        if args.lora_root:
-            folder = args.lora_root / category / defect
-            name = f"mask_{number}"
-            pipe.load_lora_weights(str(folder), adapter_name=name, local_files_only=True)
-            pipe.set_adapters(name)
-            require(pipe.get_active_adapters() == [name], "Wrong defect adapter")
+        if adapters is not None:
+            adapters.activate(pipe, key)
         raw = stage / "raw" / category / defect
         masks = stage / "mask" / category / defect
         for folder in [raw, masks]:
@@ -136,6 +133,7 @@ def run(args):
         groups = {k: groups[k] for k in args.labels}
     require(groups, "Missing prompts")
     require(args.size == meta["dataset"]["size"], "Use the training resolution")
+    adapters = MaskAdapters(args, args.manifest, groups)
     vae = resolve_vae(args.model, args.vae)
     with staged_dir(args.out) as stage, torch.inference_mode():
         pipe = pipeline(QwenImage21Pipeline, args.model, vae, torch.bfloat16)
@@ -143,29 +141,8 @@ def run(args):
         if args.vae_slicing:
             pipe.vae.enable_slicing()
         states, empty = condition(pipe, groups, args.cfg > 1)
-        weight = None
-        if args.lora:
-            weight = digest(args.lora / "pytorch_lora_weights.safetensors")
-            if (args.lora / "routes.json").is_file():
-                receipt = read(args.lora / "routes.json")
-                require(
-                    receipt["manifest"] == digest(args.manifest)
-                    and receipt["weights"] == {"shared": weight},
-                    "Wrong shared LoRA or prompt set",
-                )
-            pipe.load_lora_weights(str(args.lora), local_files_only=True)
-            require(len(pipe.get_active_adapters()) == 1, "Wrong number of active adapters")
-        if args.lora_root:
-            index = read(args.lora_root / "routes.json")
-            require(index["manifest"] == digest(args.manifest), "Adapter prompt manifest mismatch")
-            weight = {}
-            for key in groups:
-                category, defect = map(component, key.split("/"))
-                weight[key] = digest(
-                    args.lora_root / category / defect / "pytorch_lora_weights.safetensors"
-                )
-                require(weight[key] == index["weights"][key], "Swapped defect adapter")
-        rows = generate(pipe, states, empty, stage, args, groups)
+        weight = adapters.weight
+        rows = generate(pipe, states, empty, stage, args, groups, adapters=adapters)
         atomic_json(
             stage / "result.json",
             dict(
@@ -173,6 +150,7 @@ def run(args):
                 groups=list(groups),
                 vae=vae.identity,
                 weight=weight,
+                policy=adapters.policy,
                 size=args.size,
                 steps=args.steps,
                 cfg=args.cfg,
@@ -192,11 +170,14 @@ if __name__ == "__main__":
     add_vae(p)
     p.add_argument("--model", default=default_model())
     source = p.add_mutually_exclusive_group()
+    source.add_argument("--base", action="store_true", help="Explicit untrained base-model control")
     source.add_argument(
         "--lora-root", type=Path, help="Independent adapters with a routes.json weight index"
     )
     source.add_argument(
-        "--lora", type=Path, help="An exported T2I LoRA directory. Omit for the base-model control."
+        "--lora",
+        type=Path,
+        help="Export directory (default: verified EMA 50N in lora/ beside the input panel).",
     )
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)

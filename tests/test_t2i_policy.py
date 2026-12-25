@@ -38,13 +38,22 @@ class PolicyTests(unittest.TestCase):
         args = SimpleNamespace(
             steps=None, independent=None, checkpoint_steps=None, arm="repeat", vae="texture-fix"
         )
+        # A matching historical panel does not opt a new run back into per-defect training.
+        self.assertEqual(budgets(meta, args, profile)[0], {"grid": 100, "leather": 100})
+        args.legacy = True
+        self.assertEqual(budgets(meta, args, profile), (defaults, 100, True))
+        args.legacy = False
+        args.independent = True
         self.assertEqual(budgets(meta, args, profile), (defaults, 100, True))
         args.steps = 800
         self.assertEqual(budgets(meta, args, profile), ({k: 800 for k in defaults}, 100, False))
         args.steps = None
         args.independent = False
+        self.assertEqual(budgets(meta, args, profile)[0], {"grid": 100, "leather": 100})
+        args.legacy = True
         self.assertEqual(budgets(meta, args, profile), ({None: 500}, 250, False))
-        args.independent = None
+        args.legacy = False
+        args.independent = True
         meta["rows"][0]["pixels"] = "changed"
         self.assertFalse(budgets(meta, args, profile)[2])
 

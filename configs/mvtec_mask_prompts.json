@@ -8,5 +8,20 @@
   "leather/cut": "A very thin elongated white slit, tapered at the ends, marking a knife cut in leather.",
   "leather/fold": "One long white crease with a broad, slightly curved middle and narrow ends marking a fold in leather.",
   "leather/glue": "A solid irregular white splash with a lumpy outline marking a small glue stain on leather.",
-  "leather/poke": "One isolated tiny round white dot, the size of a pinhole, marking a puncture in leather."
+  "leather/poke": "One isolated tiny round white dot, the size of a pinhole, marking a puncture in leather.",
+  "capsule/crack": "A single thin irregular white crack with a slight bend running across the curved middle of a capsule, longer than it is wide.",
+  "capsule/faulty_imprint": "A small uneven white patch with jagged outlines marking a faulty printed symbol on the right half of a capsule.",
+  "capsule/poke": "A tiny compact oval white indentation, sometimes slightly tilted, near the center of a capsule.",
+  "capsule/scratch": "A long narrow white streak with tapering ends and an uneven edge, diagonally scratching the side of a capsule.",
+  "capsule/squeeze": "A broader elongated curved white crescent or irregular folded band along the squeezed contour of a capsule.",
+  "carpet/color": "One small compact white patch with a slightly irregular rounded edge, marking a discoloration on a carpet.",
+  "carpet/cut": "A single filled white patch, broad and irregular with jagged edges, marking a cut in carpet fibres.",
+  "carpet/hole": "One small solid white blob, roughly round or oval, marking a hole in a carpet.",
+  "carpet/metal_contamination": "A tiny angular white speck, sometimes made of a pair of short irregular fragments, marking metal contamination on a carpet.",
+  "carpet/thread": "One thin winding white filament, elongated and gently curled, marking a loose thread on a carpet.",
+  "tile/crack": "A long narrow jagged white line, winding across the tile almost from one edge to another, marking a crack.",
+  "tile/glue_strip": "A single elongated solid white strip with an uneven outline, marking a glue strip on a tile.",
+  "tile/gray_stroke": "One small, broad white brush stroke with rough edges, marking a gray stroke on a tile.",
+  "tile/oil": "A large solid white patch with a rounded, slightly uneven outline, marking an oil stain on a tile.",
+  "tile/rough": "A broad elongated white region with an irregular ragged outline, marking a rough area on a tile."
 }
