@@ -18,6 +18,17 @@ from crisp_qwen.core.io import read
 
 
 class T2IMasks(unittest.TestCase):
+    def test_rgb_threshold_is_strict_and_backward_compatible(self):
+        a = np.array(
+            [[[127, 127, 128], [128, 128, 127], [230, 229, 229], [230, 230, 229]]], dtype="uint8"
+        )
+        im = Image.fromarray(a)
+        self.assertEqual(binarize(im).tolist(), [[False, False, False, True]])
+        self.assertEqual(binarize(im, 0.5).tolist(), [[False, True, True, True]])
+        for v in (True, -1, 0, 1, float("nan"), float("inf"), "0.5"):
+            with self.assertRaises(ValueError):
+                binarize(im, v)
+
     def test_official_trainer_and_flags(self):
         self.assertEqual(digest(TRAINER), SOURCE_SHA)
         argv = command("model", "dataset", "out", 256, 500, 23)

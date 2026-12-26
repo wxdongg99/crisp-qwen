@@ -11,7 +11,7 @@ from PIL import Image
 from scipy.ndimage import label
 
 from crisp_qwen.data.spec import component
-from research.t2i.t2i_mask_render import binarize, valid
+from research.t2i.t2i_mask_render import DEFAULT_THRESHOLD, binarize, mask_threshold, valid
 from crisp_qwen.core.io import read, require, write_csv, staged_dir, atomic_json
 from crisp_qwen.core.hashing import digest, hash_bytes
 
@@ -80,7 +80,7 @@ def describe(mask, key, bank, min_mask_area=1):
     )
 
 
-def inspect(source, references, bank, key, i, row, exact, min_mask_area=1):
+def inspect(source, references, bank, key, i, row, exact, min_mask_area=1, threshold=DEFAULT_THRESHOLD):
     name = f"{i:04d}.png"
     maskfile = source / "mask" / key / name
     png = source / "raw" / key / name
@@ -89,7 +89,7 @@ def inspect(source, references, bank, key, i, row, exact, min_mask_area=1):
         mask = np.asarray(x) > 0
         require(
             mask.shape == references.shape[1:]
-            and np.array_equal(mask, binarize(im))
+            and np.array_equal(mask, binarize(im, threshold))
             and hash_bytes(mask) == row["pixels"]
             and valid(mask, min_mask_area) == row["valid"],
             "Mask replay differs",
@@ -186,6 +186,7 @@ def audit(panel, source, dest, arm):
             exact = {r["pixels"] for r in read(file)["rows"]}
         n = launch["count"]
         minimum = launch.get("min_mask_area", 1)
+        threshold = mask_threshold(launch.get("mask_threshold", DEFAULT_THRESHOLD))
         require(type(minimum) is int and 1 <= minimum < ref[0].size, "Invalid minimum mask area")
         groups = launch.get("groups", list(bank))
         require(
@@ -201,7 +202,7 @@ def audit(panel, source, dest, arm):
             for i in range(n):
                 rec = group_rows[key, i]
                 require(rec["seed"] == launch["seed"] + i, "Unpaired seed")
-                rows.append(inspect(source, ref, bank, key, i, rec, exact, minimum))
+                rows.append(inspect(source, ref, bank, key, i, rec, exact, minimum, threshold))
             print(key, "checked", flush=True)
         exported = export_bank(source, stage, rows)
         write_csv(stage / "per_mask.csv", rows)
@@ -214,6 +215,7 @@ def audit(panel, source, dest, arm):
                 count=len(rows),
                 exported=exported,
                 min_mask_area=minimum,
+                mask_threshold=threshold,
                 valid=sum(r["usable"] for r in rows),
                 exact=sum(r["exact"] for r in rows),
             ),

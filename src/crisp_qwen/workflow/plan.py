@@ -68,7 +68,7 @@ def options(args, saved, *, retry=False, verified_tree=None):
     require(
         all(config[k] > 0 for k in ("steps", "samples", "render_steps", "batch"))
         and math.isfinite(config["scale"])
-        and config["scale"] > 1,
+        and config["scale"] >= 1,
         "Invalid budget or CFG scale",
     )
     if "probability" in config:

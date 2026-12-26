@@ -203,6 +203,11 @@ class ExperimentCLI(unittest.TestCase):
         self.assertEqual(read(self.run_dir / "units/cut/data/manifest.json")[0]["mask"], "1.png")
         self.call(*args, "--mask-policy", "cycle", "--resume", ok=False)
 
+    def test_unguided_editor_scale_one(self):
+        args = ("--category", "part", "--labels", "cut", "--stages", "render", "--dry-run")
+        self.assertIn("render-cut", self.call(*args, "--scale", "1"))
+        self.assertIn("Invalid budget or CFG scale", self.call(*args, "--scale", "0.9", ok=False))
+
     def test_default_one_pixel_and_plan_provenance(self):
         self.make()
         self.call("--category", "part", "--stages", "data")

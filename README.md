@@ -19,6 +19,7 @@ tools/experiment --run "$OUTPUT_ROOT/grid-01" --resume --gpus 0,1
 - 完整批次用 `tools/experiment --run "$RUN" --verify-batch` 复核汇总。要同时复核本机各阶段输出，使用 `--resume`。
 - [产品基准](docs/PRODUCT_BENCHMARK.md)说明多产品、工作机分片、原存档重放和五种子评测。
 - [T2I 掩膜](docs/T2I_MASKS.md)默认每个产品共享一份 EMA 50N LoRA。训练时可用 `--strategy raw500` 或 `--strategy ema100n` 做消融。
+- [可靠参照实验](docs/M2M.md)区分直接文生图、全生成级联与真实底图条件编辑。产品实验可用 `--scale 1` 单独测试关闭 CFG。
 - [代码与复现约定](docs/REPO_LAYOUT.md)说明冻结快照、显存检查、评测恢复和组件边界。
 
 ## 开发与结果

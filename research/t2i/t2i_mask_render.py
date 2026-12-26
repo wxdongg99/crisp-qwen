@@ -15,10 +15,18 @@ from crisp_qwen.core.hashing import digest, hash_bytes
 from crisp_qwen.generation.qwen.vae import add_vae, default_model, pipeline, resolve_vae
 
 
-def binarize(image):
-    """CRISP score > 0.8 on the [-1,1] scale, evaluated on decoded 8-bit RGB."""
-    pixels = np.asarray(image.convert("RGB"), dtype=np.float32)
-    return pixels.mean(2) > 0.9 * 255
+DEFAULT_THRESHOLD = 0.9
+
+
+def mask_threshold(value):
+    require(type(value) in (int, float) and 0 < value < 1, "Mask threshold must lie in (0,1)")
+    return float(value)
+
+
+def binarize(image, threshold=DEFAULT_THRESHOLD):
+    """Strict comparison with channel-mean intensity. Old runs use CRISP's 0.8 on [-1,1]."""
+    pixels = np.asarray(image.convert("RGB"), dtype=np.uint16)
+    return pixels.sum(2, dtype=np.uint16) > mask_threshold(threshold) * 765
 
 
 def valid(mask, min_mask_area=1):
@@ -90,7 +98,7 @@ def generate(pipe, states, empty, stage, args, groups, *, adapters=None):
                 require(image.size == (args.size, args.size), "Unexpected size")
                 name = f"{i:04d}.png"
                 image.save(raw / name)
-                mask = binarize(image)
+                mask = binarize(image, getattr(args, "mask_threshold", DEFAULT_THRESHOLD))
                 Image.fromarray(mask.astype("uint8") * 255).save(masks / name)
                 good = valid(mask, min_mask_area=getattr(args, "min_mask_area", 1))
                 passed += good
@@ -123,6 +131,7 @@ def run(args):
         and args.cfg >= 1,
         "Invalid generation settings",
     )
+    threshold = mask_threshold(getattr(args, "mask_threshold", DEFAULT_THRESHOLD))
     meta = read(args.manifest)
     groups = meta["groups"]
     if args.labels:
@@ -156,6 +165,7 @@ def run(args):
                 cfg=args.cfg,
                 count=args.count,
                 min_mask_area=args.min_mask_area,
+                mask_threshold=threshold,
                 seed=args.seed,
                 batch=args.batch,
                 peak_mib=torch.cuda.max_memory_allocated() / 2**20,
@@ -190,6 +200,12 @@ if __name__ == "__main__":
         type=int,
         default=1,
         help="Reject masks below this number of foreground pixels without resampling",
+    )
+    p.add_argument(
+        "--mask-threshold",
+        type=float,
+        default=DEFAULT_THRESHOLD,
+        help="Keep pixels whose RGB mean / 255 exceeds this value. Use 0.5 for the half-intensity experiment.",
     )
     p.add_argument("--count", type=int, default=16)
     p.add_argument(

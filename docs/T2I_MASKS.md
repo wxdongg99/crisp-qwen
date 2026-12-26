@@ -74,6 +74,7 @@ done
 - `--strategy` 仅用于上表的产品级方案。显式 `--steps N` 是历史手动步数的原始权重训练。用 `--independent` 复现原来的逐缺陷训练和[匹配预设](../configs/mvtec_mask_schedule.json)。两者均不能与 `--strategy` 同时传入。
 - `--arm augment` 为每张原图保留第一次出现，其余访问做直角旋转、镜像和整数平移，保持前景像素数。
 
+- `scripts/t2i_mask_render.py` 以 RGB 三通道均值除以 255 后严格大于阈值为前景。默认阈值为 0.9，试验半强度方案可用 `--mask-threshold 0.5`。独立诊断入口按生成回执中的阈值复验。缺失此字段的旧回执仍使用 0.9。固定配对研究脚本保留各自原协议。
 - 生成时可用 `--min-mask-area N` 限制二值前景至少有 N 个像素，默认 1。边界等其他检查仍生效。低于阈值的候选保留为失败记录，不补抽种子。
 - `render/raw` 保留所有原始输出，`render/mask` 保留全部二值化结果。[诊断程序](../research/t2i/t2i_masks.py)将通过检查、没有复制训练像素且在类内未重复的掩膜导出到 `audit/bank/<品类>/<缺陷>/`。检查实际数量后可作为 [tools/experiment](QUICKSTART.md) 的 `--masks`。该轮每类仅 16 个候选，不能当作每类已有 500 个有效样本。便携提示词只够生成，完整诊断需要原始实验输入清单。
 
