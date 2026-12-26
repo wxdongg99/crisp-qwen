@@ -10,6 +10,22 @@
 
 [Motion2Motion](https://doi.org/10.1016/j.patcog.2026.113607) 研究视频姿态估计。这里借鉴对可疑观测的判断、邻域替代和多阶误差约束。工业图像上的空间差分没有人体运动的物理单位，扩散轨迹各步的误差也不能视为独立。反事实条件图已有 [ObjectDrop](https://arxiv.org/abs/2403.18818) 和 [OmniPaint](https://arxiv.org/abs/2503.08677) 等先例。
 
+## 用三份适配器复核完整级联
+
+[生成入口](../research/m2m/generate.py)只读取本地基座模型、所选适配器和文本配置。配置中的三个角色分别生成正常表面、生成二值形状和写入缺陷。默认按阶段卸载模型。选择下列命令中的 `--periodic adaptive` 时，仅对**空白底图**运行周期恢复。无充分的周期证据时直接保留候选。
+
+```bash
+source configs/paths.env
+export PYTHONPATH=src:.
+CUDA_VISIBLE_DEVICES=0 "$QWEN_PYTHON" -m research.m2m.generate \
+  --profile "$PROFILE" --out "$RUN/fresh" --background-seed 93601000 \
+  --mask-seed 710001 --edit-seed 842069 --attempts 4 --periodic adaptive
+```
+
+本地配置是一个 JSON 对象。`schema` 为 `m2m-text-v1`，`background`、`shape`、`edit` 各含 `file`、`sha256` 和 `text`。文件名相对于该 JSON 所在目录解析。三个角色的 safetensors 权重必须不同，载入前逐份核验。需要的三个文本分别为正常产品描述、纯黑白形状描述、移除洋红标记并保留外部的编辑指令。额外的产品和缺陷字段原样记入回执。
+
+这个研究入口默认按半强度阈值接受前景，`--threshold 0.9` 用于旧阈值消融。`--cfg` 只控制编辑器，掩膜和正常底图均为 CFG 1。默认只测试一个掩膜噪声，示例明确允许最多四个连续种子，按顺序取首个有效掩膜。如全部失败，完整保留失败记录并停止。输出目录含 `background.png`、所有 `shape-*.png`、`mask.png`、`guide.png`、`image.png` 和 `record.json`。有周期处理的结果在 `restored/` 中。此流程不自动进行解码后补偿。
+
 ## 在一张图上复核
 
 从仓库根目录运行。预先设置 `RUN` 为新的输出根目录，`RGB_ADAPTER` 为 256 像素直接文生图 LoRA 的 safetensors 文件。用匹配的训练提示词和种子可复核单张效果。小批量和不同显卡可能带来数值差异。
